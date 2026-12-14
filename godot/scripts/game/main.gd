@@ -9,6 +9,8 @@ const FieldBuilder := preload("res://scripts/game/field_builder.gd")
 const Sfx := preload("res://scripts/game/sfx.gd")
 const Hud := preload("res://scripts/game/hud.gd")
 const Trail := preload("res://scripts/game/ball_trail.gd")
+const Character := preload("res://scripts/game/character.gd")
+const Poses := preload("res://scripts/game/poses.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT }
 
@@ -43,6 +45,7 @@ var pitcher_hand := 1
 var show_hint := false
 var show_zone := true
 var autoplay := false
+var debug_cam: Array = []   # 截圖除錯用的固定鏡頭
 var shot_path := ""
 var shot_times: Array[float] = [3.0]
 var _shot_index := 0
@@ -97,9 +100,10 @@ var cross_marker: MeshInstance3D
 var cross_marker_time := 99.0
 var zone_frame: Node3D
 var bat_node: Node3D
-var batter_root: Node3D
-var batter_arms: Array[MeshInstance3D] = []
-var pitcher: Dictionary = {}
+var batter_char: Character
+var pitcher_char: Character
+var vis_hands := Vector3.ZERO
+var vis_dir := Vector3.UP
 var pitcher_anim_t := -1.0
 var shake := 0.0
 var cam_look := BAT_CAM_LOOK
@@ -114,6 +118,9 @@ func _ready() -> void:
 			autoplay = true
 		elif arg.begins_with("--shot="):
 			shot_path = arg.trim_prefix("--shot=")
+		elif arg.begins_with("--debug-cam="):
+			var v := arg.trim_prefix("--debug-cam=").split(",")
+			debug_cam = [Vector3(float(v[0]), float(v[1]), float(v[2])), Vector3(float(v[3]), float(v[4]), float(v[5])), float(v[6]) if v.size() > 6 else 40.0]
 		elif arg.begins_with("--shot-times="):
 			shot_times.clear()
 			for v in arg.trim_prefix("--shot-times=").split(","):
@@ -244,30 +251,13 @@ func _sphere(radius: float, mat: Material) -> MeshInstance3D:
 
 
 func _build_batter() -> void:
-	var jersey := _lit(Color(0.93, 0.93, 0.95), 0.8)
-	var pants := _lit(Color(0.85, 0.85, 0.88), 0.8)
-	var helmet := _lit(Color(0.08, 0.15, 0.40), 0.25)
-	var skin := _lit(Color(0.80, 0.62, 0.48), 0.7)
-	batter_root = Node3D.new()
-	add_child(batter_root)
-	for x in [-0.17, 0.17]:
-		var leg := _capsule(0.085, 0.95, pants)
-		leg.position = Vector3(x, 0.47, 0.0)
-		batter_root.add_child(leg)
-	var torso := _capsule(0.2, 0.75, jersey)
-	torso.position = Vector3(0, 1.17, 0)
-	batter_root.add_child(torso)
-	var head := _sphere(0.11, skin)
-	head.position = Vector3(0, 1.66, 0)
-	batter_root.add_child(head)
-	var hel := _sphere(0.125, helmet)
-	hel.position = Vector3(0, 1.70, 0.01)
-	hel.scale = Vector3(1, 0.85, 1.05)
-	batter_root.add_child(hel)
-	for i in 2:
-		var arm := _capsule(0.045, 0.6, jersey)
-		add_child(arm)
-		batter_arms.append(arm)
+	batter_char = Character.new()
+	add_child(batter_char)
+	batter_char.setup("batter", {
+		"jersey": Color(0.96, 0.96, 0.95), "pants": Color(0.93, 0.93, 0.92), "socks": Color(0.07, 0.13, 0.32),
+		"trim": Color(0.07, 0.13, 0.32), "skin": Color(0.78, 0.58, 0.44), "shoe": Color(0.08, 0.08, 0.1),
+		"hat": Color(0.07, 0.13, 0.32), "gloves": Color(0.85, 0.85, 0.88),
+	}, "27")
 
 	bat_node = Node3D.new()
 	add_child(bat_node)
@@ -275,67 +265,56 @@ func _build_batter() -> void:
 	bm.top_radius = BatModel.BARREL_RADIUS
 	bm.bottom_radius = BatModel.HANDLE_RADIUS
 	bm.height = BatModel.LENGTH + 0.08
-	bm.radial_segments = 16
+	bm.radial_segments = 20
 	var bat_mesh := MeshInstance3D.new()
 	bat_mesh.mesh = bm
-	bat_mesh.material_override = _lit(Color(0.78, 0.58, 0.32), 0.35)
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.80, 0.60, 0.34)
+	wood.roughness = 0.3
+	wood.clearcoat_enabled = true
+	bat_mesh.material_override = wood
 	bat_mesh.position = Vector3(0, BatModel.LENGTH * 0.5 - 0.04, 0)
 	bat_node.add_child(bat_mesh)
-	var knob := _sphere(0.022, _lit(Color(0.25, 0.15, 0.08), 0.5))
-	knob.position = Vector3(0, -0.08, 0)
+	var cap := SphereMesh.new()
+	cap.radius = BatModel.BARREL_RADIUS
+	cap.height = BatModel.BARREL_RADIUS * 2.0
+	var cap_mi := MeshInstance3D.new()
+	cap_mi.mesh = cap
+	cap_mi.material_override = wood
+	cap_mi.position = Vector3(0, BatModel.LENGTH, 0)
+	cap_mi.scale = Vector3(1, 0.5, 1)
+	bat_node.add_child(cap_mi)
+	var knob := _sphere(0.024, _lit(Color(0.15, 0.1, 0.06), 0.5))
+	knob.position = Vector3(0, -0.07, 0)
+	knob.scale = Vector3(1, 0.5, 1)
 	bat_node.add_child(knob)
-	var gloves := _sphere(0.045, _lit(Color(0.1, 0.1, 0.12), 0.6))
-	gloves.position = Vector3(0, 0.0, 0)
-	gloves.scale = Vector3(1, 1.6, 1)
-	bat_node.add_child(gloves)
+	var tape := CylinderMesh.new()
+	tape.top_radius = BatModel.HANDLE_RADIUS + 0.002
+	tape.bottom_radius = BatModel.HANDLE_RADIUS + 0.003
+	tape.height = 0.2
+	var tape_mi := MeshInstance3D.new()
+	tape_mi.mesh = tape
+	tape_mi.material_override = _lit(Color(0.1, 0.1, 0.12), 0.8)
+	tape_mi.position = Vector3(0, 0.04, 0)
+	bat_node.add_child(tape_mi)
 
 
 func _build_pitcher() -> void:
-	var jersey := _lit(Color(0.70, 0.10, 0.12), 0.8)
-	var pants := _lit(Color(0.92, 0.92, 0.9), 0.8)
-	var skin := _lit(Color(0.78, 0.6, 0.45), 0.7)
-	var root := Node3D.new()
-	root.position = Vector3(0, 0.22, RUBBER_Z)
-	root.rotation.y = PI      # 面向本壘（+Z）
-	add_child(root)
-	var body := Node3D.new()
-	root.add_child(body)
-	var torso := _capsule(0.21, 0.8, jersey)
-	torso.position = Vector3(0, 1.2, 0)
-	body.add_child(torso)
-	var head := _sphere(0.11, skin)
-	head.position = Vector3(0, 1.72, 0)
-	body.add_child(head)
-	var cap := _sphere(0.115, _lit(Color(0.1, 0.1, 0.2), 0.4))
-	cap.position = Vector3(0, 1.77, 0)
-	cap.scale = Vector3(1, 0.6, 1)
-	body.add_child(cap)
-	var parts := {"root": root, "body": body}
-	for side_name in ["throw", "glove"]:
-		var sx := 0.27 if side_name == "throw" else -0.27
-		var shoulder := Node3D.new()
-		shoulder.position = Vector3(sx, 1.48, 0)
-		body.add_child(shoulder)
-		var arm := _capsule(0.05, 0.7, jersey)
-		arm.position = Vector3(0, -0.32, 0)
-		shoulder.add_child(arm)
-		parts[side_name + "_arm"] = shoulder
-		var hip := Node3D.new()
-		hip.position = Vector3(sx * 0.6, 0.85, 0)
-		body.add_child(hip)
-		var leg := _capsule(0.09, 0.9, pants)
-		leg.position = Vector3(0, -0.42, 0)
-		hip.add_child(leg)
-		parts[("plant" if side_name == "throw" else "lead") + "_leg"] = hip
-	pitcher = parts
-	_apply_pitcher_hand()
-
-
-func _apply_pitcher_hand() -> void:
-	# 左投時把整個投手鏡像
-	var body: Node3D = pitcher["body"]
-	body.scale = Vector3(-1.0 if pitcher_hand < 0 else 1.0, 1, 1)
+	pitcher_char = Character.new()
+	add_child(pitcher_char)
+	pitcher_char.position = Vector3(0, 0.25, RUBBER_Z)
+	pitcher_char.rotation.y = PI      # 面向本壘（+Z）
+	pitcher_char.setup("pitcher", {
+		"jersey": Color(0.62, 0.64, 0.67), "pants": Color(0.62, 0.64, 0.67), "socks": Color(0.72, 0.1, 0.13),
+		"trim": Color(0.72, 0.1, 0.13), "skin": Color(0.74, 0.55, 0.42), "shoe": Color(0.08, 0.08, 0.1),
+		"hat": Color(0.72, 0.1, 0.13),
+	}, "18")
 	_animate_pitcher(0.0)
+
+
+func _release_point() -> Vector3:
+	return Vector3(-0.55 * pitcher_hand, 1.80, RUBBER_Z + 1.85)
+
 
 
 # ---------------------------------------------------------------- 主迴圈
@@ -434,7 +413,7 @@ func _choose_pitch() -> void:
 
 
 func _release_pitch() -> void:
-	var release := Vector3(-0.55 * pitcher_hand, 1.80, RUBBER_Z + 1.85)
+	var release := _release_point()
 	var spin := PitchLibrary.spin_vector(pitch_def, pitcher_hand)
 	var speed := pitch_mph / MPH
 	var target := Vector3(pitch_target.x, pitch_target.y, 0.0)
@@ -849,7 +828,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_P:
 				if between:
 					pitcher_hand = -pitcher_hand
-					_apply_pitcher_hand()
+					_animate_pitcher(0.0)
 			KEY_H:
 				show_hint = not show_hint
 			KEY_Z:
@@ -900,6 +879,11 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	var show_ball := ball_active or state == State.IN_PLAY or (state == State.RESULT and made_contact)
 	ball_mesh.visible = show_ball
 	ball_shadow.visible = show_ball
+	if state == State.WINDUP:
+		# 出手前球握在投手手上
+		ball_mesh.visible = true
+		ball_mesh.position = _pitcher_ball_hand()
+		ball_mesh.scale = Vector3.ONE
 	if show_ball:
 		ball_mesh.position = ball.pos
 		# 球離鏡頭很遠時放大，維持最小的可見尺寸
@@ -937,41 +921,56 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 
 
 func _update_batter() -> void:
-	var body_x := -0.95 * batter_side
+	var side := float(batter_side)
+	var body_x := -0.95 * side
+	batter_char.position = Vector3(body_x, 0.0, 0.05)
+	batter_char.rotation.y = -side * PI * 0.5
+	batter_char.set_flap_side(batter_side > 0)
+
+	# 預備動作跟著投手的抬腿
+	var load := 0.0
+	if pitcher_anim_t >= 0.0:
+		load = smoothstep(0.3, 0.8, pitcher_anim_t) * (1.0 - smoothstep(1.4, 1.9, pitcher_anim_t))
+	var swinging := bat.active or bat.finished
 	var progress := 0.0
-	if bat.active or bat.finished:
+	if swinging:
 		progress = clampf((BatModel.THETA_START - bat.theta()) / (BatModel.THETA_START - BatModel.THETA_END), 0.0, 1.0)
-	batter_root.position = Vector3(body_x, 0.0, 0.05)
-	batter_root.rotation.y = -batter_side * PI * 0.5 * (1.0 - 0.8 * progress)
-	var rest_hands := Vector3(body_x + batter_side * 0.22, 1.28, 0.22)
-	var rest_dir := Vector3(-batter_side * 0.35, 0.9, 0.38).normalized()
-	var waggle := sin(clock * 2.6) * 0.06
-	rest_dir = rest_dir.rotated(Vector3(1, 0, 0), waggle).normalized()
+
+	# 球棒的目標位置：預備姿勢、揮棒（直接用物理模型）、收棒（繞到肩後）
+	var rest_hands := Vector3(body_x + side * 0.2, 1.3, 0.22) + Vector3(0, 0.03, 0.06) * load
+	var rest_dir := Vector3(-side * 0.32, 0.9, 0.42).normalized()
+	rest_dir = rest_dir.rotated(Vector3.RIGHT, sin(clock * 2.6) * 0.05 * (1.0 - load)).normalized()
 	var hands := rest_hands
 	var dir := rest_dir
-	if bat.active or bat.finished:
+	if swinging:
 		var th := bat.theta()
-		var swing_dir := bat.dir_at(th)
 		if bat.t < BatModel.BLEND_TIME:
 			var f := bat.t / BatModel.BLEND_TIME
 			hands = rest_hands.lerp(bat.hands, f)
 			dir = rest_dir.slerp(bat.dir_at(BatModel.THETA_START), f)
 		else:
 			hands = bat.hands
-			dir = swing_dir
-	bat_node.global_transform = _bat_transform(hands, dir)
-	# 手臂：從肩膀連到握把
-	var shoulders := [Vector3(0.0, 1.45, 0.2), Vector3(0.0, 1.45, -0.2)]
-	for i in 2:
-		var sh: Vector3 = batter_root.global_transform * shoulders[i]
-		var arm := batter_arms[i]
-		var mid := (sh + hands) * 0.5
-		var v := hands - sh
-		var length := maxf(v.length(), 0.05)
-		var y := v / length
-		var x := y.cross(Vector3.FORWARD if absf(y.dot(Vector3.FORWARD)) < 0.95 else Vector3.RIGHT).normalized()
-		var z := x.cross(y)
-		arm.global_transform = Transform3D(Basis(x, y, z).scaled(Vector3(1.0, length / 0.6, 1.0)), mid)
+			dir = bat.dir_at(th)
+			var w := smoothstep(-0.9, BatModel.THETA_END, th)
+			if w > 0.0:
+				var wrap_hands := Vector3(body_x + side * 0.05, 1.5, -0.18)
+				var wrap_dir := Vector3(-side * 0.35, -0.5, 0.8).normalized()
+				hands = hands.lerp(wrap_hands, w)
+				dir = dir.slerp(wrap_dir, w)
+		vis_hands = hands
+		vis_dir = dir
+	else:
+		var k := 1.0 - exp(-7.0 * get_process_delta_time())
+		vis_hands = vis_hands.lerp(hands, k)
+		vis_dir = vis_dir.slerp(dir, k).normalized()
+	bat_node.global_transform = _bat_transform(vis_hands, vis_dir)
+
+	var body_swing := clampf(progress / 0.42, 0.0, 1.0)
+	body_swing = body_swing * body_swing * (3.0 - 2.0 * body_swing)
+	var follow := clampf((progress - 0.42) / 0.5, 0.0, 1.0)
+	var grip_b := batter_char.to_local(vis_hands)
+	var grip_t := batter_char.to_local(vis_hands + vis_dir * 0.1)
+	batter_char.apply_pose(Poses.batter(side, load, body_swing, follow, grip_b, grip_t, clock))
 
 
 func _bat_transform(hands: Vector3, dir: Vector3) -> Transform3D:
@@ -982,37 +981,15 @@ func _bat_transform(hands: Vector3, dir: Vector3) -> Transform3D:
 
 
 func _animate_pitcher(t: float) -> void:
-	if pitcher.is_empty():
+	if pitcher_char == null:
 		return
-	var throw_arm: Node3D = pitcher["throw_arm"]
-	var glove_arm: Node3D = pitcher["glove_arm"]
-	var lead: Node3D = pitcher["lead_leg"]
-	var plant: Node3D = pitcher["plant_leg"]
-	var body: Node3D = pitcher["body"]
-	# 手臂角度：0 = 自然下垂，往負方向轉 = 往後、往上、往前揮
-	var arm := 0.0
-	if t < 0.7:
-		arm = lerpf(0.0, -1.0, smoothstep(0.0, 0.7, t))
-	elif t < RELEASE_TIME:
-		arm = lerpf(-1.0, -3.9, smoothstep(0.7, RELEASE_TIME, t))
-	elif t < 1.25:
-		arm = lerpf(-3.9, -5.3, smoothstep(RELEASE_TIME, 1.25, t))
-	else:
-		arm = lerpf(-5.3, -TAU, smoothstep(1.25, 1.9, t))
-	throw_arm.rotation = Vector3(arm, 0.0, 0.0)
-	glove_arm.rotation = Vector3(-1.2 * sin(clampf(t / 1.1, 0.0, 1.0) * PI), 0.0, 0.0)
-	var lift := 0.0
-	if t < 0.55:
-		lift = smoothstep(0.0, 0.55, t) * 1.3
-	elif t < 0.9:
-		lift = lerpf(1.3, 0.35, smoothstep(0.55, 0.9, t))
-	else:
-		lift = lerpf(0.35, 0.0, smoothstep(0.9, 1.6, t))
-	lead.rotation = Vector3(lift, 0.0, 0.0)
-	plant.rotation = Vector3(-0.5 * smoothstep(0.85, 1.2, t) * (1.0 - smoothstep(1.4, 1.9, t)), 0.0, 0.0)
-	var stride := smoothstep(0.6, 1.05, t) * (1.0 - smoothstep(1.5, 2.0, t))
-	body.position = Vector3(0.0, -0.15 * stride, -0.7 * stride)
-	body.rotation = Vector3(-0.35 * smoothstep(0.85, 1.15, t) * (1.0 - smoothstep(1.4, 2.0, t)), 0.0, 0.0)
+	var rel := pitcher_char.to_local(_release_point())
+	pitcher_char.apply_pose(Poses.pitcher(t, float(pitcher_hand), rel))
+
+
+func _pitcher_ball_hand() -> Vector3:
+	return pitcher_char.hand_pos["r" if pitcher_hand > 0 else "l"]
+
 
 
 func _update_camera(delta: float, real_dt: float) -> void:
@@ -1033,6 +1010,10 @@ func _update_camera(delta: float, real_dt: float) -> void:
 	cam_look = cam_look.lerp(desired_look, 1.0 - exp(-(10.0 if cam_follow else speed) * delta))
 	cam.look_at(cam_look)
 	cam.fov = lerpf(cam.fov, desired_fov, k)
+	if not debug_cam.is_empty():
+		cam.position = debug_cam[0]
+		cam.look_at(debug_cam[1])
+		cam.fov = debug_cam[2]
 	# 擊球震動（用真實時間衰減，hit-stop 期間也會震）
 	shake = maxf(0.0, shake - real_dt * 2.5)
 	var amp := shake * shake * 0.06
