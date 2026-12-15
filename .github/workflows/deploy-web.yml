@@ -1,0 +1,71 @@
+name: Deploy web build
+
+# Exports the Godot project in godot/ to HTML5 and publishes it to the gh-pages branch,
+# which GitHub Pages serves at https://<owner>.github.io/<repo>/.
+on:
+  push:
+    branches: [main, claude/project-thread-ifi91e]
+    paths: ["godot/**", ".github/workflows/deploy-web.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.8"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot and web templates
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-web
+
+      - name: Download Godot and web templates
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          mkdir -p ~/godot && cd ~/godot
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && rm godot.zip
+          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$dest"
+          unzip -oj templates.tpz 'templates/web_nothreads_release.zip' 'templates/version.txt' -d "$dest"
+          rm templates.tpz
+
+      - name: Refresh Chinese font subset
+        # Keeps the bundled font in step with any new text in the scripts; the committed copy is the fallback.
+        run: python3 godot/tools/update_cjk_font.py || echo "Font refresh failed, using the committed subset"
+
+      - name: Export to Web
+        working-directory: godot
+        run: |
+          mkdir -p ../build/web
+          ~/godot/godot --headless --import || true
+          ~/godot/godot --headless --export-release "Web" ../build/web/index.html
+          test -f ../build/web/index.wasm
+          touch ../build/web/.nojekyll
+
+      - name: Publish to gh-pages
+        working-directory: build/web
+        run: |
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Web build of ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages

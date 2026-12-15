@@ -11,6 +11,13 @@
 
 第一次開啟時 Godot 會花幾秒匯入專案，之後就很快了。
 
+## 網頁版
+
+<https://qpalzm126.github.io/baseball-game/>（用電腦的 Chrome、Edge 或 Firefox 開最順）
+
+每次推到 `main` 或 `claude/project-thread-ifi91e`，GitHub Actions（`.github/workflows/deploy-web.yml`）會自動匯出 Web 版並更新 `gh-pages` 分支。
+匯出時關閉了多執行緒，所以 GitHub Pages 不需要額外的 COOP/COEP 標頭也能跑。網頁版用的是 Compatibility 渲染器，畫面會比桌面版的 Forward+ 稍微簡單一點。
+
 ## 操作
 
 | 按鍵 | 功能 |

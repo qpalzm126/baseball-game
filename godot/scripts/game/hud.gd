@@ -44,6 +44,8 @@ func _ready() -> void:
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(["PingFang TC", "Heiti TC", "Noto Sans CJK TC", "Noto Sans TC", "Microsoft JhengHei", "Noto Sans CJK JP", "sans-serif"])
 	font.font_weight = 600
+	# The web build has no system fonts: fall back to the bundled Chinese subset.
+	font.fallbacks = [load("res://fonts/NotoSansTC-subset.ttf")]
 	var theme := Theme.new()
 	theme.default_font = font
 	theme.default_font_size = 22
