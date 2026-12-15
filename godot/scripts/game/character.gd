@@ -13,6 +13,7 @@ const FOREARM := 0.27
 const SPINE := 0.50
 const HIP_HALF := 0.10
 const SHOULDER_HALF := 0.19
+const HEAD_SCALE := 1.32
 
 var colors := {}
 var kind := "batter"
@@ -22,6 +23,7 @@ var _body_mat: StandardMaterial3D
 var _parts := {}
 var _torso: Node3D
 var _head: Node3D
+var _head_inner: Node3D
 var hand_pos := {"l": Vector3.ZERO, "r": Vector3.ZERO}   # 世界座標，給投手持球用
 
 
@@ -77,10 +79,25 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 	# 頭：皮膚＋頭盔或球帽
 	_head = Node3D.new()
 	add_child(_head)
+	# 頭整體放大成 Q 版比例，五官用著色器畫在頭上（簡單可愛的風格）
+	_head_inner = Node3D.new()
+	_head_inner.scale = Vector3.ONE * HEAD_SCALE
+	_head.add_child(_head_inner)
 	var head_mesh := MeshInstance3D.new()
-	head_mesh.mesh = _ellipsoid(Vector3(0.095, 0.115, 0.105), skin)
-	head_mesh.material_override = _body_mat
-	_head.add_child(head_mesh)
+	head_mesh.mesh = _ellipsoid(Vector3(0.095, 0.11, 0.1), skin)
+	head_mesh.material_override = _face_material(skin, colors.get("eyes", Color(0.1, 0.08, 0.08)), colors.get("brows", Color(0.16, 0.11, 0.08)))
+	_head_inner.add_child(head_mesh)
+	var nose := MeshInstance3D.new()
+	nose.mesh = _ellipsoid(Vector3(0.011, 0.013, 0.01), skin.darkened(0.05))
+	nose.material_override = _body_mat
+	nose.position = Vector3(0, -0.018, -0.097)
+	_head_inner.add_child(nose)
+	for sx in [-1.0, 1.0]:
+		var ear := MeshInstance3D.new()
+		ear.mesh = _ellipsoid(Vector3(0.016, 0.03, 0.022), skin.darkened(0.04))
+		ear.material_override = _body_mat
+		ear.position = Vector3(sx * 0.093, -0.005, 0.0)
+		_head_inner.add_child(ear)
 	var hat_color: Color = colors["hat"]
 	var hat_mat := StandardMaterial3D.new()
 	hat_mat.albedo_color = hat_color
@@ -90,36 +107,37 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 		hat_mat.clearcoat = 0.8
 		var shell := _hemisphere(0.128, 0.9)
 		shell.material_override = hat_mat
-		shell.position = Vector3(0, 0.025, 0.008)
-		_head.add_child(shell)
+		shell.position = Vector3(0, 0.042, 0.012)
+		_head_inner.add_child(shell)
 		var brim := MeshInstance3D.new()
 		brim.mesh = _ellipsoid(Vector3(0.1, 0.012, 0.07), hat_color, false)
 		brim.material_override = hat_mat
-		brim.position = Vector3(0, 0.03, -0.115)
-		brim.rotation.x = 0.12
-		_head.add_child(brim)
+		brim.position = Vector3(0, 0.05, -0.112)
+		brim.rotation.x = 0.22
+		_head_inner.add_child(brim)
 		var flap := MeshInstance3D.new()
-		flap.mesh = _ellipsoid(Vector3(0.03, 0.06, 0.055), hat_color, false)
+		flap.mesh = _ellipsoid(Vector3(0.022, 0.05, 0.045), hat_color, false)
 		flap.material_override = hat_mat
 		flap.name = "flap"
-		_head.add_child(flap)
+		_head_inner.add_child(flap)
 	else:
 		hat_mat.roughness = 0.8
 		var crown := _hemisphere(0.118, 0.75)
 		crown.material_override = hat_mat
 		crown.position = Vector3(0, 0.035, 0.005)
-		_head.add_child(crown)
+		_head_inner.add_child(crown)
 		var brim := MeshInstance3D.new()
 		brim.mesh = _ellipsoid(Vector3(0.09, 0.008, 0.085), hat_color, false)
 		brim.material_override = hat_mat
 		brim.position = Vector3(0, 0.04, -0.12)
 		brim.rotation.x = 0.18
-		_head.add_child(brim)
+		_head_inner.add_child(brim)
 		var hair := MeshInstance3D.new()
 		hair.mesh = _ellipsoid(Vector3(0.078, 0.055, 0.06), Color(0.12, 0.09, 0.07), false)
 		hair.material_override = _body_mat
-		hair.position = Vector3(0, 0.0, 0.058)
-		_head.add_child(hair)
+		hair.position = Vector3(0, 0.005, 0.05)
+		_head_inner.add_child(hair)
+	_no_shadows(_head)
 	if kind == "pitcher":
 		# 手套
 		var mitt := MeshInstance3D.new()
@@ -132,9 +150,17 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 
 ## 打者的護耳在面向投手那一側。side = 1 右打（護耳在左），-1 左打。
 func set_flap_side(lead_is_left: bool) -> void:
-	var flap := _head.get_node_or_null("flap") as MeshInstance3D
+	var flap := _head_inner.get_node_or_null("flap") as MeshInstance3D
 	if flap:
-		flap.position = Vector3(-0.112 if lead_is_left else 0.112, -0.03, 0.0)
+		flap.position = Vector3(-0.105 if lead_is_left else 0.105, -0.01, 0.01)
+
+
+## 頭上的配件不投射陰影，避免帽簷把整張臉遮暗。
+func _no_shadows(n: Node) -> void:
+	for c in n.get_children():
+		if c is GeometryInstance3D:
+			(c as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_no_shadows(c)
 
 
 func _add_part(part_name: String, mesh: Mesh) -> void:
@@ -184,7 +210,7 @@ func apply_pose(pose: Dictionary) -> void:
 	var neck_top := neck_base + cb * Vector3(0, 0.09, 0) + Vector3(0, 0.02, 0)
 	_place_limb(_parts["neck"], neck_base, neck_top, 0.1, cb * Vector3(0, 0, -1))
 	var hb := Basis(Vector3.UP, float(pose.get("head_yaw", 0.0))) * Basis(Vector3.RIGHT, float(pose.get("head_pitch", 0.0)))
-	_head.transform = Transform3D(hb, neck_top + Vector3(0, 0.1, 0))
+	_head.transform = Transform3D(hb, neck_top + Vector3(0, 0.095 * HEAD_SCALE, 0))
 
 	# 手臂
 	var chest_fwd := cb * Vector3(0, 0, -1)
@@ -368,3 +394,59 @@ static func _stop_color(stops: Array, t: float) -> Color:
 		if t >= float(st[0]):
 			c = st[1]
 	return c
+
+
+const FACE_SHADER := """
+shader_type spatial;
+uniform vec3 skin : source_color;
+uniform vec3 eye_color : source_color;
+uniform vec3 brow_color : source_color;
+varying vec3 lp;
+void vertex() { lp = VERTEX; }
+float ellipse(vec2 p, vec2 c, vec2 r) { vec2 d = (p - c) / r; return dot(d, d); }
+void fragment() {
+	vec3 d = normalize(lp / vec3(0.095, 0.11, 0.1));
+	vec3 col = skin;
+	float rough = 0.65;
+	if (d.z < 0.0) {
+		vec2 p = vec2(atan(d.x, -d.z), asin(clamp(d.y, -1.0, 1.0)));
+		vec2 q = vec2(abs(p.x), p.y);
+		// 腮紅
+		float blush = 1.0 - smoothstep(0.0, 1.0, ellipse(q, vec2(0.5, -0.28), vec2(0.13, 0.08)));
+		col = mix(col, vec3(0.95, 0.55, 0.55), blush * 0.35);
+		// 眼睛：直立的橢圓，加上高光
+		float e = ellipse(q, vec2(0.3, 0.02), vec2(0.075, 0.115));
+		float eye = 1.0 - smoothstep(0.85, 1.0, e);
+		col = mix(col, eye_color, eye);
+		float hl = ellipse(p, vec2(sign(p.x) * 0.3 + 0.025, 0.065), vec2(0.026, 0.032));
+		col = mix(col, vec3(1.0), (1.0 - smoothstep(0.7, 1.0, hl)) * eye);
+		rough = mix(rough, 0.15, eye);
+		// 眉毛：微彎的粗線
+		float bx = q.x - 0.3;
+		float by = q.y - (0.23 - 1.6 * bx * bx + 0.06 * bx);
+		float brow = (1.0 - smoothstep(0.016, 0.026, abs(by))) * (1.0 - smoothstep(0.08, 0.1, abs(bx)));
+		col = mix(col, brow_color, brow);
+		// 嘴巴：微笑的弧線
+		vec2 m = p - vec2(0.0, -0.16);
+		float r = length(m);
+		float arc = (1.0 - smoothstep(0.014, 0.024, abs(r - 0.17))) * step(m.y, -0.08) * (1.0 - smoothstep(0.15, 0.17, abs(m.x)));
+		col = mix(col, vec3(0.45, 0.16, 0.16), arc);
+	}
+	ALBEDO = col;
+	EMISSION = col * 0.12;   // 背光時臉也不會太暗
+	ROUGHNESS = rough;
+	RIM = 0.25;
+	RIM_TINT = 0.6;
+}
+"""
+
+
+static func _face_material(skin: Color, eyes: Color, brows: Color) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = FACE_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("skin", skin)
+	m.set_shader_parameter("eye_color", eyes)
+	m.set_shader_parameter("brow_color", brows)
+	return m

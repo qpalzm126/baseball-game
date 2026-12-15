@@ -9,12 +9,13 @@ extends Node3D
 ## 對外介面跟舊的程序角色相同：本地座標 -Z 是角色面向的方向，+X 是角色的右手邊，+Y 向上。
 
 const MODEL := preload("res://assets/characters/ubc/Superhero_Male_FullBody.gltf")
-const HAIR_BUZZED := preload("res://assets/characters/ubc/Hair_Buzzed.gltf")
-const HAIR_BEARD := preload("res://assets/characters/ubc/Hair_Beard.gltf")
 const SKIN_LIGHT := preload("res://assets/characters/ubc/T_Superhero_Male_Light.png")
 const SKIN_DARK := preload("res://assets/characters/ubc/T_Superhero_Male_Dark.png")
 const SKIN_NORMAL := preload("res://assets/characters/ubc/T_Superhero_Male_Normal.png")
 const SKIN_ROUGH := preload("res://assets/characters/ubc/T_Superhero_Male_Roughness.png")
+## 頭部改用簡單可愛的 Q 版頭（五官用著色器畫），網格產生與臉部著色器沿用程序角色的。
+const Stylized := preload("res://scripts/game/character.gd")
+const HEAD_SCALE := 1.32
 
 ## 手腕到掌心的距離：pose 給的手部目標是掌心（握棒、持球的位置）。
 const PALM := 0.075
@@ -68,8 +69,12 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 	_kbi = _kb.inverse()
 
 	_read_rest()
-	_dress(model.find_child("SuperHero_Male", true, false) as MeshInstance3D)
-	_add_hair()
+	var body := model.find_child("SuperHero_Male", true, false) as MeshInstance3D
+	# 原本寫實的眼睛、眉毛網格不用了
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if mi != body:
+			(mi as MeshInstance3D).visible = false
+	_dress(body)
 	_add_head_gear()
 	_add_number()
 	if kind == "pitcher":
@@ -82,7 +87,7 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 ## 打者的護耳在面向投手那一側。
 func set_flap_side(lead_is_left: bool) -> void:
 	if _flap:
-		_flap.position = Vector3(-0.112 if lead_is_left else 0.112, -0.03, 0.0)
+		_flap.position = Vector3(-0.105 if lead_is_left else 0.105, -0.01, 0.01)
 
 
 # ---------------------------------------------------------------- 骨架資料
@@ -382,6 +387,7 @@ func _dress(mi: MeshInstance3D) -> void:
 	cols.resize(verts.size())
 	var head_box := AABB()
 	var head_init := false
+	var head_verts := PackedInt32Array()
 	for k in verts.size():
 		var best := 0
 		for j in per:
@@ -394,6 +400,7 @@ func _dress(mi: MeshInstance3D) -> void:
 		if bone_name == "Head":
 			head_box = AABB(verts[k], Vector3.ZERO) if not head_init else head_box.expand(verts[k])
 			head_init = true
+			head_verts.append(k)
 		var look: Array = looks[_region(bone_name, verts[k])]
 		if look[0] == null:
 			cols[k] = Color(0, 0, 0, 0)
@@ -403,6 +410,9 @@ func _dress(mi: MeshInstance3D) -> void:
 			verts[k] += normals[k] * float(look[1])
 	_head_center = head_box.get_center()
 	_head_size = head_box.size
+	# 寫實的頭縮成一點藏起來，換成掛在 Head 骨頭上的 Q 版頭
+	for k in head_verts:
+		verts[k] = _head_center
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_COLOR] = cols
 	var mesh := ArrayMesh.new()
@@ -427,22 +437,30 @@ func _attach(bone: String, at: Vector3) -> Node3D:
 	return holder
 
 
-func _add_hair() -> void:
-	var scenes := [HAIR_BUZZED]
-	if kind == "pitcher":
-		scenes.append(HAIR_BEARD)
-	for sc: PackedScene in scenes:
-		# 髮型網格的座標就是骨架靜止姿勢的座標，所以抵銷掉 Head 骨頭的靜止姿勢即可
-		var ba := BoneAttachment3D.new()
-		ba.bone_name = "Head"
-		_sk.add_child(ba)
-		var hair: Node3D = sc.instantiate()
-		hair.transform = _rg[_bone["Head"]].affine_inverse()
-		ba.add_child(hair)
-
-
 func _add_head_gear() -> void:
-	var gear := _attach("Head", _head_center)
+	var gear := _attach("Head", _head_center + Vector3(0, 0.02, -0.005))
+	var inner := Node3D.new()
+	inner.scale = Vector3.ONE * HEAD_SCALE
+	gear.add_child(inner)
+	var skin := Color(0.71, 0.5, 0.36)   # 對齊身體貼圖的膚色
+	var body_mat := StandardMaterial3D.new()
+	body_mat.vertex_color_use_as_albedo = true
+	body_mat.roughness = 0.7
+	var head := MeshInstance3D.new()
+	head.mesh = Stylized._ellipsoid(Vector3(0.095, 0.11, 0.1), skin)
+	head.material_override = Stylized._face_material(skin, colors.get("eyes", Color(0.1, 0.08, 0.08)), colors.get("brows", Color(0.16, 0.11, 0.08)))
+	inner.add_child(head)
+	var nose := MeshInstance3D.new()
+	nose.mesh = Stylized._ellipsoid(Vector3(0.011, 0.013, 0.01), skin.darkened(0.05))
+	nose.material_override = body_mat
+	nose.position = Vector3(0, -0.018, -0.097)
+	inner.add_child(nose)
+	for sx in [-1.0, 1.0]:
+		var ear := MeshInstance3D.new()
+		ear.mesh = Stylized._ellipsoid(Vector3(0.016, 0.03, 0.022), skin.darkened(0.04))
+		ear.material_override = body_mat
+		ear.position = Vector3(sx * 0.093, -0.005, 0.0)
+		inner.add_child(ear)
 	var hat_color: Color = colors["hat"]
 	var hat_mat := StandardMaterial3D.new()
 	hat_mat.albedo_color = hat_color
@@ -450,15 +468,23 @@ func _add_head_gear() -> void:
 		hat_mat.roughness = 0.18
 		hat_mat.clearcoat_enabled = true
 		hat_mat.clearcoat = 0.8
-		gear.add_child(_shape(_hemisphere(0.13), hat_mat, Vector3(0, 0.02, 0.012), Vector3(1.0, 0.92, 1.1)))
-		gear.add_child(_shape(_disc(), hat_mat, Vector3(0, 0.03, -0.12), Vector3(0.1, 0.012, 0.07), 0.12))
-		_flap = _shape(_disc(), hat_mat, Vector3.ZERO, Vector3(0.03, 0.065, 0.06))
-		gear.add_child(_flap)
+		inner.add_child(_shape(_hemisphere(0.128), hat_mat, Vector3(0, 0.042, 0.012), Vector3(1.0, 0.9, 1.08)))
+		inner.add_child(_shape(_disc(), hat_mat, Vector3(0, 0.05, -0.112), Vector3(0.1, 0.012, 0.07), 0.22))
+		_flap = _shape(_disc(), hat_mat, Vector3.ZERO, Vector3(0.022, 0.05, 0.045))
+		inner.add_child(_flap)
 		set_flap_side(true)
 	else:
 		hat_mat.roughness = 0.8
-		gear.add_child(_shape(_hemisphere(0.12), hat_mat, Vector3(0, 0.035, 0.008), Vector3(1.0, 0.78, 1.08)))
-		gear.add_child(_shape(_disc(), hat_mat, Vector3(0, 0.04, -0.125), Vector3(0.09, 0.008, 0.085), 0.18))
+		var hair := MeshInstance3D.new()
+		hair.mesh = Stylized._ellipsoid(Vector3(0.078, 0.055, 0.06), colors.get("hair", Color(0.12, 0.09, 0.07)))
+		hair.material_override = body_mat
+		hair.position = Vector3(0, 0.005, 0.05)
+		inner.add_child(hair)
+		inner.add_child(_shape(_hemisphere(0.118), hat_mat, Vector3(0, 0.035, 0.005), Vector3(1.0, 0.75, 1.08)))
+		inner.add_child(_shape(_disc(), hat_mat, Vector3(0, 0.04, -0.12), Vector3(0.09, 0.008, 0.085), 0.18))
+	# 頭上的東西不投射陰影，避免帽簷把整張臉遮暗
+	for c in inner.get_children():
+		(c as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _add_number() -> void:
