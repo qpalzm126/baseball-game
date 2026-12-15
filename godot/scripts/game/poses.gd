@@ -70,7 +70,7 @@ static func pitcher(t: float, s: float, release_local: Vector3) -> Dictionary:
 		"chest_yaw": chest_yaw,
 		"chest_tilt": tilt,
 		"chest_roll": roll,
-		"head_yaw": chest_yaw * 0.25,
+		"head_yaw": chest_yaw * 0.08,
 		"head_pitch": -tilt * 0.4,
 		"glove_hand": lead,
 	}

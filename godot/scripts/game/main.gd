@@ -9,7 +9,7 @@ const FieldBuilder := preload("res://scripts/game/field_builder.gd")
 const Sfx := preload("res://scripts/game/sfx.gd")
 const Hud := preload("res://scripts/game/hud.gd")
 const Trail := preload("res://scripts/game/ball_trail.gd")
-const Character := preload("res://scripts/game/character.gd")
+const Character := preload("res://scripts/game/skinned_character.gd")
 const Poses := preload("res://scripts/game/poses.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT }
