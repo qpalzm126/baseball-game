@@ -226,8 +226,8 @@ static func _wall_and_stands(root: Node3D) -> void:
 	var palette := [Color("e2e8f0"), Color("1e3a8a"), Color("b91c1c"), Color("f59e0b"), Color("0f172a"), Color("f8fafc"), Color("047857"), Color("7c3aed"), Color("fb7185")]
 
 	var step := 2.0
-	var a := -134.0
-	while a < 134.0:
+	var a := -180.0
+	while a < 180.0:   # 一整圈，本壘後方也有擋球網後的看台
 		var a2 := a + step
 		var r1 := outer_wall_radius(a)
 		var r2 := outer_wall_radius(a2)

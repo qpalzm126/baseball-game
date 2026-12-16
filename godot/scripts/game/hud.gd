@@ -8,8 +8,20 @@ class Reticle:
 	var hint_visible := false
 	var reticle_visible := true
 	var locked := false
+	var zone_visible := false
+	var zone_rect := Rect2()
 
 	func _draw() -> void:
+		if zone_visible:
+			# 投球模式：在畫面上畫出好球帶與九宮格，方便瞄準
+			var zr := zone_rect
+			draw_rect(zr, Color(1, 1, 1, 0.06))
+			for i: int in [1, 2]:
+				var fx: float = zr.position.x + zr.size.x * i / 3.0
+				var fy: float = zr.position.y + zr.size.y * i / 3.0
+				draw_line(Vector2(fx, zr.position.y), Vector2(fx, zr.end.y), Color(1, 1, 1, 0.22), 1.0)
+				draw_line(Vector2(zr.position.x, fy), Vector2(zr.end.x, fy), Color(1, 1, 1, 0.22), 1.0)
+			draw_rect(zr, Color(1, 1, 1, 0.75), false, 2.0)
 		if hint_visible:
 			draw_arc(hint_pos, 9.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.2, 0.85), 2.0, true)
 		if not reticle_visible:
@@ -27,7 +39,35 @@ class Reticle:
 		draw_line(center - Vector2(0, 6), center + Vector2(0, 6), c, 2.0, true)
 
 
+## 投球模式的出手時機條：指針由左往右跑，停在綠色區最好。
+class Meter:
+	extends Control
+	var value := 0.0
+	var locked := -1.0
+	var sweet := 0.8
+
+	func _draw() -> void:
+		var w := size.x
+		var h := 18.0
+		var y := size.y - h
+		draw_rect(Rect2(0, y, w, h), Color(0.03, 0.06, 0.11, 0.75))
+		var good := Rect2(w * (sweet - 0.12), y, w * 0.24, h)
+		draw_rect(good, Color(0.2, 0.75, 0.35, 0.75))
+		draw_rect(Rect2(w * (sweet - 0.03), y, w * 0.06, h), Color(0.55, 1.0, 0.55, 0.95))
+		draw_rect(Rect2(0, y, w, h), Color(1, 1, 1, 0.5), false, 2.0)
+		var v := clampf(locked if locked >= 0.0 else value, 0.0, 1.0)
+		var x := w * v
+		var c := Color(1.0, 0.85, 0.25) if locked >= 0.0 else Color.WHITE
+		draw_rect(Rect2(x - 3, y - 8, 6, h + 16), c)
+		draw_string(get_theme_default_font(), Vector2(0, y - 14), "出手時機", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
+
+
 var reticle: Reticle
+var _meter: Meter
+var _pitch_menu: PanelContainer
+var _pitch_menu_box: VBoxContainer
+var _help_label: Label
+var _pitching := false
 var _count_label: Label
 var _stats_label: Label
 var _pitch_label: Label
@@ -140,9 +180,31 @@ func _ready() -> void:
 	_sub_banner.modulate.a = 0.0
 	root.add_child(_sub_banner)
 
+	# 投球模式：出手時機條（下方中央）與球種選單（右下）
+	_meter = Meter.new()
+	_meter.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_meter.position = Vector2(-260, -190)
+	_meter.size = Vector2(520, 60)
+	_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_meter.visible = false
+	root.add_child(_meter)
+	_pitch_menu = _panel(root)
+	_pitch_menu.anchor_top = 1.0
+	_pitch_menu.anchor_bottom = 1.0
+	_pitch_menu.offset_left = 24.0
+	_pitch_menu.offset_right = 330.0
+	_pitch_menu.offset_top = -110.0
+	_pitch_menu.offset_bottom = -88.0
+	_pitch_menu.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_pitch_menu_box = VBoxContainer.new()
+	_pitch_menu_box.add_theme_constant_override("separation", 4)
+	_pitch_menu.add_child(_pitch_menu_box)
+	_pitch_menu.visible = false
+
 	# 左下：操作說明
 	var help := Label.new()
-	help.text = "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
+	_help_label = help
+	help.text = HELP_BAT
 	help.add_theme_font_size_override("font_size", 16)
 	help.modulate = Color(1, 1, 1, 0.8)
 	help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -150,6 +212,50 @@ func _ready() -> void:
 	help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	help.add_theme_constant_override("outline_size", 5)
 	root.add_child(help)
+
+
+const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
+const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
+
+
+func set_role(pitching: bool) -> void:
+	_pitching = pitching
+	_help_label.text = HELP_PITCH if pitching else HELP_BAT
+	if not pitching:
+		_meter.visible = false
+		_pitch_menu.visible = false
+
+
+func set_meter(show: bool, value: float, locked: float, sweet: float) -> void:
+	_meter.visible = show and _pitching
+	_meter.value = value
+	_meter.locked = locked
+	_meter.sweet = sweet
+	_meter.queue_redraw()
+
+
+func set_pitch_menu_visible(show: bool) -> void:
+	_pitch_menu.visible = show and _pitching
+
+
+## items：球種定義（name / mph / color），selected：目前選的索引。
+func set_pitch_menu(items: Array, selected: int) -> void:
+	for c in _pitch_menu_box.get_children():
+		c.queue_free()
+	var head := Label.new()
+	head.text = "球種"
+	head.add_theme_font_size_override("font_size", 16)
+	head.modulate = Color(0.75, 0.8, 0.88)
+	_pitch_menu_box.add_child(head)
+	for i in items.size():
+		var def: Dictionary = items[i]
+		var l := Label.new()
+		var sel := i == selected
+		l.text = "%s %d  %s　%d mph" % ["▶" if sel else "  ", i + 1, def["name"], roundi(float(def["mph"]))]
+		l.add_theme_font_size_override("font_size", 21 if sel else 19)
+		var col: Color = def["color"]
+		l.add_theme_color_override("font_color", col.lerp(Color.WHITE, 0.25) if sel else Color(0.8, 0.83, 0.88, 0.85))
+		_pitch_menu_box.add_child(l)
 
 
 func _panel(parent: Control) -> PanelContainer:
@@ -178,7 +284,12 @@ func _dots(n: int, total: int) -> String:
 	return s
 
 
-func set_stats(st: Dictionary) -> void:
+func set_stats(st: Dictionary, pitching := false) -> void:
+	if pitching:
+		var np: int = st["pitches"]
+		var spct := "--" if np == 0 else "%d%%" % roundi(100.0 * float(st["strike_pitches"]) / np)
+		_stats_label.text = "面對打者 %d　被安打 %d　被全壘打 %d\n三振 %d　保送 %d　用球數 %d　好球率 %s" % [st["pa"], st["hits"], st["hr"], st["k"], st["bb"], np, spct]
+		return
 	var ab: int = st["ab"]
 	var avg := "---" if ab == 0 else ("%.3f" % (float(st["hits"]) / ab)).trim_prefix("0")
 	var ev_n: int = st["ev_n"]
