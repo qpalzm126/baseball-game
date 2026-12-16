@@ -144,7 +144,7 @@ func _ready() -> void:
 
 	# 左下：操作說明
 	var help := Label.new()
-	help.text = "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計"
+	help.text = "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
 	help.add_theme_font_size_override("font_size", 16)
 	help.modulate = Color(1, 1, 1, 0.8)
 	help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
