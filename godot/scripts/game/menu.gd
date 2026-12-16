@@ -10,7 +10,7 @@ signal setting_changed(key: String, value: Variant)
 const ACCENT := Color("f59e0b")
 const DIFFICULTY_NAMES := ["輕鬆", "標準", "職業"]
 
-var settings := {"difficulty": 1, "batter_side": 1, "pitcher_hand": 1, "hint": false}
+var settings := {"role": 0, "difficulty": 1, "batter_side": 1, "pitcher_hand": 1, "hint": false}
 
 var _root: Control
 var _title_page: Control
@@ -18,6 +18,14 @@ var _pause_page: Control
 var _help_panel: PanelContainer
 var _value_labels := {}
 var _font: Font
+var _start_button: Button
+var _kicker: Label
+var _sub: Label
+var _help_text: Label
+var _hint_row: Control
+
+const HELP_BAT := "打擊模式\n\n滑鼠移動　瞄準擊球點\n左鍵／空白鍵　揮棒\nEsc　暫停\n\n1 / 2 / 3　切換難度\nB　換左右打　P　換左右投\nH　進壘點提示　Z　好球帶\nR　重置統計\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。"
+const HELP_PITCH := "投球模式\n\n1–5／滾輪　選球種\n滑鼠移動　瞄準進壘點\n左鍵／空白鍵　開始投球\n再按一次　在時機條的綠色區出手\nEsc　暫停\n\n出手越準，球越快、控球越精準。\n小技巧：AI 打者會用速球的軌跡和上一球的速度去等球，\n速球之後接變速球、把變化球投到好球帶邊緣最容易騙到揮空。"
 
 
 func _ready() -> void:
@@ -166,6 +174,7 @@ func _build_title_page() -> Control:
 	page.add_child(col)
 
 	var kicker := Label.new()
+	_kicker = kicker
 	kicker.text = "BASEBALL  ·  打擊練習"
 	kicker.add_theme_font_size_override("font_size", 22)
 	kicker.add_theme_color_override("font_color", ACCENT)
@@ -177,6 +186,7 @@ func _build_title_page() -> Control:
 	title.add_theme_constant_override("outline_size", 10)
 	col.add_child(title)
 	var sub := Label.new()
+	_sub = sub
 	sub.text = "真實物理的打擊手感：抓準時機，把球轟出全壘打牆！"
 	sub.add_theme_font_size_override("font_size", 20)
 	sub.add_theme_color_override("font_color", Color(0.82, 0.86, 0.92))
@@ -187,11 +197,14 @@ func _build_title_page() -> Control:
 
 	var start := _button("▶  開始打擊", func() -> void: start_requested.emit(), true)
 	start.name = "Start"
+	_start_button = start
 	col.add_child(start)
+	col.add_child(_selector("模式", "role"))
 	col.add_child(_selector("難度", "difficulty"))
-	col.add_child(_selector("打擊", "batter_side"))
+	col.add_child(_selector("打者", "batter_side"))
 	col.add_child(_selector("投手", "pitcher_hand"))
-	col.add_child(_selector("進壘點提示", "hint"))
+	_hint_row = _selector("進壘點提示", "hint")
+	col.add_child(_hint_row)
 	col.add_child(_button("操作說明", func() -> void: _help_panel.visible = not _help_panel.visible))
 	if not OS.has_feature("web"):
 		col.add_child(_button("離開遊戲", func() -> void: get_tree().quit()))
@@ -205,12 +218,12 @@ func _build_title_page() -> Control:
 	_help_panel.anchor_bottom = 0.5
 	_help_panel.offset_left = -620
 	_help_panel.offset_right = -80
-	_help_panel.offset_top = -220
-	_help_panel.offset_bottom = 220
+	_help_panel.offset_top = -240
+	_help_panel.offset_bottom = 240
 	_help_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	var help := Label.new()
 	help.add_theme_font_size_override("font_size", 20)
-	help.text = "操作說明\n\n滑鼠移動　瞄準擊球點\n左鍵／空白鍵　揮棒\nEsc　暫停\n\n1 / 2 / 3　切換難度\nB　換左右打　P　換左右投\nH　進壘點提示　Z　好球帶\nR　重置統計\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。"
+	_help_text = help
 	_help_panel.add_child(help)
 	_help_panel.visible = false
 	page.add_child(_help_panel)
@@ -251,6 +264,8 @@ func _cycle(key: String, dir: int) -> void:
 	match key:
 		"difficulty":
 			settings[key] = wrapi(int(settings[key]) + dir, 0, 3)
+		"role":
+			settings[key] = 1 - int(settings[key])
 		"batter_side", "pitcher_hand":
 			settings[key] = -int(settings[key])
 		"hint":
@@ -262,7 +277,14 @@ func _cycle(key: String, dir: int) -> void:
 func _refresh_values() -> void:
 	if _value_labels.is_empty():
 		return
+	var pitching := int(settings["role"]) == 1
+	_value_labels["role"].text = "投球" if pitching else "打擊"
 	_value_labels["difficulty"].text = DIFFICULTY_NAMES[int(settings["difficulty"])]
+	_start_button.text = "▶  開始投球" if pitching else "▶  開始打擊"
+	_kicker.text = "BASEBALL  ·  投球對決" if pitching else "BASEBALL  ·  打擊練習"
+	_sub.text = "換你站上投手丘：配好球種、投準位置，三振 AI 打者！" if pitching else "真實物理的打擊手感：抓準時機，把球轟出全壘打牆！"
+	_help_text.text = HELP_PITCH if pitching else HELP_BAT
+	_hint_row.visible = not pitching   # 進壘點提示只用在打擊
 	_value_labels["batter_side"].text = "右打" if int(settings["batter_side"]) > 0 else "左打"
 	_value_labels["pitcher_hand"].text = "右投" if int(settings["pitcher_hand"]) > 0 else "左投"
 	_value_labels["hint"].text = "開" if bool(settings["hint"]) else "關"
