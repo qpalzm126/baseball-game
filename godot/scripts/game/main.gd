@@ -11,8 +11,10 @@ const Hud := preload("res://scripts/game/hud.gd")
 const Trail := preload("res://scripts/game/ball_trail.gd")
 const Character := preload("res://scripts/game/skinned_character.gd")
 const Poses := preload("res://scripts/game/poses.gd")
+const Menu := preload("res://scripts/game/menu.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT }
+enum Mode { MENU, PLAY, PAUSED }
 
 const SIM_DT := 1.0 / 960.0
 const MAX_SIM_STEPS := 64
@@ -36,6 +38,8 @@ const DIFFICULTIES := [
 ]
 
 var state: int = State.WAIT
+var mode: int = Mode.MENU
+var menu: Menu
 var state_time := 0.0
 var result_hold := 1.5
 var sim_accum := 0.0
@@ -49,6 +53,8 @@ var debug_cam: Array = []   # 截圖除錯用的固定鏡頭
 var shot_path := ""
 var shot_times: Array[float] = [3.0]
 var _shot_index := 0
+var _shot_clock := 0.0
+var _pause_demo := false
 
 var ball := BallPhysics.Ball.new()
 var ball_active := false
@@ -138,8 +144,77 @@ func _ready() -> void:
 	add_child(hud)
 	trail = Trail.new()
 	add_child(trail)
+	menu = Menu.new()
+	add_child(menu)
+	menu.start_requested.connect(_start_game)
+	menu.resume_requested.connect(_resume)
+	menu.restart_requested.connect(_restart)
+	menu.main_menu_requested.connect(_open_main_menu)
+	menu.setting_changed.connect(_on_setting_changed)
 	_refresh_hud()
 	_enter(State.WAIT)
+	# 自動測試與除錯鏡頭直接進入打擊，其餘從標題選單開始
+	if autoplay or not debug_cam.is_empty():
+		_start_game()
+	else:
+		_open_main_menu()
+	if "--pause-demo" in OS.get_cmdline_user_args():   # 截圖用：開局後自動暫停
+		_pause_demo = true
+		_start_game()
+
+
+# ---------------------------------------------------------------- 選單
+
+func _start_game() -> void:
+	mode = Mode.PLAY
+	menu.hide_menu()
+	hud.visible = true
+	_reset_stats()
+	_enter(State.WAIT)
+	_refresh_hud()
+
+
+func _restart() -> void:
+	_reset_stats()
+	Engine.time_scale = 1.0
+	slowmo = false
+	_enter(State.WAIT)
+	_refresh_hud()
+	_resume()
+
+
+func _resume() -> void:
+	mode = Mode.PLAY
+	menu.hide_menu()
+	hud.visible = true
+
+
+func _pause() -> void:
+	mode = Mode.PAUSED
+	menu.show_pause()
+
+
+func _open_main_menu() -> void:
+	mode = Mode.MENU
+	Engine.time_scale = 1.0
+	slowmo = false
+	_enter(State.WAIT)
+	hud.visible = false
+	menu.show_title()
+
+
+func _on_setting_changed(key: String, value: Variant) -> void:
+	match key:
+		"difficulty":
+			difficulty = int(value)
+		"batter_side":
+			batter_side = int(value)
+		"pitcher_hand":
+			pitcher_hand = int(value)
+			_animate_pitcher(0.0)
+		"hint":
+			show_hint = bool(value)
+	_refresh_hud()
 
 
 # ---------------------------------------------------------------- 建立場景
@@ -321,7 +396,18 @@ func _release_point() -> Vector3:
 
 func _process(delta: float) -> void:
 	var real_dt := delta / maxf(Engine.time_scale, 0.0001)
+	_shot_clock += real_dt
+	_maybe_screenshot()
+	if _pause_demo and mode == Mode.PLAY and _shot_clock > 0.8:
+		_pause_demo = false
+		_pause()
+	if mode == Mode.PAUSED:
+		return
 	clock += delta
+	if mode == Mode.MENU:
+		_update_visuals(delta, real_dt)
+		_update_camera(delta, real_dt)
+		return
 	state_time += delta
 	match state:
 		State.WAIT:
@@ -343,7 +429,10 @@ func _process(delta: float) -> void:
 	_simulate(delta)
 	_update_visuals(delta, real_dt)
 	_update_camera(delta, real_dt)
-	if shot_path != "" and _shot_index < shot_times.size() and clock >= shot_times[_shot_index]:
+
+
+func _maybe_screenshot() -> void:
+	if shot_path != "" and _shot_index < shot_times.size() and _shot_clock >= shot_times[_shot_index]:
 		var path := shot_path.replace("#", str(_shot_index))
 		get_viewport().get_texture().get_image().save_png(path)
 		print("screenshot saved: ", path)
@@ -803,12 +892,22 @@ func _refresh_hud() -> void:
 		return
 	hud.set_count(balls, strikes)
 	hud.set_stats(stats)
+	if menu:
+		menu.sync({"difficulty": difficulty, "batter_side": batter_side, "pitcher_hand": pitcher_hand, "hint": show_hint})
 	hud.set_settings("難度：%s　%s　對 %s\n進壘點提示：%s" % [DIFFICULTIES[difficulty]["name"], "右打" if batter_side > 0 else "左打", "右投" if pitcher_hand > 0 else "左投", "開" if show_hint else "關"])
 
 
 # ---------------------------------------------------------------- 輸入
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if mode == Mode.PLAY:
+			_pause()
+		elif mode == Mode.PAUSED:
+			_resume()
+		return
+	if mode != Mode.PLAY:
+		return
 	if event is InputEventMouseMotion:
 		mouse_pos = event.position
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -998,7 +1097,14 @@ func _update_camera(delta: float, real_dt: float) -> void:
 	var desired_look := BAT_CAM_LOOK * mirror
 	var desired_fov := BAT_CAM_FOV
 	var speed := 3.0
-	if cam_follow:
+	if mode == Mode.MENU:
+		# 選單背景：鏡頭慢慢繞著球場轉
+		var a := clock * 0.06
+		desired_pos = Vector3(sin(a) * 38.0, 11.0 + sin(clock * 0.11) * 2.0, -22.0 + cos(a) * 38.0)
+		desired_look = Vector3(0.0, 1.0, -12.0)
+		desired_fov = 50.0
+		speed = 1.5
+	elif cam_follow:
 		var horiz := Vector3(ball.pos.x, 0.0, ball.pos.z)
 		var dist := horiz.length()
 		desired_pos = Vector3(0.0, 3.2, 8.0) + horiz * 0.18 + Vector3(0.0, ball.pos.y * 0.3 + dist * 0.06, 0.0)
