@@ -216,7 +216,7 @@ func _ready() -> void:
 	root.add_child(help)
 
 
-const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
+const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
 
 

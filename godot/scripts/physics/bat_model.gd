@@ -11,7 +11,8 @@ const THETA_START := 1.45     # 進入揮棒平面時的角度
 const THETA_END := -2.4       # 收棒角度
 const TIME_TO_CONTACT := 0.15 # 從按下到 theta = 0 的時間（秒）
 const BLEND_TIME := 0.045     # 從預備姿勢進入揮棒平面的時間
-const HANDS_Z := -0.12        # 理想擊球點在本壘板前緣附近
+const HANDS_Z := -0.12        # 理想擊球點在本壘板前緣附近（站在打擊區正中間時）
+const BODY_X := 0.95          # 打者身體中心離本壘板中線的距離（預設站位）
 
 var side := 1                 # 1 = 右打，-1 = 左打
 var active := false
@@ -21,6 +22,8 @@ var hands := Vector3.ZERO
 var tilt := 0.0               # 球棒前端往下的角度（打低球時）
 var attack_deg := 8.0         # 揮棒仰角（上揚）
 var aim := Vector3.ZERO
+## 打者在打擊區內的站位：x = 離本壘板的距離偏移（正 = 站遠），y = 前後偏移（負 = 往投手方向）。
+var stance := Vector2.ZERO
 
 var swing_scale := 1.0       # 難度：< 1 揮棒轉得慢一點，時機容錯變大
 
@@ -35,11 +38,22 @@ func reset() -> void:
 	t = 0.0
 
 
-## 依瞄準點（本壘板平面上的位置）設定揮棒平面。
-func start(aim_point: Vector3, batter_side: int) -> void:
+## 站位對應的身體中心 x 座標。
+static func body_x_for(batter_side: int, st: Vector2) -> float:
+	return -(BODY_X + st.x) * batter_side
+
+
+## 站位對應的擊球點深度（z）：站前面就在球還沒完全變化前打到。
+static func contact_z_for(st: Vector2) -> float:
+	return HANDS_Z + st.y
+
+
+## 依瞄準點設定揮棒平面。st 是打者站位，會改變手能伸到的範圍與擊球點的深度。
+func start(aim_point: Vector3, batter_side: int, st := Vector2.ZERO) -> void:
 	side = batter_side
 	aim = aim_point
-	var body_x := -0.95 * side
+	stance = st
+	var body_x := body_x_for(side, st)
 	var hx := aim_point.x - SWEET_SPOT * side
 	# 手不能離身體太遠或太近：內角球會被「塞到」，需要提早出棒
 	if side > 0:
@@ -47,7 +61,7 @@ func start(aim_point: Vector3, batter_side: int) -> void:
 	else:
 		hx = clampf(hx, body_x - 0.62, body_x - 0.24)
 	var hy := clampf(aim_point.y + 0.10, 0.70, 1.25)
-	hands = Vector3(hx, hy, HANDS_Z)
+	hands = Vector3(hx, hy, contact_z_for(st))
 	tilt = asin(clampf((aim_point.y - hy) / SWEET_SPOT, -0.95, 0.95))
 	var lowness := clampf((0.85 - aim_point.y) / 0.40, -0.5, 1.0)
 	attack_deg = 8.0 + 8.0 * lowness

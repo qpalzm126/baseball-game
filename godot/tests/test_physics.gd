@@ -13,6 +13,7 @@ func _init() -> void:
 	_test_pitches()
 	_test_carry()
 	_test_contact()
+	_test_stance()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -101,3 +102,28 @@ func _test_contact() -> void:
 	var p := bat.hands + bat.dir_at(0.0) * 0.66 + Vector3(0, 0, -0.05)
 	expect(not Contact.check(bat, p, 1.0).is_empty(), "球在甜蜜點前方時偵測到接觸")
 	expect(Contact.check(bat, p + Vector3(0, 0.2, 0), 1.0).is_empty(), "球高出 20 cm 時揮空")
+
+
+## 打者站位：站近本壘板才能用甜蜜點打外角，站前面擊球點就往投手方向移。
+func _test_stance() -> void:
+	print("站位")
+	var outside := Vector3(0.30, 0.8, 0.0)
+	var base := BatModel.new()
+	base.start(outside, 1)
+	var close := BatModel.new()
+	close.start(outside, 1, Vector2(-0.15, 0.0))
+	var far := BatModel.new()
+	far.start(outside, 1, Vector2(0.25, 0.0))
+	var sweet := func(b) -> float: return b.hands.x + BatModel.SWEET_SPOT
+	expect(sweet.call(close) >= outside.x - 0.01, "站近本壘板 → 甜蜜點碰得到外角球")
+	expect(sweet.call(far) < sweet.call(base) - 0.1, "站遠 → 外角球只能用前端碰到")
+	var inside := Vector3(-0.20, 0.8, 0.0)
+	var jam := BatModel.new()
+	jam.start(inside, 1, Vector2(-0.15, 0.0))
+	expect(sweet.call(jam) > inside.x + 0.15, "站近本壘板 → 內角球容易被塞到")
+	var up := BatModel.new()
+	up.start(Vector3(0.0, 0.8, 0.0), 1, Vector2(0.0, -0.4))
+	expect(is_equal_approx(up.hands.z, BatModel.HANDS_Z - 0.4), "站前面 → 擊球點往前 40 cm")
+	var lefty := BatModel.new()
+	lefty.start(Vector3(-0.30, 0.8, 0.0), -1, Vector2(-0.15, 0.0))
+	expect(lefty.hands.x - BatModel.SWEET_SPOT <= -0.29, "左打者站近本壘板也碰得到外角")
