@@ -40,6 +40,12 @@ const METER_TIME := 0.9        # 出手時機條從 0 跑到 1 的時間
 const METER_SWEET := 0.8       # 最佳出手點
 const PITCH_KEYS := ["FF", "SI", "SL", "CU", "CH"]
 
+## 打者在打擊區內可以移動的範圍（公尺，相對預設站位）。
+## x：負 = 靠近本壘板，正 = 站遠；y：負 = 往投手方向（站前面），正 = 往捕手方向（站後面）。
+const STANCE_MIN := Vector2(-0.20, -0.50)
+const STANCE_MAX := Vector2(0.30, 0.40)
+const STANCE_SPEED := 0.6      # 按住方向鍵時每秒移動的距離
+
 ## 打擊模式用 speed / forgive / swing（玩家的投手與球棒）；
 ## 投球模式用 ai_*（AI 打者的擊球判定、時機誤差、追打壞球、被變化球騙的程度）。
 const DIFFICULTIES := [
@@ -57,6 +63,7 @@ var result_hold := 1.5
 var sim_accum := 0.0
 var difficulty := 1
 var batter_side := 1
+var stance := Vector2.ZERO   # 玩家打者的站位（見 STANCE_MIN / STANCE_MAX）
 var pitcher_hand := 1
 var show_hint := false
 var show_zone := true
@@ -149,6 +156,9 @@ func _ready() -> void:
 		elif arg.begins_with("--debug-cam="):
 			var v := arg.trim_prefix("--debug-cam=").split(",")
 			debug_cam = [Vector3(float(v[0]), float(v[1]), float(v[2])), Vector3(float(v[3]), float(v[4]), float(v[5])), float(v[6]) if v.size() > 6 else 40.0]
+		elif arg.begins_with("--stance="):   # 截圖用：指定打者站位
+			var sv := arg.trim_prefix("--stance=").split(",")
+			stance = Vector2(float(sv[0]), float(sv[1])).clamp(STANCE_MIN, STANCE_MAX)
 		elif arg == "--role=pitch":
 			role = Role.PITCH
 		elif arg.begins_with("--shot-times="):
@@ -451,6 +461,7 @@ func _process(delta: float) -> void:
 		_update_camera(delta, real_dt)
 		return
 	state_time += delta
+	_move_batter(real_dt)
 	match state:
 		State.WAIT:
 			if role == Role.BAT and state_time > WAIT_TIME:
@@ -514,7 +525,8 @@ func _sim_step(h: float) -> void:
 			if not c.is_empty():
 				_on_contact(c)
 				return
-		if not passed_hands and prev.z < BatModel.HANDS_Z and ball.pos.z >= BatModel.HANDS_Z:
+		var hands_z := BatModel.contact_z_for(_stance())
+		if not passed_hands and prev.z < hands_z and ball.pos.z >= hands_z:
 			passed_hands = true
 			_note_miss_timing()
 		if not crossed_plate and prev.z < 0.0 and ball.pos.z >= 0.0:
@@ -562,7 +574,7 @@ func _release_pitch() -> void:
 	ball.spin = spin
 	ball.on_ground = false
 	ball_active = true
-	predicted_cross = BallPhysics.simulate_to_plane(release, ball.vel, spin, 0.0)["pos"]
+	predicted_cross = BallPhysics.simulate_to_plane(release, ball.vel, spin, _aim_plane_z())["pos"]
 	var info := "%s　%d mph" % [pitch_def["name"], roundi(pitch_mph)]
 	if role == Role.PITCH:
 		info += "　" + _meter_verdict()
@@ -664,7 +676,7 @@ func _try_swing() -> void:
 	swung = true
 	swing_time = clock
 	bat.swing_scale = 1.0 if role == Role.PITCH else float(DIFFICULTIES[difficulty]["swing"])
-	bat.start(aim, batter_side)
+	bat.start(aim, batter_side, _stance())
 	sfx.play_whoosh()
 
 
@@ -982,7 +994,7 @@ func _refresh_hud() -> void:
 			items.append(PitchLibrary.PITCHES[k])
 		hud.set_pitch_menu(items, sel_pitch)
 	else:
-		hud.set_settings("難度：%s　%s　對 %s\n進壘點提示：%s" % [DIFFICULTIES[difficulty]["name"], "右打" if batter_side > 0 else "左打", "右投" if pitcher_hand > 0 else "左投", "開" if show_hint else "關"])
+		hud.set_settings("難度：%s　%s　對 %s\n站位：%s\n進壘點提示：%s" % [DIFFICULTIES[difficulty]["name"], "右打" if batter_side > 0 else "左打", "右投" if pitcher_hand > 0 else "左投", _stance_text(), "開" if show_hint else "關"])
 
 
 # ---------------------------------------------------------------- 輸入
@@ -1025,7 +1037,57 @@ func _unhandled_input(event: InputEvent) -> void:
 				show_zone = not show_zone
 			KEY_R:
 				_reset_stats()
+			KEY_X:
+				if between:
+					stance = Vector2.ZERO
 		_refresh_hud()
+
+
+# ---------------------------------------------------------------- 站位
+
+## 目前生效的打者站位。投球模式的 AI 打者固定站在預設位置。
+func _stance() -> Vector2:
+	return stance if role == Role.BAT else Vector2.ZERO
+
+
+## 瞄準框所在的平面（z）：跟著擊球點前後移動，站在預設位置時是本壘板平面。
+func _aim_plane_z() -> float:
+	return _stance().y
+
+
+## 兩球之間按住 WASD / 方向鍵在打擊區內移動。投手開始投球動作後就不能再動。
+func _move_batter(dt: float) -> void:
+	if role != Role.BAT or not (state == State.WAIT or state == State.RESULT) or cam_follow:
+		return
+	var screen := Vector2.ZERO   # x = 畫面右，y = 往投手方向
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+		screen.x -= 1.0
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+		screen.x += 1.0
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+		screen.y += 1.0
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+		screen.y -= 1.0
+	if screen == Vector2.ZERO:
+		return
+	# 鏡頭在打者後方看向投手，畫面右 = 世界 +x。右打者往 +x 是靠近本壘板（站位 x 變小）。
+	var step := screen.normalized() * STANCE_SPEED * dt
+	var next := stance + Vector2(-float(batter_side) * step.x, -step.y)
+	next = next.clamp(STANCE_MIN, STANCE_MAX)
+	if next != stance:
+		stance = next
+		_refresh_hud()
+
+
+func _stance_text() -> String:
+	var parts: Array[String] = []
+	var cx := roundi(stance.x * 100.0)
+	var cy := roundi(stance.y * 100.0)
+	if cx != 0:
+		parts.append("%s本壘板 %d cm" % ["靠近" if cx < 0 else "遠離", absi(cx)])
+	if cy != 0:
+		parts.append("往%s %d cm" % ["前" if cy < 0 else "後", absi(cy)])
+	return "預設" if parts.is_empty() else "、".join(parts)
 
 
 func _update_aim() -> void:
@@ -1039,9 +1101,10 @@ func _update_aim() -> void:
 	var d := cam.project_ray_normal(mouse_pos)
 	if absf(d.z) < 0.0001:
 		return
-	var t := -o.z / d.z
+	var pz := _aim_plane_z()
+	var t := (pz - o.z) / d.z
 	var p := o + d * t
-	aim = Vector3(clampf(p.x, -0.65, 0.65), clampf(p.y, 0.25, 1.45), 0.0)
+	aim = Vector3(clampf(p.x, -0.65, 0.65), clampf(p.y, 0.25, 1.45), pz)
 
 
 func _autoplay() -> void:
@@ -1049,11 +1112,11 @@ func _autoplay() -> void:
 		return
 	if ball.vel.z <= 0.0:
 		return
-	var time_to := (BatModel.HANDS_Z - ball.pos.z) / ball.vel.z
+	var time_to := (BatModel.contact_z_for(_stance()) - ball.pos.z) / ball.vel.z
 	var sc := float(DIFFICULTIES[difficulty]["swing"])
 	var need := BatModel.BLEND_TIME + (BatModel.TIME_TO_CONTACT - BatModel.BLEND_TIME) / sc
 	if time_to <= need + randf_range(-0.03, 0.03):
-		aim = Vector3(predicted_cross.x + randfn(0.0, 0.05), predicted_cross.y + randfn(0.0, 0.03), 0.0)
+		aim = Vector3(predicted_cross.x + randfn(0.0, 0.05), predicted_cross.y + randfn(0.0, 0.03), _aim_plane_z())
 		if absf(predicted_cross.x) < 0.45 and predicted_cross.y > 0.35 and predicted_cross.y < 1.25:
 			_try_swing()
 
@@ -1314,8 +1377,10 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 
 func _update_batter() -> void:
 	var side := float(batter_side)
-	var body_x := -0.95 * side
-	batter_char.position = Vector3(body_x, 0.0, 0.05)
+	var st := _stance()
+	var body_x := BatModel.body_x_for(batter_side, st)
+	var dz := st.y
+	batter_char.position = Vector3(body_x, 0.0, 0.05 + dz)
 	batter_char.rotation.y = -side * PI * 0.5
 	batter_char.set_flap_side(batter_side > 0)
 
@@ -1329,7 +1394,7 @@ func _update_batter() -> void:
 		progress = clampf((BatModel.THETA_START - bat.theta()) / (BatModel.THETA_START - BatModel.THETA_END), 0.0, 1.0)
 
 	# 球棒的目標位置：預備姿勢、揮棒（直接用物理模型）、收棒（繞到肩後）
-	var rest_hands := Vector3(body_x + side * 0.2, 1.3, 0.22) + Vector3(0, 0.03, 0.06) * load
+	var rest_hands := Vector3(body_x + side * 0.2, 1.3, 0.22 + dz) + Vector3(0, 0.03, 0.06) * load
 	var rest_dir := Vector3(-side * 0.32, 0.9, 0.42).normalized()
 	rest_dir = rest_dir.rotated(Vector3.RIGHT, sin(clock * 2.6) * 0.05 * (1.0 - load)).normalized()
 	var hands := rest_hands
@@ -1345,7 +1410,7 @@ func _update_batter() -> void:
 			dir = bat.dir_at(th)
 			var w := smoothstep(-0.9, BatModel.THETA_END, th)
 			if w > 0.0:
-				var wrap_hands := Vector3(body_x + side * 0.05, 1.5, -0.18)
+				var wrap_hands := Vector3(body_x + side * 0.05, 1.5, -0.18 + dz)
 				var wrap_dir := Vector3(-side * 0.35, -0.5, 0.8).normalized()
 				hands = hands.lerp(wrap_hands, w)
 				dir = dir.slerp(wrap_dir, w)
