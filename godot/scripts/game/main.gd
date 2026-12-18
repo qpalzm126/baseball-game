@@ -30,12 +30,18 @@ const RELEASE_TIME := 1.0
 const BAT_CAM_POS := Vector3(0.32, 1.78, 4.1)
 const BAT_CAM_LOOK := Vector3(0.12, 0.92, RUBBER_Z)
 const BAT_CAM_FOV := 40.0
+# 直式（手機）畫面比較窄：鏡頭往下壓、視角放寬一點，少一些天空，好球帶落在畫面中間
+const BAT_CAM_LOOK_PORTRAIT := Vector3(0.12, -1.2, RUBBER_Z)
+const BAT_CAM_FOV_PORTRAIT := 44.0
+const LANDSCAPE_UI_SIZE := Vector2i(1600, 900)
+const PORTRAIT_UI_SIZE := Vector2i(540, 960)
 const MPH := 2.23694
 const FT := 3.28084
 
 const PITCH_CAM_POS := Vector3(0.75, 2.95, RUBBER_Z - 6.5)
 const PITCH_CAM_LOOK := Vector3(0.0, 0.95, 0.0)
 const PITCH_CAM_FOV := 16.0
+const PITCH_CAM_FOV_PORTRAIT := 19.0
 const METER_TIME := 0.9        # 出手時機條從 0 跑到 1 的時間
 const METER_SWEET := 0.8       # 最佳出手點
 const PITCH_KEYS := ["FF", "SI", "SL", "CU", "CH"]
@@ -142,6 +148,9 @@ var vis_dir := Vector3.UP
 var pitcher_anim_t := -1.0
 var shake := 0.0
 var cam_look := BAT_CAM_LOOK
+var portrait := false
+var touch_ui := false
+var _layout_ready := false
 var cam_follow := false
 var clock := 0.0
 
@@ -185,6 +194,13 @@ func _ready() -> void:
 	menu.restart_requested.connect(_restart)
 	menu.main_menu_requested.connect(_open_main_menu)
 	menu.setting_changed.connect(_on_setting_changed)
+	hud.pause_pressed.connect(func() -> void:
+		if mode == Mode.PLAY:
+			_pause())
+	hud.pitch_selected.connect(_select_pitch)
+	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
+	get_tree().root.size_changed.connect(_apply_layout)
+	_apply_layout()
 	_refresh_hud()
 	_enter(State.WAIT)
 	# 自動測試與除錯鏡頭直接進入打擊，其餘從標題選單開始
@@ -195,6 +211,42 @@ func _ready() -> void:
 	if "--pause-demo" in OS.get_cmdline_user_args():   # 截圖用：開局後自動暫停
 		_pause_demo = true
 		_start_game()
+
+
+# ---------------------------------------------------------------- 版面
+
+## 視窗比寬還高（手機直拿）時改用直式介面：介面基準縮成 540×960 讓字變大，HUD 與選單重新排版。
+func _apply_layout() -> void:
+	var sz := get_window().size
+	var p := sz.y > sz.x
+	var ui := PORTRAIT_UI_SIZE if p else LANDSCAPE_UI_SIZE
+	if get_window().content_scale_size != ui:
+		get_window().content_scale_size = ui
+	if p == portrait and _layout_ready:
+		return
+	portrait = p
+	_layout_ready = true
+	hud.apply_layout(portrait, touch_ui)
+	menu.apply_layout(portrait, touch_ui)
+	_refresh_hud()
+	if state == State.WAIT and role == Role.PITCH:
+		hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
+
+
+func _bat_cam_look() -> Vector3:
+	return BAT_CAM_LOOK_PORTRAIT if portrait else BAT_CAM_LOOK
+
+
+func _bat_cam_fov() -> float:
+	return BAT_CAM_FOV_PORTRAIT if portrait else BAT_CAM_FOV
+
+
+func _pitch_cam_fov() -> float:
+	return PITCH_CAM_FOV_PORTRAIT if portrait else PITCH_CAM_FOV
+
+
+func _pitch_prompt() -> String:
+	return "選球種、點畫面瞄準進壘點並開始投球" if touch_ui else "選球種、滑鼠瞄準進壘點，點一下開始投球"
 
 
 # ---------------------------------------------------------------- 選單
@@ -214,12 +266,12 @@ func _snap_camera() -> void:
 	if role == Role.PITCH:
 		cam.position = PITCH_CAM_POS * Vector3(float(pitcher_hand), 1.0, 1.0)
 		cam_look = PITCH_CAM_LOOK
-		cam.fov = PITCH_CAM_FOV
+		cam.fov = _pitch_cam_fov()
 	else:
 		var mirror := Vector3(float(batter_side), 1.0, 1.0)
 		cam.position = BAT_CAM_POS * mirror
-		cam_look = BAT_CAM_LOOK * mirror
-		cam.fov = BAT_CAM_FOV
+		cam_look = _bat_cam_look() * mirror
+		cam.fov = _bat_cam_fov()
 	cam.look_at(cam_look)
 
 
@@ -253,6 +305,9 @@ func _open_main_menu() -> void:
 
 
 func _on_setting_changed(key: String, value: Variant) -> void:
+	# 從暫停選單換左右打／左右投時，這一球作廢重投
+	if key in ["batter_side", "pitcher_hand"] and not (state == State.WAIT or state == State.RESULT):
+		_enter(State.WAIT)
 	match key:
 		"difficulty":
 			difficulty = int(value)
@@ -959,7 +1014,7 @@ func _enter(s: int) -> void:
 			meter_locked = -1.0
 			ai_plan = {}
 			if role == Role.PITCH:
-				hud.set_pitch_info("選球種、滑鼠瞄準進壘點，點一下開始投球", Color.WHITE)
+				hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
 		State.WINDUP:
 			if role == Role.PITCH:
 				pitch_key = PITCH_KEYS[sel_pitch]
@@ -1452,8 +1507,8 @@ func _pitcher_ball_hand() -> Vector3:
 func _update_camera(delta: float, real_dt: float) -> void:
 	var mirror := Vector3(float(batter_side), 1.0, 1.0)
 	var desired_pos := BAT_CAM_POS * mirror
-	var desired_look := BAT_CAM_LOOK * mirror
-	var desired_fov := BAT_CAM_FOV
+	var desired_look := _bat_cam_look() * mirror
+	var desired_fov := _bat_cam_fov()
 	var speed := 3.0
 	if mode == Mode.MENU:
 		# 選單背景：鏡頭慢慢繞著球場轉
@@ -1465,7 +1520,7 @@ func _update_camera(delta: float, real_dt: float) -> void:
 	elif role == Role.PITCH and not cam_follow:
 		desired_pos = PITCH_CAM_POS * Vector3(float(pitcher_hand), 1.0, 1.0)
 		desired_look = PITCH_CAM_LOOK
-		desired_fov = PITCH_CAM_FOV
+		desired_fov = _pitch_cam_fov()
 	elif cam_follow:
 		var horiz := Vector3(ball.pos.x, 0.0, ball.pos.z)
 		var dist := horiz.length()
