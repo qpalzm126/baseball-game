@@ -115,12 +115,14 @@ class Scorebug:
 const UiFont := preload("res://scripts/game/ui_font.gd")
 
 signal pause_pressed
+signal steal_pressed
 signal pitch_selected(index: int)
 
 var reticle: Reticle
 var _meter: Meter
 var _top_left: PanelContainer
 var _pause_button: Button
+var _steal_button: Button
 var _portrait := false
 var _touch := false
 var _pitch_items: Array = []
@@ -316,6 +318,24 @@ func _ready() -> void:
 	_pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_pause_button.pressed.connect(func() -> void: pause_pressed.emit())
 	root.add_child(_pause_button)
+
+	_steal_button = Button.new()
+	_steal_button.focus_mode = Control.FOCUS_NONE
+	_steal_button.add_theme_font_size_override("font_size", 22)
+	for st: String in ["normal", "hover", "pressed", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.72, 0.45, 0.04, 0.9) if st != "disabled" else Color(0.2, 0.5, 0.25, 0.85)
+		if st == "hover":
+			sb.bg_color = sb.bg_color.lightened(0.15)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 18
+		sb.content_margin_right = 18
+		_steal_button.add_theme_stylebox_override(st, sb)
+	_steal_button.add_theme_color_override("font_disabled_color", Color.WHITE)
+	_steal_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_steal_button.pressed.connect(func() -> void: steal_pressed.emit())
+	_steal_button.visible = false
+	root.add_child(_steal_button)
 	apply_layout(false, false)
 
 
@@ -332,6 +352,10 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_stats_label.add_theme_font_size_override("font_size", 16 if portrait else 18)
 
 	_pause_button.visible = touch or portrait
+	_steal_button.offset_left = -m - (130.0 if touch or portrait else 170.0)
+	_steal_button.offset_right = -m
+	_steal_button.offset_top = 40.0
+	_steal_button.offset_bottom = 96.0
 	_pause_button.offset_left = -m - (84.0 if portrait else 96.0)
 	_pause_button.offset_right = -m
 	_pause_button.offset_top = m
@@ -545,6 +569,13 @@ func set_stats(st: Dictionary, pitching := false) -> void:
 func set_derby(hr: int, outs: int, max_outs: int, longest: float, best: int) -> void:
 	_count_label.text = "全壘打 %d　　出局 %d / %d" % [hr, outs, max_outs]
 	_stats_label.text = "最遠 %s　最佳紀錄 %d 支" % ["--" if longest <= 0.0 else "%d ft" % roundi(longest), best]
+
+
+## 盜壘鍵：can = 現在可以喊盜壘，running = 這一球已經要跑了。
+func set_steal(can: bool, running: bool) -> void:
+	_steal_button.visible = can or running
+	_steal_button.disabled = running
+	_steal_button.text = "跑者起跑！" if running else ("盜壘" if _touch or _portrait else "盜壘（G）")
 
 
 ## 精彩重播時在右上角顯示 REPLAY，並提示可以跳過。

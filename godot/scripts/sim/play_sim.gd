@@ -50,6 +50,10 @@ const TURN_PENALTY := 0.2
 ## 跑者覺得「安全」才往下一個壘跑的時間餘裕。
 const SAFE_MARGIN := 0.15
 const HR_TROT := 6.0
+## 盜壘：捕手接球到出手、觸殺的時間，二壘跑者盜三壘時的離壘距離。
+const CATCHER_TRANSFER := 0.55
+const TAG_TIME := 0.08
+const STEAL3_LEAD := 6.0
 
 
 static func base_pos(k: int) -> Vector3:
@@ -283,7 +287,8 @@ static func _intercept(path: Dictionary, fielders: Array[Vector3], from_index: i
 ## 模擬一個打進場內的球。
 ## bases：一二三壘上跑者的 id（-1 空壘）；batter：打者 id；outs：目前出局數；side：打者左右打。
 ## 回傳的字典給畫面播放與更新比賽狀態用，欄位見檔案最後的 _finish。
-static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int], batter: int, outs: int, side: int, rng: RandomNumberGenerator) -> Dictionary:
+## steal：擊球時正在盜壘的跑者 {"from": 壘號, "start": 起跑時間（相對擊球，負的）}，沒有就給空字典。
+static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int], batter: int, outs: int, side: int, rng: RandomNumberGenerator, steal := {}) -> Dictionary:
 	var path := simulate_path(pos, vel, spin)
 	var fielders := alignment(side)
 	var play := _new_play(path, fielders)
@@ -336,7 +341,7 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 	if catch.is_empty():
 		# 理論上不會發生（球停下來一定有人撿得到），保險起見當成一壘安打
 		catch = {"fielder": CF, "index": samples.size() - 1, "t": (samples.size() - 1) * DT, "air": false, "margin": 1.0, "dive": false}
-	_fielded(play, catch, bases, batter, outs, path, rng, dropped)
+	_fielded(play, catch, bases, batter, outs, path, rng, dropped, steal)
 	return _finish(play)
 
 
@@ -397,6 +402,53 @@ static func walk_play(bases: Array[int], batter: int) -> Dictionary:
 			runners.append(_trot(bases[b], b + 1, b + 2, 0.3, 4.5))
 	return {"walk": true, "runners": runners, "fielder": -1, "field_time": -1.0, "throws": [], "moves": [],
 		"path": {"samples": PackedVector3Array([Vector3.ZERO])}, "ball_end": 0, "result": "walk", "end_time": 3.0}
+
+
+## 盜壘跑者的起跑時間，相對投手出手（負的 = 出手前就跑了）。
+static func steal_jump(rng: RandomNumberGenerator) -> float:
+	return -0.95 + rng.randf() * 0.3
+
+
+## 盜壘：捕手在 t = 0 接到球。from 是盜壘跑者所在的壘（1 或 2），start 是他相對接球的起跑時間（負的）。
+## catch_pos 是捕手接球的位置；wild 代表球投偏了，捕手要多花一點時間。
+static func steal_play(bases: Array[int], from: int, start: float, side: int, catch_pos: Vector3, wild: bool, rng: RandomNumberGenerator) -> Dictionary:
+	var fielders := alignment(side)
+	var to := from + 1
+	var lead := LEAD if from == 1 else STEAL3_LEAD
+	var runner := _run(bases[from - 1], from, to, start, lead)
+	var cover := B3 if to == 3 else (SS if side > 0 else B2)
+	var bp := base_pos(to)
+	var cover_at := bp + (Vector3(0, 0, -19.4) - bp).normalized() * 0.5
+	var transfer := CATCHER_TRANSFER + rng.randf() * 0.2 + (0.12 if wild else 0.0)
+	var from_pos := catch_pos + Vector3(0, 0.6, 0)
+	var t1 := transfer + throw_time(from_pos, bp, FIELDER["c"]["throw"]) + rng.randfn(0.0, 0.06)
+	var tag := t1 + TAG_TIME
+	var out := tag < float(runner["arrive"])
+	if out:
+		runner["out"] = true
+		runner["out_time"] = tag
+	var runners: Array = [runner]
+	for b in 3:
+		if bases[b] >= 0 and b != from - 1:
+			runners.append(_hold(bases[b], b + 1))
+	var after: Array[int] = bases.duplicate()
+	after[from - 1] = -1
+	if not out:
+		after[to - 1] = bases[from - 1]
+	var cover_move := _move(cover, fielders[cover], cover_at, -0.4, "cover")
+	var catcher_move := {"fielder": C, "from": fielders[C], "to": fielders[C], "start": 0.0, "arrive": 0.0, "role": "field"}
+	var base_name := "二壘" if to == 2 else "三壘"
+	return {
+		"steal": true, "path": {"samples": PackedVector3Array([catch_pos])}, "fielders": fielders,
+		"fielder": C, "field_time": 0.0, "field_index": 0, "field_pos": catch_pos, "ball_end": 0,
+		"dive": false, "dropped": -1, "error": false,
+		"moves": [catcher_move, cover_move],
+		"throws": [{"from": from_pos, "to": bp + Vector3(0, 0.5, 0), "t0": transfer, "t1": t1, "by": C, "to_fielder": cover}],
+		"runners": runners, "outs": 1 if out else 0, "runs": 0, "bases_after": after,
+		"result": "cs" if out else "sb", "desc": ("盜%s失敗" if out else "盜%s成功") % base_name, "sub": "",
+		"notation": ("CS" if out else "SB") + str(to), "hit": false,
+		"end_time": maxf(tag, float(runner["arrive"])) + 1.2,
+	}
 
 
 static func _trot(id: int, from: int, to: int, start: float, speed := HR_TROT) -> Dictionary:
@@ -556,7 +608,7 @@ static func _hold(id: int, base: int) -> Dictionary:
 
 
 ## 球落地之後被野手 f 拿到（或撿到）。決定傳哪裡、誰出局、每個跑者停在哪。
-static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], batter: int, outs: int, path: Dictionary, rng: RandomNumberGenerator, dropped: bool) -> void:
+static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], batter: int, outs: int, path: Dictionary, rng: RandomNumberGenerator, dropped: bool, steal := {}) -> void:
 	var samples: PackedVector3Array = path["samples"]
 	var f: int = catch["fielder"]
 	var i: int = catch["index"]
@@ -596,6 +648,10 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		elif outs == 2:
 			starts[b] = -0.25    # 兩出局：投手出手就起跑
 			leads[b] += 1.0
+	if not steal.is_empty():
+		var sb: int = int(steal["from"]) - 1
+		starts[sb] = steal["start"]
+		leads[sb] = LEAD if sb == 0 else STEAL3_LEAD
 
 	var ball_at := func(base: int) -> float:
 		return release + throw_time(q, base_pos(base), throw_speed)

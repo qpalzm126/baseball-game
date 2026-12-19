@@ -12,9 +12,53 @@ func _init() -> void:
 	_test_routine_plays()
 	_test_runners()
 	_test_distribution()
+	_test_steals()
 	_test_game_state()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
+
+
+## 盜二壘大約七到八成會成功，盜三壘比較難；捕手接到偏掉的球時比較容易成功。
+func _test_steals() -> void:
+	print("\n[steals]")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var rates := []
+	for setup in [[1, false], [2, false], [1, true]]:
+		var from: int = setup[0]
+		var safe := 0
+		var bases: Array[int] = [-1, -1, -1]
+		bases[from - 1] = 4
+		for i in 400:
+			var start := PlaySim.steal_jump(rng) - 0.45
+			var p := PlaySim.steal_play(bases, from, start, 1, Vector3(0, 0.8, 1.0), setup[1], rng)
+			if p["result"] == "sb":
+				safe += 1
+				expect_quiet(p["bases_after"][from] == 4 and p["bases_after"][from - 1] == -1, "safe runner moves up")
+			else:
+				expect_quiet(p["outs"] == 1 and p["bases_after"] == [-1, -1, -1], "caught runner is removed")
+		rates.append(safe / 400.0)
+	print("  steal 2B %.2f, steal 3B %.2f, steal 2B on a wild pitch %.2f" % rates)
+	expect(rates[0] > 0.6 and rates[0] < 0.9, "stealing second succeeds most of the time")
+	expect(rates[1] < rates[0] - 0.15, "stealing third is harder")
+	expect(rates[2] > rates[0], "a pitch in the dirt helps the runner")
+	var p2 := _play(95, -8, -20, [4, -1, -1], 0, 3)
+	var bases: Array[int] = [4, -1, -1]
+	var rng2 := RandomNumberGenerator.new()
+	rng2.seed = 3
+	var v := 95.0 / 2.23694
+	var dir := Vector3(sin(deg_to_rad(-20.0)) * cos(deg_to_rad(-8.0)), sin(deg_to_rad(-8.0)), -cos(deg_to_rad(-20.0)) * cos(deg_to_rad(-8.0)))
+	var running := PlaySim.simulate(Vector3(0.3, 0.9, -0.2), dir * v, Vector3.ZERO, bases, 9, 0, 1, rng2, {"from": 1, "start": -1.3})
+	expect(p2["result"] == "dp" and running["result"] != "dp", "a running start breaks up the double play (%s → %s)" % [p2["result"], running["result"]])
+
+
+var _quiet_failed := {}
+
+
+func expect_quiet(cond: bool, msg: String) -> void:
+	if not cond and not _quiet_failed.has(msg):
+		_quiet_failed[msg] = true
+		expect(false, msg)
 
 
 func expect(cond: bool, msg: String) -> void:

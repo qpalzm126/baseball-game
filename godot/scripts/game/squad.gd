@@ -143,6 +143,19 @@ func place_runners(bases: Array[int], clock: float, crouch: float) -> void:
 		r.apply_pose(Poses.ready(0.4 + 0.4 * crouch, clock * 1.1 + b))
 
 
+## 投球前後還沒擊球時，讓盜壘的跑者沿著 run（PlaySim._run 的格式）跑。
+func run_runner(run: Dictionary, t: float, delta: float) -> void:
+	var from: int = run["from"]
+	var c: Character = teams[batting]["runners"][from - 1]
+	var total := (int(run["to"]) - from) * PlaySim.BASE_DIST
+	var dist := _runner_dist(run, t, total, float(run["lead"]))
+	var p := PlaySim.base_path_pos(from, dist)
+	var speed := _advance_phase(c, p, delta)
+	_put(c, p, PlaySim.base_path_pos(from, dist + 1.0))
+	if speed > 0.6:
+		c.apply_pose(Poses.run(_phase[c], clampf(speed / 8.0, 0.35, 1.0), false))
+
+
 # ---------------------------------------------------------------- 播放一個 play
 
 ## 在 t 秒（從擊球瞬間起算）擺好所有人。投手在還沒開始跑位之前交給投球動作，打者在起跑前交給打擊動作。

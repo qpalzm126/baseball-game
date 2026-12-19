@@ -136,6 +136,7 @@ var _pause_demo := false
 var force_hit := Vector3.ZERO
 var force_bases: Array[int] = []
 var force_bottom := false
+var force_steal := false
 
 var ball := BallPhysics.Ball.new()
 var ball_active := false
@@ -185,6 +186,9 @@ var replay_pending := false   # 結果顯示一下之後播精彩重播
 var replay_end := 0.0
 var replay_cam := Vector3.ZERO
 var replay_land := Vector3.ZERO
+var play_speed := 1.0         # 守備動畫被點一下就快轉
+var steal_from := -1          # 這一球有跑者盜壘：他原本在哪個壘
+var steal_jump := 0.0         # 盜壘跑者起跑時間，相對投手出手
 
 # 球數與統計
 var balls := 0
@@ -236,6 +240,8 @@ func _ready() -> void:
 			kind = GameKind.PITCH_PRACTICE
 		elif arg == "--role=bat":
 			kind = GameKind.BAT_PRACTICE
+		elif arg == "--steal":
+			force_steal = true
 		elif arg == "--derby":
 			kind = GameKind.DERBY
 		elif arg.begins_with("--seed="):
@@ -276,6 +282,7 @@ func _ready() -> void:
 		if mode == Mode.PLAY:
 			_pause())
 	hud.pitch_selected.connect(_select_pitch)
+	hud.steal_pressed.connect(_call_steal)
 	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
 	get_tree().root.size_changed.connect(_apply_layout)
 	_apply_layout()
@@ -662,11 +669,15 @@ func _process(delta: float) -> void:
 	_move_batter(real_dt)
 	match state:
 		State.WAIT:
+			if autoplay and state_time >= 0.3 and state_time - delta < 0.3 and _can_call_steal() and (force_steal or randf() < 0.3):
+				_call_steal()
 			if role == Role.BAT and state_time > (0.7 if kind == GameKind.DERBY else WAIT_TIME):
 				_enter(State.WINDUP)
 		State.WINDUP:
 			if role == Role.PITCH:
 				_update_meter()
+			if steal_from < 0 and role == Role.PITCH and state_time >= 0.05 and state_time - delta < 0.05:
+				_cpu_steal()
 			if state_time >= RELEASE_TIME:
 				if role == Role.PITCH:
 					_finalize_player_pitch()
@@ -870,12 +881,17 @@ func _on_catcher() -> void:
 	result_hold = 1.3
 	if title != "壞球":
 		stats["strike_pitches"] += 1
+	var pitch_t := state_time
 	if strikes >= 3:
 		title = "三振！"
 		stats["k"] += 1
 		if game:
 			game.apply_play(1, 0, game.bases, false, false)
 			sub = _outs_text()
+			if steal_from > 0 and game.outs < 3:
+				sub = _resolve_steal(pitch_t)
+				if play["result"] == "cs":
+					title = "三振雙殺！"
 		_end_plate_appearance(true)
 		result_hold = 2.0
 		if role == Role.PITCH:
@@ -888,15 +904,28 @@ func _on_catcher() -> void:
 		color = Color("93c5fd")
 		stats["bb"] += 1
 		if game:
+			var steal_run := {}
+			var forced := steal_from == 1 or (steal_from == 2 and game.bases[0] >= 0)
+			if steal_from > 0 and not forced:
+				# 保送時捕手不會傳：盜壘的跑者直接上到下一個壘
+				var lead := PlaySim.LEAD if steal_from == 1 else PlaySim.STEAL3_LEAD
+				steal_run = PlaySim._run(game.bases[steal_from - 1], steal_from, steal_from + 1, steal_jump - pitch_t, lead)
+				game.bases[steal_from] = game.bases[steal_from - 1]
+				game.bases[steal_from - 1] = -1
+			steal_from = -1
 			var before: Array[int] = game.bases.duplicate()
 			var runs := game.walk()
 			play = PlaySim.walk_play(before, game.current_batter())
+			if not steal_run.is_empty():
+				play["runners"].append(steal_run)
 			play_t = 0.0
 			if runs > 0:
 				sub = "擠回一分！"
 				_on_runs_scored(runs)
 		_end_plate_appearance(false)
 		result_hold = 2.4
+	elif game and steal_from > 0:
+		sub = _resolve_steal(pitch_t)
 	hud.show_banner(title, color, sub, false)
 	_log("%s %s %.0f mph → %s %s" % [pitch_key, "swing" if swung else "take", pitch_mph, title, sub])
 	_check_half()
@@ -939,7 +968,11 @@ func _apply_contact(res: Dictionary) -> void:
 	var bases: Array[int] = [-1, -1, -1]
 	if game:
 		bases = game.bases
-	play = PlaySim.simulate(ball.pos, ball.vel, ball.spin, bases, _batter_slot(), game.outs if game else 0, batter_side, rng)
+	var steal := {}
+	if steal_from > 0:
+		steal = {"from": steal_from, "start": steal_jump - state_time}
+		steal_from = -1
+	play = PlaySim.simulate(ball.pos, ball.vel, ball.spin, bases, _batter_slot(), game.outs if game else 0, batter_side, rng, steal)
 	play_t = 0.0
 	_events = {}
 	var q: float = res["quality"]
@@ -999,7 +1032,7 @@ func _end_slowmo() -> void:
 
 ## 播放 play：全壘打放慢動作、跑者出局與得分的即時提示，播完就結算。
 func _advance_play(delta: float) -> void:
-	play_t += delta
+	play_t += delta * play_speed
 	if play["result"] == "hr":
 		var hr_t := float(play["path"]["hr_index"]) * PlaySim.DT
 		if not slowmo_used and play_t > hr_t - 0.9:
@@ -1230,6 +1263,65 @@ func _end_replay() -> void:
 	_snap_camera()
 
 
+# ---------------------------------------------------------------- 盜壘
+
+## 可以盜壘的跑者所在的壘（下一個壘是空的才行，有兩個就跑前面那個），沒有回傳 -1。
+func _steal_candidate() -> int:
+	if game == null or game.outs >= 3:
+		return -1
+	if game.bases[1] >= 0 and game.bases[2] < 0:
+		return 2
+	if game.bases[0] >= 0 and game.bases[1] < 0:
+		return 1
+	return -1
+
+
+func _can_call_steal() -> bool:
+	if role != Role.BAT or steal_from >= 0 or _steal_candidate() < 0 or mode != Mode.PLAY:
+		return false
+	return state == State.WAIT or (state == State.RESULT and not half_break) or (state == State.WINDUP and state_time < 0.15)
+
+
+## 玩家喊盜壘：下一球投出去時跑者起跑。
+func _call_steal() -> void:
+	if not _can_call_steal():
+		return
+	steal_from = _steal_candidate()
+	steal_jump = PlaySim.steal_jump(rng)
+	hud.popup("盜%s！" % ("二壘" if steal_from == 1 else "三壘"), Color("fbbf24"))
+	_refresh_hud()
+
+
+## 電腦打擊時偶爾會盜壘：兩出局前、一壘跑者比較常跑。
+func _cpu_steal() -> void:
+	var b := _steal_candidate()
+	if b < 0 or game.outs >= 2 or (balls == 3 and strikes == 2):
+		return
+	if rng.randf() < (0.11 if b == 1 else 0.035):
+		steal_from = b
+		steal_jump = PlaySim.steal_jump(rng)
+		hud.popup("跑者起跑了！", Color("fbbf24"))
+
+
+## 球進到捕手手套時處理盜壘，回傳要加在結果下面的說明。t 是出手到接球經過的時間。
+func _resolve_steal(t: float) -> String:
+	var wild := crossing.y < 0.3 or absf(crossing.x) > 0.5
+	var p := PlaySim.steal_play(game.bases, steal_from, steal_jump - t, batter_side, ball.pos, wild, rng)
+	game.apply_play(p["outs"], 0, p["bases_after"], false, false)
+	play = p
+	play_t = 0.0
+	steal_from = -1
+	result_hold = maxf(result_hold, float(p["end_time"]) + 0.2)
+	_log("steal %s" % p["desc"])
+	if p["result"] == "sb":
+		if role == Role.BAT:
+			sfx.cheer(0.4, 0.8)
+		return "盜壘成功！"
+	if role == Role.PITCH:
+		sfx.cheer(0.5, 1.0)
+	return "盜壘失敗　" + _outs_text()
+
+
 func _end_plate_appearance(at_bat: bool) -> void:
 	stats["pa"] += 1
 	if at_bat:
@@ -1251,6 +1343,9 @@ func _check_half() -> void:
 
 func _change_half() -> void:
 	half_break = false
+	steal_from = -1
+	balls = 0
+	strikes = 0
 	var walkoff := game.walkoff()
 	if not game.end_half():
 		_game_over(walkoff)
@@ -1351,6 +1446,7 @@ func _enter(s: int) -> void:
 			_end_slowmo()
 			play = {}
 			replay_pending = false
+			play_speed = 1.0
 			ball_active = false
 			made_contact = false
 			swung = false
@@ -1434,10 +1530,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if mode != Mode.PLAY:
 		return
+	var tap: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE) or (event is InputEventScreenTouch and event.pressed)
 	if state == State.REPLAY:
-		var skip: bool = (event is InputEventMouseButton and event.pressed) or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE) or (event is InputEventScreenTouch and event.pressed)
-		if skip:
+		if tap:
 			_end_replay()
+		return
+	if state == State.IN_PLAY and made_contact and tap and play_t > 0.8 and play["result"] != "hr":
+		if play_speed == 1.0:
+			play_speed = 3.0
+			hud.popup("▶▶ 快轉", Color("e5e7eb"))
 		return
 	if role == Role.PITCH:
 		_pitch_input(event)
@@ -1448,6 +1549,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		mouse_pos = event.position
 		_update_aim()
 		_try_swing()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G and _can_call_steal():
+		_call_steal()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var between := state == State.WAIT or state == State.RESULT
 		match event.keycode:
@@ -1556,7 +1659,7 @@ func _autoplay() -> void:
 
 func _log(msg: String) -> void:
 	if autoplay:
-		print(msg)
+		print("[%6.1f] %s" % [_shot_clock, msg])
 
 
 # ---------------------------------------------------------------- 投球模式
@@ -1769,7 +1872,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	_update_aim()
 	_update_squad(delta)
 	# 球
-	var show_ball := ball_active or state == State.IN_PLAY or state == State.REPLAY or (state == State.RESULT and made_contact)
+	var show_ball: bool = ball_active or state == State.IN_PLAY or state == State.REPLAY or (state == State.RESULT and (made_contact or play.get("steal", false)))
 	ball_mesh.visible = show_ball
 	ball_shadow.visible = show_ball
 	if state == State.WINDUP:
@@ -1803,6 +1906,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	# 打者與球棒
 	_update_batter()
 	# 瞄準框
+	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT and (state == State.WAIT or state == State.WINDUP or state == State.PITCH))
 	var r := hud.reticle
 	r.zone_visible = false
 	if role == Role.PITCH:
@@ -1827,7 +1931,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 func _update_squad(delta: float) -> void:
 	if not play.is_empty() and (state == State.IN_PLAY or state == State.RESULT or state == State.REPLAY):
 		squad.animate_play(play, play_t, delta)
-		if made_contact:
+		if made_contact or play.get("steal", false):
 			ball.pos = squad.ball_pos(play, play_t)
 		return
 	var crouch := 0.25
@@ -1842,6 +1946,10 @@ func _update_squad(delta: float) -> void:
 		glove = Vector3(predicted_cross.x, predicted_cross.y, CATCHER_Z)
 	var empty: Array[int] = [-1, -1, -1]
 	squad.idle(clock, crouch, glove, game.bases if game else empty)
+	if steal_from > 0 and (state == State.WINDUP or state == State.PITCH):
+		var t := state_time - RELEASE_TIME if state == State.WINDUP else state_time
+		var lead := PlaySim.LEAD if steal_from == 1 else PlaySim.STEAL3_LEAD
+		squad.run_runner(PlaySim._run(game.bases[steal_from - 1], steal_from, steal_from + 1, steal_jump, lead), t, delta)
 
 
 ## 打者丟下球棒開始跑（之後交給 squad 擺）。
@@ -1962,6 +2070,13 @@ func _update_camera(delta: float, real_dt: float) -> void:
 			desired_look = ball.pos
 			desired_fov = clampf(rad_to_deg(2.0 * atan(9.0 / maxf(replay_cam.distance_to(ball.pos), 1.0))), 10.0, 50.0)
 		speed = 6.0
+	elif state == State.RESULT and play.get("steal", false):
+		# 盜壘：從本壘後上方看捕手傳到壘包
+		var bp := PlaySim.base_pos(int(play["runners"][0]["to"]))
+		desired_pos = Vector3(bp.x * 0.15, 7.5, 10.0)
+		desired_look = bp.lerp(Vector3.ZERO, 0.3) + Vector3(0, 1.0, 0)
+		desired_fov = 40.0
+		speed = 3.0
 	elif cam_follow:
 		# 從本壘後上方追球：球越遠鏡頭越高、視角越窄，讓接球的野手看得清楚
 		var horiz := Vector3(ball.pos.x, 0.0, ball.pos.z)
