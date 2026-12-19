@@ -16,6 +16,7 @@ const Poses := preload("res://scripts/game/poses.gd")
 const Menu := preload("res://scripts/game/menu.gd")
 const PlaySim := preload("res://scripts/sim/play_sim.gd")
 const GameState := preload("res://scripts/sim/game_state.gd")
+const Fireworks := preload("res://scripts/game/fireworks.gd")
 const Squad := preload("res://scripts/game/squad.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT, REPLAY }
@@ -207,6 +208,7 @@ var cross_marker_time := 99.0
 var zone_frame: Node3D
 var bat_node: Node3D
 var squad: Squad
+var fireworks: Fireworks
 var batter_char: Character
 var pitcher_char: Character
 var vis_hands := Vector3.ZERO
@@ -581,6 +583,9 @@ func _sphere(radius: float, mat: Material) -> MeshInstance3D:
 func _build_squad() -> void:
 	squad = Squad.new()
 	add_child(squad)
+	fireworks = Fireworks.new()
+	add_child(fireworks)
+	fireworks.burst.connect(func(d: float) -> void: sfx.firework(d))
 	squad.build(TEAMS)
 	for t in 2:
 		var p: Character = squad.teams[t]["fielders"][PlaySim.P]
@@ -691,7 +696,7 @@ func _process(delta: float) -> void:
 		State.RESULT:
 			if not play.is_empty():
 				play_t += delta
-			if replay_pending and state_time > 1.4:
+			if replay_pending and state_time > (3.0 if play["result"] == "hr" else 1.4):
 				_start_replay()
 			elif state_time > result_hold:
 				if half_break:
@@ -1075,6 +1080,7 @@ func _play_events() -> void:
 func _on_home_run() -> void:
 	if role == Role.BAT:
 		sfx.cheer(1.0, 2.5)
+		fireworks.launch(8, 3.0)
 	else:
 		sfx.groan()
 	hud.flash(0.35)
@@ -1370,6 +1376,7 @@ func _game_over(walkoff: bool) -> void:
 		title = "再見勝利！"
 	if res > 0:
 		sfx.cheer(1.0, 3.0)
+		fireworks.launch(14, 6.0)
 	elif res < 0:
 		sfx.groan()
 	var key := "wins" if res > 0 else ("losses" if res < 0 else "ties")
@@ -2070,6 +2077,12 @@ func _update_camera(delta: float, real_dt: float) -> void:
 			desired_look = ball.pos
 			desired_fov = clampf(rad_to_deg(2.0 * atan(9.0 / maxf(replay_cam.distance_to(ball.pos), 1.0))), 10.0, 50.0)
 		speed = 6.0
+	elif made_contact and not play.is_empty() and play["result"] == "hr" and _events.has("hr") and state != State.REPLAY:
+		# 全壘打之後：拉成本壘後方的大遠景，看外野上空的煙火
+		desired_pos = Vector3(0.0, 12.0, 24.0)
+		desired_look = Vector3(0.0, 30.0, -120.0)
+		desired_fov = 55.0
+		speed = 1.2
 	elif state == State.RESULT and play.get("steal", false):
 		# 盜壘：從本壘後上方看捕手傳到壘包
 		var bp := PlaySim.base_pos(int(play["runners"][0]["to"]))

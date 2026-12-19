@@ -11,6 +11,7 @@ var _mitt: AudioStreamWAV
 var _whoosh: AudioStreamWAV
 var _thud: AudioStreamWAV
 var _crowd: AudioStreamWAV
+var _boom: AudioStreamWAV
 
 var _players: Array[AudioStreamPlayer] = []
 var _crowd_player: AudioStreamPlayer
@@ -26,6 +27,7 @@ func _ready() -> void:
 	_whoosh = _make_whoosh()
 	_thud = _make_thud()
 	_crowd = _make_crowd()
+	_boom = _make_boom()
 	for i in 6:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -88,6 +90,12 @@ func cheer(intensity: float, hold := 1.5) -> void:
 	_cheer_tween.tween_property(_cheer_player, "volume_db", peak, 0.35)
 	_cheer_tween.tween_interval(hold)
 	_cheer_tween.tween_property(_cheer_player, "volume_db", -60.0, 2.0)
+
+
+## 煙火爆開的聲音，照距離延遲（音速）並變小聲。
+func firework(distance: float) -> void:
+	get_tree().create_timer(distance / 343.0, true, false, true).timeout.connect(
+		func() -> void: _play(_boom, -6.0 - distance * 0.03, randf_range(0.85, 1.15)))
 
 
 func groan() -> void:
@@ -178,6 +186,22 @@ static func _make_thud() -> AudioStreamWAV:
 		var t := float(i) / RATE
 		lp += (randf_range(-1.0, 1.0) - lp) * 0.08
 		s[i] = lp * exp(-t / 0.02) * 2.0 + sin(TAU * 70.0 * t) * exp(-t / 0.04)
+	return _to_wav(s, RATE)
+
+
+## 煙火：低沉的爆炸加上一串劈啪聲。
+static func _make_boom() -> AudioStreamWAV:
+	var n := int(RATE * 1.4)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp += (randf_range(-1.0, 1.0) - lp) * 0.03
+		var crackle := 0.0
+		if t > 0.25 and randf() < 0.004 * exp(-(t - 0.25) / 0.5):
+			crackle = randf_range(-0.6, 0.6)
+		s[i] = lp * exp(-t / 0.18) * 3.0 + crackle
 	return _to_wav(s, RATE)
 
 

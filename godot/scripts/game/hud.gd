@@ -352,6 +352,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_stats_label.add_theme_font_size_override("font_size", 16 if portrait else 18)
 
 	_pause_button.visible = touch or portrait
+	_sync_settings_visible()
 	_steal_button.offset_left = -m - (130.0 if touch or portrait else 170.0)
 	_steal_button.offset_right = -m
 	_steal_button.offset_top = 40.0
@@ -642,6 +643,12 @@ func set_game_mode(on: bool) -> void:
 	_scorebug.visible = on
 	_matchup_label.visible = on
 	_top_left.visible = not on
+	_sync_settings_visible()
+
+
+## 直式比賽時上方已經有記分板跟對戰資訊，放不下設定，改到暫停選單看。
+func _sync_settings_visible() -> void:
+	_settings_label.visible = not (_game and _portrait)
 
 
 ## data：short、colors、score、inning、top、batting、bases（三個 bool）、balls、strikes、outs。
