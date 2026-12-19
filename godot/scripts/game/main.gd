@@ -350,7 +350,7 @@ func _ready() -> void:
 	hud.steal_pressed.connect(_call_steal)
 	hud.power_pressed.connect(_toggle_power)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
-	hud.pickoff_pressed.connect(_pickoff)
+	hud.pickoff_pressed.connect(_player_pickoff)
 	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
 	get_tree().root.size_changed.connect(_apply_layout)
 	_apply_layout()
@@ -767,7 +767,8 @@ func _process(delta: float) -> void:
 			if autoplay and state_time >= 0.3 and state_time - delta < 0.3 and _can_call_steal() and (force_steal or randf() < 0.3):
 				_call_steal()
 			if role == Role.BAT and state_time > (0.7 if kind == GameKind.DERBY else WAIT_TIME):
-				_enter(State.WINDUP)
+				if not _cpu_pickoff():
+					_enter(State.WINDUP)
 		State.WINDUP:
 			if role == Role.PITCH:
 				_update_meter()
@@ -1517,12 +1518,28 @@ func _can_pickoff() -> bool:
 		and (game.bases[0] >= 0 or game.bases[1] >= 0)
 
 
-## 牽制離壘的跑者（有一壘跑者就牽一壘，否則牽二壘）。不算一球，打席繼續。
-func _pickoff() -> void:
-	if not _can_pickoff():
-		return
-	var base := 1 if game.bases[0] >= 0 else 2
-	var p := PlaySim.pickoff_play(game.bases, base, batter_side, rng)
+func _player_pickoff() -> void:
+	if _can_pickoff():
+		_pickoff(1 if game.bases[0] >= 0 else 2, 0.08)
+
+
+## 你喊了盜壘時，電腦比較會牽制，跑者也比較容易被抓到重心在外。回傳 true 代表這次改成牽制、不投球。
+func _cpu_pickoff() -> bool:
+	if game == null or kind != GameKind.GAME or mode != Mode.PLAY or pickoffs_pa >= 3:
+		return false
+	var base := steal_from if steal_from > 0 else _steal_candidate()
+	if base < 1 or base > 2:
+		return false
+	if rng.randf() >= (0.3 if steal_from > 0 else 0.05):
+		return false
+	_pickoff(base, 0.35 if steal_from > 0 else 0.08)
+	return true
+
+
+## 牽制 base 壘（1 或 2）的跑者，不算一球、打席繼續。牽制過後原本喊的盜壘取消。
+func _pickoff(base: int, lean_chance: float) -> void:
+	steal_from = -1
+	var p := PlaySim.pickoff_play(game.bases, base, batter_side, rng, lean_chance)
 	game.apply_play(p["outs"], 0, p["bases_after"], false, p["error"])
 	play = p
 	play_t = 0.0
@@ -1532,12 +1549,15 @@ func _pickoff() -> void:
 	var color := Color("e5e7eb")
 	var sub := ""
 	if p["result"] == "pickoff_out":
-		color = Color("fbbf24")
 		sub = _outs_text()
-		sfx.cheer(0.6, 1.0)
-	elif p["result"] == "pickoff_error":
-		color = Color("fca5a5")
-		sfx.groan()
+	if p["result"] != "pickoff_safe":
+		# 觀眾是主隊（你）的球迷
+		var good: bool = (p["result"] == "pickoff_out") == (role == Role.PITCH)
+		color = Color("fbbf24") if good else Color("fca5a5")
+		if good:
+			sfx.cheer(0.6, 1.0)
+		else:
+			sfx.groan()
 	hud.show_banner(p["desc"], color, sub, false)
 	_log("pickoff %s" % p["desc"])
 	_check_half()
@@ -1998,7 +2018,7 @@ func _pitch_input(event: InputEvent) -> void:
 			KEY_C:
 				_player_change_pitcher()
 			KEY_F:
-				_pickoff()
+				_player_pickoff()
 			KEY_SPACE:
 				_pitch_button()
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
@@ -2158,7 +2178,7 @@ func _ai_batter() -> void:
 ## 自動測試：隨機選球種、瞄準、抓時機。
 func _autoplay_pitcher() -> void:
 	if state == State.WAIT and state_time >= 0.3 and state_time - get_process_delta_time() < 0.3 and _can_pickoff() and randf() < 0.2:
-		_pickoff()
+		_player_pickoff()
 	elif state == State.WAIT and state_time > 0.6:
 		sel_pitch = randi() % PITCH_KEYS.size()
 		if randf() < 0.65:

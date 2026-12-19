@@ -409,11 +409,11 @@ static func walk_play(bases: Array[int], batter: int) -> Dictionary:
 
 
 ## 牽制：投手在 t = 0 開始轉身傳 base 壘（1 或 2）。跑者大多來得及撲回去；偶爾被抓到重心在外（離壘大、反應慢）就出局，
-## 也偶爾傳太偏讓跑者多跑一個壘。
-static func pickoff_play(bases: Array[int], base: int, side: int, rng: RandomNumberGenerator) -> Dictionary:
+## 也偶爾傳太偏讓跑者多跑一個壘。lean_chance：跑者重心在外的機率（準備盜壘的跑者比較高）。
+static func pickoff_play(bases: Array[int], base: int, side: int, rng: RandomNumberGenerator, lean_chance := 0.08) -> Dictionary:
 	var fielders := alignment(side)
 	fielders[P] = Vector3(0, 0, FieldBuilder.RUBBER_Z)
-	var leaning := rng.randf() < 0.08
+	var leaning := rng.randf() < lean_chance
 	var lead := (LEAD + rng.randf() * 0.6 if base == 1 else LEAD + 1.8) + (1.2 if leaning else 0.0)
 	var react := 0.7 if leaning else 0.2
 	var bp := base_pos(base)
