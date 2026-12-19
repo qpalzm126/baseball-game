@@ -40,6 +40,39 @@ class Reticle:
 		draw_line(center - Vector2(0, 6), center + Vector2(0, 6), c, 2.0, true)
 
 
+## 本打席的配球圖：從捕手後方看的好球帶，每一球標上順序，顏色代表結果。
+class PitchChart:
+	extends Control
+	const KIND_COLORS := {"ball": Color("60a5fa"), "strike": Color("ef4444"), "swing": Color("f97316"), "foul": Color("facc15"), "play": Color("4ade80")}
+	## 每一球：{"pos": Vector2（公尺，x 從捕手看出去往右為正）, "kind": KIND_COLORS 的 key}
+	var pitches: Array = []
+	var plate_half := 0.216
+	var zone := Vector2(0.48, 1.07)
+
+	func _map(p: Vector2) -> Vector2:
+		var r := Rect2(Vector2(8, 8), size - Vector2(16, 16))
+		return Vector2(r.position.x + (p.x + 0.6) / 1.2 * r.size.x, r.position.y + (1.5 - p.y) / 1.35 * r.size.y)
+
+	func _draw() -> void:
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.04, 0.07, 0.12, 0.72)
+		bg.set_corner_radius_all(10)
+		draw_style_box(bg, Rect2(Vector2.ZERO, size))
+		var a := _map(Vector2(-plate_half, zone.y))
+		var b := _map(Vector2(plate_half, zone.x))
+		draw_rect(Rect2(a, b - a), Color(1, 1, 1, 0.7), false, 1.5)
+		var font := get_theme_default_font()
+		for i in pitches.size():
+			var p: Dictionary = pitches[i]
+			var c: Color = KIND_COLORS.get(p["kind"], Color.WHITE)
+			var at := _map(p["pos"])
+			draw_circle(at, 9.0, c)
+			draw_arc(at, 9.0, 0.0, TAU, 20, Color(0, 0, 0, 0.5), 1.0, true)
+			var label := str(i + 1)
+			var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x
+			draw_string(font, at + Vector2(-w * 0.5, 5), label, HORIZONTAL_ALIGNMENT_CENTER, -1, 13, Color(0.05, 0.05, 0.08))
+
+
 ## 投球模式的出手時機條：指針由左往右跑，停在綠色區最好。
 class Meter:
 	extends Control
@@ -128,6 +161,7 @@ var _pause_button: Button
 var _steal_button: Button
 var _power_button: Button
 var _bullpen_button: Button
+var _chart: PitchChart
 var _portrait := false
 var _touch := false
 var _pitch_items: Array = []
@@ -365,6 +399,12 @@ func _ready() -> void:
 	_bullpen_button.pressed.connect(func() -> void: bullpen_pressed.emit())
 	_bullpen_button.visible = false
 	root.add_child(_bullpen_button)
+
+	_chart = PitchChart.new()
+	_chart.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chart.visible = false
+	root.add_child(_chart)
 	apply_layout(false, false)
 
 
@@ -394,6 +434,10 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_bullpen_button.offset_right = -m
 	_bullpen_button.offset_top = -30.0
 	_bullpen_button.offset_bottom = 22.0
+	_chart.offset_left = -m - 140.0
+	_chart.offset_right = -m
+	_chart.offset_top = 110.0
+	_chart.offset_bottom = 110.0 + 160.0
 	_pause_button.offset_left = -m - (84.0 if portrait else 96.0)
 	_pause_button.offset_right = -m
 	_pause_button.offset_top = m
@@ -629,6 +673,19 @@ func set_power(visible: bool, on: bool) -> void:
 		sb.content_margin_left = 14
 		sb.content_margin_right = 14
 		_power_button.add_theme_stylebox_override(st, sb)
+
+
+## 配球圖：pitches 見 PitchChart；直式畫面沒有空間就不顯示。
+func set_pitch_chart(pitches: Array, plate_half: float, zone: Vector2) -> void:
+	_chart.pitches = pitches
+	_chart.plate_half = plate_half
+	_chart.zone = zone
+	_chart.queue_redraw()
+
+
+## 每幀呼叫：擊球數據面板出現時讓位（矮的畫面兩個會疊在一起）。
+func sync_chart() -> void:
+	_chart.visible = not _chart.pitches.is_empty() and not _portrait and not _hit_panel.visible
 
 
 ## 換投鍵：投手開始累了、而且牛棚還有 left 位投手時顯示。

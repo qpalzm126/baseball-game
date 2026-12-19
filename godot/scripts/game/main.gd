@@ -229,6 +229,8 @@ var recent_pitches: Array[String] = []
 ## 比賽中玩家自己的成績，分打擊和投球（stats 是練習模式的累計，兩邊混在一起）。
 var box := {}
 var _last_cue := ""
+var pa_pitches: Array = []
+var pa_new := false   # 下一球是新打席：進 WAIT 時清空配球圖
 ## 投手用球數（依球隊），換投就歸零。體力用到六成以後球速和控球開始變差。
 var pitch_count: Array[int] = [0, 0]
 var pitchers_used: Array[int] = [1, 1]
@@ -426,6 +428,7 @@ func _new_game() -> void:
 	pitchers_used = [1, 1]
 	box = {"bat": {}, "pitch": {}}
 	steal_from = -1
+	pa_new = true
 	recent_pitches.clear()
 	power_swing = false
 	derby_hr = 0
@@ -480,6 +483,8 @@ func _setup_plate_appearance() -> void:
 		batter_side = pref_batter_side
 		pitcher_hand = cpu_pitcher_hand if game else pref_pitcher_hand
 	squad.set_alignment(batter_side)
+	# 上一個打者跑回本壘得分後會被藏起來，同一個角色要再站上打擊區
+	batter_char.visible = true
 	batter_char.set_number(squad.number_of(squad.batting, slot))
 	_animate_pitcher(0.0)
 
@@ -1036,6 +1041,7 @@ func _on_catcher() -> void:
 	if title != "壞球":
 		stats["strike_pitches"] += 1
 	var pitch_t := state_time
+	_chart_pitch(Vector2(crossing.x, crossing.y), "swing" if swung else ("strike" if title == "好球" else "ball"))
 	if strikes >= 3:
 		title = "三振！"
 		_tally("k")
@@ -1109,6 +1115,7 @@ func _on_contact(c: Dictionary) -> void:
 
 func _apply_contact(res: Dictionary) -> void:
 	made_contact = true
+	var at_contact := Vector2(ball.pos.x, ball.pos.y)
 	stats["strike_pitches"] += 1
 	ball.vel = res["vel"]
 	ball.spin = res["spin"]
@@ -1145,6 +1152,7 @@ func _apply_contact(res: Dictionary) -> void:
 	trail.color = Color(1.0, 0.93, 0.55, 0.9)
 	_enter(State.IN_PLAY)
 	_update_hit_panel()
+	_chart_pitch(at_contact, "foul" if play["result"] == "foul" else "play")
 	_log("contact %s ev %.1f mph la %.1f spray %.1f q %.2f timing %+.0f ms → %s %s" % [pitch_key, ev * MPH, hit["la"], hit["spray"], q, hit["timing_ms"], play["result"], play["desc"]])
 	if autoplay:
 		var th := ""
@@ -1518,7 +1526,16 @@ func _resolve_steal(t: float) -> String:
 	return "盜壘失敗　" + _outs_text()
 
 
+func _chart_pitch(pos: Vector2, kind_name: String) -> void:
+	# 投球時鏡頭在投手後面，左右跟捕手視角相反，畫成跟畫面一致
+	if role == Role.PITCH:
+		pos.x = -pos.x
+	pa_pitches.append({"pos": pos, "kind": kind_name})
+	hud.set_pitch_chart(pa_pitches, PLATE_HALF, Vector2(ZONE_BOTTOM, ZONE_TOP))
+
+
 func _end_plate_appearance(at_bat: bool) -> void:
+	pa_new = true
 	_tally("pa")
 	if at_bat:
 		_tally("ab")
@@ -1540,6 +1557,7 @@ func _check_half() -> void:
 func _change_half() -> void:
 	half_break = false
 	steal_from = -1
+	pa_new = true
 	balls = 0
 	strikes = 0
 	var walkoff := game.walkoff()
@@ -1669,6 +1687,10 @@ func _enter(s: int) -> void:
 	match s:
 		State.WAIT:
 			_end_slowmo()
+			if pa_new:
+				pa_new = false
+				pa_pitches = []
+				hud.set_pitch_chart(pa_pitches, PLATE_HALF, Vector2(ZONE_BOTTOM, ZONE_TOP))
 			play = {}
 			replay_pending = false
 			hud.set_replay(false)
@@ -2142,6 +2164,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	_update_batter()
 	# 瞄準框
 	hud.set_power(role == Role.BAT and mode == Mode.PLAY, power_swing)
+	hud.sync_chart()
 	hud.set_bullpen(_can_change_pitcher() and _fatigue(GameState.HOME) > 0.0, BULLPEN + 1 - pitchers_used[GameState.HOME])
 	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT)
 	var r := hud.reticle
