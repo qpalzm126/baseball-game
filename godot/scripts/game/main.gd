@@ -30,9 +30,11 @@ const RELEASE_TIME := 1.0
 const BAT_CAM_POS := Vector3(0.32, 1.78, 4.1)
 const BAT_CAM_LOOK := Vector3(0.12, 0.92, RUBBER_Z)
 const BAT_CAM_FOV := 40.0
-# 直式（手機）畫面比較窄：鏡頭往下壓、視角放寬一點，少一些天空，好球帶落在畫面中間
-const BAT_CAM_LOOK_PORTRAIT := Vector3(0.12, -1.2, RUBBER_Z)
-const BAT_CAM_FOV_PORTRAIT := 44.0
+# 直式（手機）畫面比較窄：鏡頭退後、移到打者與本壘板之間並往下壓，
+# 讓打者整個入鏡、好球帶落在畫面中間，天空也少一些
+const BAT_CAM_POS_PORTRAIT := Vector3(-0.1, 1.85, 5.5)
+const BAT_CAM_LOOK_PORTRAIT := Vector3(-0.1, -2.0, RUBBER_Z)
+const BAT_CAM_FOV_PORTRAIT := 46.0
 const LANDSCAPE_UI_SIZE := Vector2i(1600, 900)
 const PORTRAIT_UI_SIZE := Vector2i(540, 960)
 const MPH := 2.23694
@@ -233,6 +235,10 @@ func _apply_layout() -> void:
 		hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
 
 
+func _bat_cam_pos() -> Vector3:
+	return BAT_CAM_POS_PORTRAIT if portrait else BAT_CAM_POS
+
+
 func _bat_cam_look() -> Vector3:
 	return BAT_CAM_LOOK_PORTRAIT if portrait else BAT_CAM_LOOK
 
@@ -269,7 +275,7 @@ func _snap_camera() -> void:
 		cam.fov = _pitch_cam_fov()
 	else:
 		var mirror := Vector3(float(batter_side), 1.0, 1.0)
-		cam.position = BAT_CAM_POS * mirror
+		cam.position = _bat_cam_pos() * mirror
 		cam_look = _bat_cam_look() * mirror
 		cam.fov = _bat_cam_fov()
 	cam.look_at(cam_look)
@@ -1506,7 +1512,7 @@ func _pitcher_ball_hand() -> Vector3:
 
 func _update_camera(delta: float, real_dt: float) -> void:
 	var mirror := Vector3(float(batter_side), 1.0, 1.0)
-	var desired_pos := BAT_CAM_POS * mirror
+	var desired_pos := _bat_cam_pos() * mirror
 	var desired_look := _bat_cam_look() * mirror
 	var desired_fov := _bat_cam_fov()
 	var speed := 3.0
