@@ -177,7 +177,13 @@ func animate_play(play: Dictionary, t: float, delta: float) -> void:
 		var speed := _advance_phase(c, p, delta)
 		if moving:
 			_put(c, p, p + (to - from))
-			c.apply_pose(Poses.run(_phase[c], clampf(speed / 7.5, 0.35, 1.0)))
+			var pose := Poses.run(_phase[c], clampf(speed / 7.5, 0.35, 1.0))
+			# 邊跑邊接：球快到的時候手套先伸出去
+			var ft: float = play["field_time"]
+			if m["role"] == "field" and t < ft + 0.1 and ft - t < 0.45:
+				var w := clampf(1.0 - (ft - t) / 0.45, 0.0, 1.0)
+				pose = Poses.blend(pose, Poses.catch_ball(c.to_local(ball_on_path(play, ft)), 1.0), w)
+			c.apply_pose(pose)
 			continue
 		_fielder_action(play, i, c, p, m, t, ball_now)
 	_animate_runners(play, t, delta)

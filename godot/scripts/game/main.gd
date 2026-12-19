@@ -18,7 +18,7 @@ const PlaySim := preload("res://scripts/sim/play_sim.gd")
 const GameState := preload("res://scripts/sim/game_state.gd")
 const Squad := preload("res://scripts/game/squad.gd")
 
-enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT }
+enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT, REPLAY }
 enum Mode { MENU, PLAY, PAUSED }
 ## 主選單的模式：比賽、打擊練習、投球練習。
 enum GameKind { GAME, BAT_PRACTICE, PITCH_PRACTICE, DERBY }
@@ -181,6 +181,10 @@ var slowmo := false
 var slowmo_used := false
 var hitstop := false
 var half_break := false       # 這個 RESULT 結束後要換局
+var replay_pending := false   # 結果顯示一下之後播精彩重播
+var replay_end := 0.0
+var replay_cam := Vector3.ZERO
+var replay_land := Vector3.ZERO
 
 # 球數與統計
 var balls := 0
@@ -669,10 +673,16 @@ func _process(delta: float) -> void:
 				_release_pitch()
 		State.IN_PLAY:
 			_advance_play(delta)
+		State.REPLAY:
+			play_t += delta * 0.8
+			if play_t >= replay_end:
+				_end_replay()
 		State.RESULT:
 			if not play.is_empty():
 				play_t += delta
-			if state_time > result_hold:
+			if replay_pending and state_time > 1.4:
+				_start_replay()
+			elif state_time > result_hold:
 				if half_break:
 					_change_half()
 				else:
@@ -1103,7 +1113,8 @@ func _finish_play() -> void:
 		result_hold = 3.0 if r == "hr" else 2.4
 	hud.show_banner(title, color, sub, big)
 	_update_hit_panel()
-	_log("result: %s %s" % [title, sub])
+	replay_pending = _is_highlight(play)
+	_log("result: %s %s%s" % [title, sub, " (replay)" if replay_pending else ""])
 	_check_half()
 	_refresh_hud()
 	_enter(State.RESULT)
@@ -1162,6 +1173,61 @@ func _derby_over() -> void:
 		sfx.cheer(1.0, 2.5)
 	hud.visible = false
 	menu.show_game_over("%d 支全壘打" % derby_hr, sub, {}, 1 if new_best else 0, "全壘打大賽結束")
+
+
+## 值得重播的 play：全壘打、三壘安打、飛撲接殺、雙殺、在本壘被觸殺、再見安打。
+func _is_highlight(p: Dictionary) -> bool:
+	var r: String = p["result"]
+	if r in ["hr", "triple", "dp"]:
+		return true
+	if p.get("dive", false) and r in ["out", "sac_fly"]:
+		return true
+	for runner in p["runners"]:
+		if runner["out"] and int(runner["to"]) == 4:
+			return true
+	return game != null and game.walkoff()
+
+
+func _start_replay() -> void:
+	replay_pending = false
+	_enter(State.REPLAY)
+	play_t = 0.25
+	_events = {"hr": true}
+	trail.clear()
+	var r: String = play["result"]
+	replay_end = float(play["end_time"])
+	var samples: PackedVector3Array = play["path"]["samples"]
+	if r == "hr":
+		# 全壘打：從全壘打牆後面的看台往回看球飛過來
+		var hr_i: int = play["path"]["hr_index"]
+		var land := samples[mini(hr_i, samples.size() - 1)]
+		var out := Vector3(land.x, 0.0, land.z).normalized()
+		var side := out.cross(Vector3.UP)
+		replay_land = land
+		replay_cam = land + out * 16.0 + side * 10.0 + Vector3(0, 9.0, 0)
+		replay_end = float(hr_i) * PlaySim.DT + 1.2
+	else:
+		var focus: Vector3 = play["field_pos"]
+		focus.y = 0.0
+		var to_home := (Vector3.ZERO - focus).normalized()
+		var side := to_home.cross(Vector3.UP)
+		replay_cam = focus + to_home * 9.0 + side * 5.0 + Vector3(0, 2.2, 0)
+		var last_throw := float(play["field_time"]) + 1.0
+		for th in play["throws"]:
+			last_throw = maxf(last_throw, float(th["t1"]) + 0.6)
+		replay_end = minf(float(play["end_time"]), last_throw)
+	cam.position = replay_cam
+	cam_look = squad.ball_pos(play, play_t)
+	cam.fov = 38.0
+	hud.set_replay(true)
+
+
+func _end_replay() -> void:
+	hud.set_replay(false)
+	play_t = float(play["end_time"])
+	result_hold = 0.6
+	_enter(State.RESULT)
+	_snap_camera()
 
 
 func _end_plate_appearance(at_bat: bool) -> void:
@@ -1284,6 +1350,7 @@ func _enter(s: int) -> void:
 		State.WAIT:
 			_end_slowmo()
 			play = {}
+			replay_pending = false
 			ball_active = false
 			made_contact = false
 			swung = false
@@ -1366,6 +1433,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			_resume()
 		return
 	if mode != Mode.PLAY:
+		return
+	if state == State.REPLAY:
+		var skip: bool = (event is InputEventMouseButton and event.pressed) or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE) or (event is InputEventScreenTouch and event.pressed)
+		if skip:
+			_end_replay()
 		return
 	if role == Role.PITCH:
 		_pitch_input(event)
@@ -1697,7 +1769,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	_update_aim()
 	_update_squad(delta)
 	# 球
-	var show_ball := ball_active or state == State.IN_PLAY or (state == State.RESULT and made_contact)
+	var show_ball := ball_active or state == State.IN_PLAY or state == State.REPLAY or (state == State.RESULT and made_contact)
 	ball_mesh.visible = show_ball
 	ball_shadow.visible = show_ball
 	if state == State.WINDUP:
@@ -1714,7 +1786,11 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 		ball_shadow.scale = Vector3.ONE * (1.0 + hgt * 0.03)
 		var sm: StandardMaterial3D = ball_shadow.material_override
 		sm.albedo_color.a = clampf(0.5 - hgt * 0.012, 0.08, 0.5)
-		trail.add_point(ball.pos)
+		# 軌跡只畫擊出去的那一段，被野手接到之後就收掉
+		if made_contact and not play.is_empty() and int(play["fielder"]) >= 0 and play_t >= float(play["field_time"]):
+			trail.clear()
+		else:
+			trail.add_point(ball.pos)
 	trail.rebuild(cam)
 	# 本壘板上的通過點標記
 	if cross_marker.visible:
@@ -1749,7 +1825,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 
 ## 野手與跑者：播放 play 的時候照 play 擺，其他時候待機。
 func _update_squad(delta: float) -> void:
-	if not play.is_empty() and (state == State.IN_PLAY or state == State.RESULT):
+	if not play.is_empty() and (state == State.IN_PLAY or state == State.RESULT or state == State.REPLAY):
 		squad.animate_play(play, play_t, delta)
 		if made_contact:
 			ball.pos = squad.ball_pos(play, play_t)
@@ -1875,6 +1951,17 @@ func _update_camera(delta: float, real_dt: float) -> void:
 		desired_pos = PITCH_CAM_POS * Vector3(float(pitcher_hand), 1.0, 1.0)
 		desired_look = PITCH_CAM_LOOK
 		desired_fov = _pitch_cam_fov()
+	elif state == State.REPLAY:
+		desired_pos = replay_cam
+		if play["result"] == "hr":
+			# 從牆後看台往回看：畫面同時框住球跟落點，球飛進來的過程都看得到
+			desired_look = ball.pos.lerp(replay_land, 0.45)
+			var span := ball.pos.distance_to(replay_land) * 0.35 + 8.0
+			desired_fov = clampf(rad_to_deg(2.0 * atan(span / maxf(replay_cam.distance_to(desired_look), 1.0))), 14.0, 70.0)
+		else:
+			desired_look = ball.pos
+			desired_fov = clampf(rad_to_deg(2.0 * atan(9.0 / maxf(replay_cam.distance_to(ball.pos), 1.0))), 10.0, 50.0)
+		speed = 6.0
 	elif cam_follow:
 		# 從本壘後上方追球：球越遠鏡頭越高、視角越窄，讓接球的野手看得清楚
 		var horiz := Vector3(ball.pos.x, 0.0, ball.pos.z)

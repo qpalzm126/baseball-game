@@ -146,6 +146,7 @@ var _line_tween: Tween
 var _game := false
 var _root: Control
 var _popup_y := 0.0
+var _replay_label: Label
 
 
 func _ready() -> void:
@@ -544,6 +545,26 @@ func set_stats(st: Dictionary, pitching := false) -> void:
 func set_derby(hr: int, outs: int, max_outs: int, longest: float, best: int) -> void:
 	_count_label.text = "全壘打 %d　　出局 %d / %d" % [hr, outs, max_outs]
 	_stats_label.text = "最遠 %s　最佳紀錄 %d 支" % ["--" if longest <= 0.0 else "%d ft" % roundi(longest), best]
+
+
+## 精彩重播時在右上角顯示 REPLAY，並提示可以跳過。
+func set_replay(on: bool) -> void:
+	if _replay_label == null:
+		_replay_label = Label.new()
+		_replay_label.text = "● REPLAY　精彩重播（點一下跳過）"
+		_replay_label.add_theme_font_size_override("font_size", 26)
+		_replay_label.add_theme_color_override("font_color", Color("f87171"))
+		_replay_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_replay_label.add_theme_constant_override("outline_size", 8)
+		_replay_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_replay_label.offset_left = -300
+		_replay_label.offset_right = 300
+		_replay_label.offset_top = -170
+		_replay_label.offset_bottom = -130
+		_replay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_root.add_child(_replay_label)
+	_replay_label.visible = on
+	_hit_panel.visible = _hit_panel.visible and not on
 
 
 func set_settings(text: String) -> void:
