@@ -422,18 +422,31 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 
 	_pause_button.visible = touch or portrait
 	_sync_settings_visible()
-	_steal_button.offset_left = -m - (130.0 if touch or portrait else 170.0)
-	_steal_button.offset_right = -m
-	_steal_button.offset_top = 40.0
-	_steal_button.offset_bottom = 96.0
-	_power_button.offset_left = _steal_button.offset_left
-	_power_button.offset_right = -m
-	_power_button.offset_top = -30.0
-	_power_button.offset_bottom = 22.0
-	_bullpen_button.offset_left = _steal_button.offset_left
-	_bullpen_button.offset_right = -m
-	_bullpen_button.offset_top = -30.0
-	_bullpen_button.offset_bottom = 22.0
+	if portrait:
+		# 直式：好球帶外側就在按鈕旁邊，點外角球會誤觸，改放到畫面下方的地面上
+		_steal_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_steal_button.offset_left = m
+		_steal_button.offset_right = m + 130.0
+		_steal_button.offset_top = -200.0
+		_steal_button.offset_bottom = -144.0
+		for b: Button in [_power_button, _bullpen_button]:
+			b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+			b.offset_left = -m - 130.0
+			b.offset_right = -m
+			b.offset_top = -200.0
+			b.offset_bottom = -144.0
+	else:
+		_steal_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+		_steal_button.offset_left = -m - (130.0 if touch else 170.0)
+		_steal_button.offset_right = -m
+		_steal_button.offset_top = 40.0
+		_steal_button.offset_bottom = 96.0
+		for b: Button in [_power_button, _bullpen_button]:
+			b.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+			b.offset_left = _steal_button.offset_left
+			b.offset_right = -m
+			b.offset_top = -30.0
+			b.offset_bottom = 22.0
 	_chart.offset_left = -m - 140.0
 	_chart.offset_right = -m
 	_chart.offset_top = 110.0
