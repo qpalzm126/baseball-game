@@ -50,6 +50,21 @@ func _test_steals() -> void:
 	var dir := Vector3(sin(deg_to_rad(-20.0)) * cos(deg_to_rad(-8.0)), sin(deg_to_rad(-8.0)), -cos(deg_to_rad(-20.0)) * cos(deg_to_rad(-8.0)))
 	var running := PlaySim.simulate(Vector3(0.3, 0.9, -0.2), dir * v, Vector3.ZERO, bases, 9, 0, 1, rng2, {"from": 1, "start": -1.3})
 	expect(p2["result"] == "dp" and running["result"] != "dp", "a running start breaks up the double play (%s → %s)" % [p2["result"], running["result"]])
+	var picks := {}
+	var prng := RandomNumberGenerator.new()
+	prng.seed = 5
+	var pb: Array[int] = [4, -1, -1]
+	for i in 500:
+		var po := PlaySim.pickoff_play(pb, 1, 1, prng)
+		picks[po["result"]] = int(picks.get(po["result"], 0)) + 1
+		if po["result"] == "pickoff_out":
+			expect_quiet(po["outs"] == 1 and po["bases_after"] == [-1, -1, -1], "pickoff out removes the runner")
+		elif po["result"] == "pickoff_error":
+			expect_quiet(po["bases_after"] == [-1, 4, -1], "wild pickoff moves the runner up")
+		else:
+			expect_quiet(po["bases_after"] == [4, -1, -1], "safe pickoff keeps the runner")
+	print("  pickoffs %s" % picks)
+	expect(int(picks.get("pickoff_out", 0)) > 10 and int(picks.get("pickoff_out", 0)) < 75, "pickoffs catch a runner now and then")
 	var fly := _steal_hit(95, 20, 25, 1)
 	var back_ok: bool = fly["result"] == "out" and fly["bases_after"] == [4, -1, -1]
 	for r in fly["runners"]:

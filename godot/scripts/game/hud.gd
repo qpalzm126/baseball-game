@@ -152,6 +152,7 @@ signal pause_pressed
 signal steal_pressed
 signal power_pressed
 signal bullpen_pressed
+signal pickoff_pressed
 signal pitch_selected(index: int)
 
 var reticle: Reticle
@@ -161,6 +162,7 @@ var _pause_button: Button
 var _steal_button: Button
 var _power_button: Button
 var _bullpen_button: Button
+var _pickoff_button: Button
 var _chart: PitchChart
 var _portrait := false
 var _touch := false
@@ -399,6 +401,20 @@ func _ready() -> void:
 	_bullpen_button.visible = false
 	root.add_child(_bullpen_button)
 
+	_pickoff_button = Button.new()
+	_pickoff_button.focus_mode = Control.FOCUS_NONE
+	_pickoff_button.add_theme_font_size_override("font_size", 20)
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.04, 0.07, 0.12, 0.78) if st != "hover" else Color(0.1, 0.14, 0.22, 0.85)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		_pickoff_button.add_theme_stylebox_override(st, sb)
+	_pickoff_button.pressed.connect(func() -> void: pickoff_pressed.emit())
+	_pickoff_button.visible = false
+	root.add_child(_pickoff_button)
+
 	_chart = PitchChart.new()
 	_chart.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -428,6 +444,11 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_steal_button.offset_right = m + 130.0
 		_steal_button.offset_top = -200.0
 		_steal_button.offset_bottom = -144.0
+		_pickoff_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_pickoff_button.offset_left = m
+		_pickoff_button.offset_right = m + 130.0
+		_pickoff_button.offset_top = -200.0
+		_pickoff_button.offset_bottom = -144.0
 		for b: Button in [_power_button, _bullpen_button]:
 			b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 			b.offset_left = -m - 130.0
@@ -440,6 +461,11 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_steal_button.offset_right = -m
 		_steal_button.offset_top = 40.0
 		_steal_button.offset_bottom = 96.0
+		_pickoff_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+		_pickoff_button.offset_left = _steal_button.offset_left
+		_pickoff_button.offset_right = -m
+		_pickoff_button.offset_top = 40.0
+		_pickoff_button.offset_bottom = 96.0
 		for b: Button in [_power_button, _bullpen_button]:
 			b.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 			b.offset_left = _steal_button.offset_left
@@ -557,7 +583,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 
 const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
 const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　G 盜壘　WASD / 方向鍵 移動站位（兩球之間）\n守備時點一下快轉　1 / 2 / 3 難度　H 進壘點提示　Z 好球帶　Esc 暫停"
-const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\n守備時點一下快轉　Z 好球帶　Esc 暫停"
+const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時點一下快轉　Z 好球帶　Esc 暫停"
 const HELP_BAT_TOUCH := "點一下畫面＝往點的位置揮棒，點的那一刻就是揮棒時機\n右上「暫停」可以換難度、左右打與投手"
 const HELP_PITCH_TOUCH := "點左下選球種　點畫面瞄準進壘點並開始投球\n時機條跑到綠色區再點一下出手　右上「暫停」可換設定"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
@@ -698,6 +724,11 @@ func set_pitch_chart(pitches: Array, plate_half: float, zone: Vector2) -> void:
 ## 每幀呼叫：擊球數據面板出現時讓位（矮的畫面兩個會疊在一起）。
 func sync_chart() -> void:
 	_chart.visible = not _chart.pitches.is_empty() and not _portrait and not _hit_panel.visible
+
+
+func set_pickoff(visible: bool) -> void:
+	_pickoff_button.visible = visible
+	_pickoff_button.text = "牽制" if _touch or _portrait else "牽制（F）"
 
 
 ## 換投鍵：投手開始累了、而且牛棚還有 left 位投手時顯示。

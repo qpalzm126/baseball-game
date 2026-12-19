@@ -230,6 +230,8 @@ var recent_pitches: Array[String] = []
 var box := {}
 var _last_cue := ""
 var pa_pitches: Array = []
+var cam_on_throw := false
+var pickoffs_pa := 0     # 這個打席牽制過幾次：電腦跑者會變保守
 var pa_new := false   # 下一球是新打席：進 WAIT 時清空配球圖
 ## 投手用球數（依球隊），換投就歸零。體力用到六成以後球速和控球開始變差。
 var pitch_count: Array[int] = [0, 0]
@@ -348,6 +350,7 @@ func _ready() -> void:
 	hud.steal_pressed.connect(_call_steal)
 	hud.power_pressed.connect(_toggle_power)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
+	hud.pickoff_pressed.connect(_pickoff)
 	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
 	get_tree().root.size_changed.connect(_apply_layout)
 	_apply_layout()
@@ -1503,10 +1506,43 @@ func _cpu_steal() -> void:
 	var b := _steal_candidate()
 	if b < 0 or game.outs >= 2 or (balls == 3 and strikes == 2):
 		return
-	if rng.randf() < (0.11 if b == 1 else 0.035) * float(teams_def[0]["mods"]["steal"]):
+	if rng.randf() < (0.11 if b == 1 else 0.035) * float(teams_def[0]["mods"]["steal"]) * pow(0.5, pickoffs_pa):
 		steal_from = b
-		steal_jump = PlaySim.steal_jump(rng)
+		steal_jump = PlaySim.steal_jump(rng) + 0.1 * mini(pickoffs_pa, 2)
 		hud.popup("跑者起跑了！", Color("fbbf24"))
+
+
+func _can_pickoff() -> bool:
+	return game != null and role == Role.PITCH and mode == Mode.PLAY and state == State.WAIT and not half_break \
+		and (game.bases[0] >= 0 or game.bases[1] >= 0)
+
+
+## 牽制離壘的跑者（有一壘跑者就牽一壘，否則牽二壘）。不算一球，打席繼續。
+func _pickoff() -> void:
+	if not _can_pickoff():
+		return
+	var base := 1 if game.bases[0] >= 0 else 2
+	var p := PlaySim.pickoff_play(game.bases, base, batter_side, rng)
+	game.apply_play(p["outs"], 0, p["bases_after"], false, p["error"])
+	play = p
+	play_t = 0.0
+	made_contact = false
+	pickoffs_pa += 1
+	result_hold = float(p["end_time"]) + 0.2
+	var color := Color("e5e7eb")
+	var sub := ""
+	if p["result"] == "pickoff_out":
+		color = Color("fbbf24")
+		sub = _outs_text()
+		sfx.cheer(0.6, 1.0)
+	elif p["result"] == "pickoff_error":
+		color = Color("fca5a5")
+		sfx.groan()
+	hud.show_banner(p["desc"], color, sub, false)
+	_log("pickoff %s" % p["desc"])
+	_check_half()
+	_refresh_hud()
+	_enter(State.RESULT)
 
 
 ## 球進到捕手手套時處理盜壘，回傳要加在結果下面的說明。t 是出手到接球經過的時間。
@@ -1594,9 +1630,19 @@ func _game_over(walkoff: bool) -> void:
 	records.set_value("game", key, int(records.get_value("game", key, 0)) + 1)
 	var vs := "vs_%d" % opponent
 	records.set_value(vs, key, int(records.get_value(vs, key, 0)) + 1)
+	var kicker := "比賽結束"
+	if res > 0 and not bool(records.get_value(vs, "beaten", false)):
+		records.set_value(vs, "beaten", true)
+		var beaten := _beaten().count(true)
+		if beaten == OPPONENTS.size():
+			title = "冠軍！"
+			kicker = "四隊全部擊敗"
+			fireworks.launch(24, 9.0)
+		else:
+			kicker = "首次擊敗%s　冠軍之路 %d / %d" % [teams_def[0]["name"], beaten, OPPONENTS.size()]
 	records.save(RECORDS_PATH)
 	hud.visible = false
-	menu.show_game_over(title, sub + "\n" + _box_text(), _line_score_data(), res)
+	menu.show_game_over(title, sub + "\n" + _box_text(), _line_score_data(), res, kicker)
 
 
 func _tally(key: String) -> void:
@@ -1619,11 +1665,23 @@ func _box_text() -> String:
 	return bat + "\n" + pit
 
 
+func _beaten() -> Array:
+	var out := []
+	for i in OPPONENTS.size():
+		out.append(bool(records.get_value("vs_%d" % i, "beaten", false)))
+	return out
+
+
 func _records_text() -> String:
 	var w := int(records.get_value("game", "wins", 0))
 	var l := int(records.get_value("game", "losses", 0))
 	var t := int(records.get_value("game", "ties", 0))
 	var parts: Array[String] = []
+	var beaten := _beaten().count(true)
+	if beaten == OPPONENTS.size():
+		parts.append("★ 冠軍")
+	elif beaten > 0:
+		parts.append("冠軍之路 %d / %d" % [beaten, OPPONENTS.size()])
 	if w + l + t > 0:
 		parts.append("比賽戰績 %d 勝 %d 敗%s" % [w, l, (" %d 和" % t) if t > 0 else ""])
 	var vs := "vs_%d" % opponent
@@ -1692,6 +1750,7 @@ func _enter(s: int) -> void:
 			_end_slowmo()
 			if pa_new:
 				pa_new = false
+				pickoffs_pa = 0
 				pa_pitches = []
 				hud.set_pitch_chart(pa_pitches, PLATE_HALF, Vector2(ZONE_BOTTOM, ZONE_TOP))
 			play = {}
@@ -1759,6 +1818,7 @@ func _refresh_hud() -> void:
 			teams_def[1 - bt]["short"], pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
 	if menu:
 		menu.set_records(_records_text())
+		menu.set_beaten(_beaten())
 		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "hint": show_hint})
 	if role == Role.PITCH:
 		var who := "投球模式" if game == null else "比賽　%d 局%s　你在守備" % [game.inning, "上" if game.top else "下"]
@@ -1937,6 +1997,8 @@ func _pitch_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_C:
 				_player_change_pitcher()
+			KEY_F:
+				_pickoff()
 			KEY_SPACE:
 				_pitch_button()
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
@@ -2095,7 +2157,9 @@ func _ai_batter() -> void:
 
 ## 自動測試：隨機選球種、瞄準、抓時機。
 func _autoplay_pitcher() -> void:
-	if state == State.WAIT and state_time > 0.6:
+	if state == State.WAIT and state_time >= 0.3 and state_time - get_process_delta_time() < 0.3 and _can_pickoff() and randf() < 0.2:
+		_pickoff()
+	elif state == State.WAIT and state_time > 0.6:
 		sel_pitch = randi() % PITCH_KEYS.size()
 		if randf() < 0.65:
 			pitch_aim = Vector2(randf_range(-0.2, 0.2), randf_range(0.5, 1.05))
@@ -2132,7 +2196,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	_update_aim()
 	_update_squad(delta)
 	# 球
-	var show_ball: bool = ball_active or state == State.IN_PLAY or state == State.REPLAY or (state == State.RESULT and (made_contact or play.get("steal", false)))
+	var show_ball: bool = ball_active or state == State.IN_PLAY or state == State.REPLAY or (state == State.RESULT and (made_contact or play.get("throw_play", false)))
 	ball_mesh.visible = show_ball
 	ball_shadow.visible = show_ball
 	if state == State.WINDUP:
@@ -2168,6 +2232,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	# 瞄準框
 	hud.set_power(role == Role.BAT and mode == Mode.PLAY, power_swing)
 	hud.sync_chart()
+	hud.set_pickoff(_can_pickoff())
 	hud.set_bullpen(_can_change_pitcher() and _fatigue(GameState.HOME) > 0.0, BULLPEN + 1 - pitchers_used[GameState.HOME])
 	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT)
 	var r := hud.reticle
@@ -2194,7 +2259,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 func _update_squad(delta: float) -> void:
 	if not play.is_empty() and (state == State.IN_PLAY or state == State.RESULT or state == State.REPLAY):
 		squad.animate_play(play, play_t, delta)
-		if made_contact or play.get("steal", false):
+		if made_contact or play.get("throw_play", false):
 			ball.pos = squad.ball_pos(play, play_t)
 		return
 	var crouch := 0.25
@@ -2305,6 +2370,10 @@ func _pitcher_ball_hand() -> Vector3:
 
 
 func _update_camera(delta: float, real_dt: float) -> void:
+	var on_throw: bool = state == State.RESULT and play.get("throw_play", false)
+	# 投手視角在投手丘後方，用平移的會掃過地面；跟傳球鏡頭之間直接切換
+	var cut := on_throw != cam_on_throw and role == Role.PITCH
+	cam_on_throw = on_throw
 	var mirror := Vector3(float(batter_side), 1.0, 1.0)
 	var desired_pos := _bat_cam_pos() * mirror
 	var desired_look := _bat_cam_look() * mirror
@@ -2317,6 +2386,13 @@ func _update_camera(delta: float, real_dt: float) -> void:
 		desired_look = Vector3(0.0, 1.0, -12.0)
 		desired_fov = 50.0
 		speed = 1.5
+	elif on_throw:
+		var bp := PlaySim.base_pos(int(play["runners"][0]["to"]))
+		var from: Vector3 = play["throws"][0]["from"] if not play["throws"].is_empty() else Vector3.ZERO
+		desired_pos = Vector3(bp.x * 0.15, 7.5, 10.0)
+		desired_look = Vector3(from.x, 0.0, from.z).lerp(bp, 0.6) + Vector3(0, 1.0, 0)
+		desired_fov = 40.0
+		speed = 3.0
 	elif role == Role.PITCH and not cam_follow:
 		desired_pos = PITCH_CAM_POS * Vector3(float(pitcher_hand), 1.0, 1.0)
 		desired_look = PITCH_CAM_LOOK
@@ -2338,12 +2414,6 @@ func _update_camera(delta: float, real_dt: float) -> void:
 		desired_look = Vector3(0.0, 30.0, -120.0)
 		desired_fov = 55.0
 		speed = 1.2
-	elif state == State.RESULT and play.get("steal", false):
-		var bp := PlaySim.base_pos(int(play["runners"][0]["to"]))
-		desired_pos = Vector3(bp.x * 0.15, 7.5, 10.0)
-		desired_look = bp.lerp(Vector3.ZERO, 0.3) + Vector3(0, 1.0, 0)
-		desired_fov = 40.0
-		speed = 3.0
 	elif cam_follow:
 		# 從本壘後上方追球：球越遠鏡頭越高、視角越窄，讓接球的野手看得清楚
 		var horiz := Vector3(ball.pos.x, 0.0, ball.pos.z)
@@ -2352,9 +2422,9 @@ func _update_camera(delta: float, real_dt: float) -> void:
 		desired_look = ball.pos.lerp(horiz, 0.35)
 		desired_fov = clampf(50.0 - dist * 0.34, 19.0, 50.0)
 		speed = 2.0
-	var k := 1.0 - exp(-speed * delta)
+	var k := 1.0 if cut else 1.0 - exp(-speed * delta)
 	cam.position = cam.position.lerp(desired_pos, k)
-	cam_look = cam_look.lerp(desired_look, 1.0 - exp(-(10.0 if cam_follow else speed) * delta))
+	cam_look = desired_look if cut else cam_look.lerp(desired_look, 1.0 - exp(-(10.0 if cam_follow else speed) * delta))
 	cam.look_at(cam_look)
 	cam.fov = lerpf(cam.fov, desired_fov, k)
 	# 打擊視角不畫捕手（會擋住好球帶）

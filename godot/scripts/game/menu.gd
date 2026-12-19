@@ -25,6 +25,7 @@ var _over_page: Control
 var _over_kicker: Label
 var _records_label: Label
 var _records_text := ""
+var _beaten: Array = [false, false, false, false]
 var _over_title: Label
 var _over_sub: Label
 var _over_table: Control
@@ -43,7 +44,7 @@ var _touch := false
 const HELP_BAT := "打擊模式\n\n滑鼠移動　瞄準擊球點\n左鍵／空白鍵　揮棒\nQ　強力揮棒開關（飛得遠、但難碰到）\nWASD／方向鍵　在打擊區內移動（兩球之間）\nX　回到預設站位\nEsc　暫停\n\n1 / 2 / 3　切換難度\nB　換左右打　P　換左右投\nH　進壘點提示　Z　好球帶\nR　重置統計\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n站近本壘板好打外角、內角容易被塞；\n站前面能在變化球還沒變完前打到，但反應時間變短。"
 const HELP_BAT_TOUCH := "打擊模式\n\n點一下畫面　往點的位置揮棒\n　（點的那一刻就是揮棒時機）\n右上「暫停」　換難度、左右打、投手\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n橫拿手機畫面更寬，比較好瞄準。"
 const HELP_PITCH_TOUCH := "投球模式\n\n點左下的球種清單　選球種\n點畫面　瞄準進壘點並開始投球\n再點一下　在時機條的綠色區出手\n右上「暫停」　換設定\n\n出手越準，球越快、控球越精準。\n小技巧：速球之後接變速球、\n把變化球投到好球帶邊緣最容易騙到揮空。"
-const HELP_GAME := "比賽模式\n\n你是藍鯨隊（主隊）：\n上半局換你投球，下半局換你打擊。\n野手會自己守備，跑者會自己判斷跑壘。\n\n打擊：滑鼠瞄準、左鍵／空白鍵揮棒\n　　　有跑者時按 G 盜壘\n　　　Q 切換強力揮棒（飛得遠、但難碰到）\n投球：1–5 選球種、滑鼠瞄準、\n　　　點一下開始投球，時機條綠色區再點一下\n　　　投手累了按 C 換投\nEsc　暫停\n\n三出局換局，局數打完分數高的贏；\n平手就延長賽。\n守備動畫進行中點一下可以快轉。"
+const HELP_GAME := "比賽模式\n\n你是藍鯨隊（主隊）：\n上半局換你投球，下半局換你打擊。\n野手會自己守備，跑者會自己判斷跑壘。\n\n打擊：滑鼠瞄準、左鍵／空白鍵揮棒\n　　　有跑者時按 G 盜壘\n　　　Q 切換強力揮棒（飛得遠、但難碰到）\n投球：1–5 選球種、滑鼠瞄準、\n　　　點一下開始投球，時機條綠色區再點一下\n　　　有跑者時按 F 牽制，投手累了按 C 換投\nEsc　暫停\n\n三出局換局，局數打完分數高的贏；\n平手就延長賽。\n守備動畫進行中點一下可以快轉。"
 const HELP_GAME_TOUCH := "比賽模式\n\n你是藍鯨隊（主隊）：\n上半局換你投球，下半局換你打擊。\n野手會自己守備，跑者會自己判斷跑壘。\n\n打擊：點畫面揮棒（點的位置與時機），\n　　　有跑者時點右邊「盜壘」\n　　　右邊「強打」切換強力揮棒\n投球：左下選球種、點畫面瞄準並開始投球，\n　　　時機條跑到綠色區再點一下\n\n三出局換局，局數打完分數高的贏。"
 const HELP_DERBY := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能轟出幾支？\n不揮棒不算出局，挑好球再打！\n\n滑鼠　瞄準擊球點\n左鍵／空白鍵　揮棒\nWASD／方向鍵　移動站位\nEsc　暫停\n\n小技巧：稍微提早出棒拉打，\n打到球心略下的位置最容易飛出去。"
 const HELP_DERBY_TOUCH := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能轟出幾支？\n不揮棒不算出局，挑好球再打！\n\n點一下畫面　往點的位置揮棒"
@@ -455,7 +456,8 @@ func _refresh_values() -> void:
 	var pitching := m == 2
 	_set_value("mode", MODE_NAMES[m])
 	_set_value("innings", "%d 局" % int(settings["innings"]))
-	_set_value("opponent", OPPONENT_NAMES[int(settings["opponent"])])
+	var o := int(settings["opponent"])
+	_set_value("opponent", OPPONENT_NAMES[o] + ("　已擊敗" if _beaten[o] else ""))
 	_set_value("difficulty", DIFFICULTY_NAMES[int(settings["difficulty"])])
 	_start_button.text = ["▶  開始比賽", "▶  開始打擊", "▶  開始投球", "▶  開始大賽"][m]
 	_kicker.text = ["BASEBALL  ·  一場比賽", "BASEBALL  ·  打擊練習", "BASEBALL  ·  投球對決", "BASEBALL  ·  全壘打大賽"][m]
@@ -476,6 +478,13 @@ func _refresh_values() -> void:
 	_set_value("batter_side", "右打" if int(settings["batter_side"]) > 0 else "左打")
 	_set_value("pitcher_hand", "右投" if int(settings["pitcher_hand"]) > 0 else "左投")
 	_set_value("hint", "開" if bool(settings["hint"]) else "關")
+
+
+## beaten：依 OPPONENT_NAMES 順序，擊敗過的對手在選單上打勾。
+func set_beaten(beaten: Array) -> void:
+	_beaten = beaten
+	if not _value_labels.is_empty():
+		_refresh_values()
 
 
 func set_records(text: String) -> void:

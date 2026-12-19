@@ -408,6 +408,61 @@ static func walk_play(bases: Array[int], batter: int) -> Dictionary:
 		"path": {"samples": PackedVector3Array([Vector3.ZERO])}, "ball_end": 0, "result": "walk", "end_time": 3.0}
 
 
+## 牽制：投手在 t = 0 開始轉身傳 base 壘（1 或 2）。跑者大多來得及撲回去；偶爾被抓到重心在外（離壘大、反應慢）就出局，
+## 也偶爾傳太偏讓跑者多跑一個壘。
+static func pickoff_play(bases: Array[int], base: int, side: int, rng: RandomNumberGenerator) -> Dictionary:
+	var fielders := alignment(side)
+	fielders[P] = Vector3(0, 0, FieldBuilder.RUBBER_Z)
+	var leaning := rng.randf() < 0.08
+	var lead := (LEAD + rng.randf() * 0.6 if base == 1 else LEAD + 1.8) + (1.2 if leaning else 0.0)
+	var react := 0.7 if leaning else 0.2
+	var bp := base_pos(base)
+	var from_pos: Vector3 = fielders[P] + Vector3(0, 1.8, 0)
+	var t0 := 0.35
+	var t1 := t0 + throw_time(from_pos, bp, FIELDER["p"]["throw"])
+	var wild := rng.randf() < 0.04
+	var cover := B1 if base == 1 else SS
+	var runner := {"id": bases[base - 1], "from": base, "to": base, "start": -10.0, "arrive": react + lead / 7.0,
+		"out": false, "out_time": -1.0, "scored": false, "lead": lead, "back": lead, "turn": react - 0.25}
+	var after: Array[int] = bases.duplicate()
+	var result := "pickoff_safe"
+	var desc := "牽制：跑者安全回壘"
+	var outs := 0
+	var runners: Array = []
+	if wild and bases[base] < 0:
+		result = "pickoff_error"
+		desc = "牽制暴傳！跑者上到%s" % ("二壘" if base == 1 else "三壘")
+		runner = _run(bases[base - 1], base, base + 1, t1 + 0.3, lead * 0.5)
+		after[base] = bases[base - 1]
+		after[base - 1] = -1
+	elif t1 + TAG_TIME < float(runner["arrive"]):
+		result = "pickoff_out"
+		desc = "牽制出局！"
+		outs = 1
+		runner["out"] = true
+		runner["out_time"] = t1 + TAG_TIME
+		after[base - 1] = -1
+	runners.append(runner)
+	for b in 3:
+		if bases[b] >= 0 and b != base - 1:
+			runners.append(_hold(bases[b], b + 1))
+	var cover_at := bp + (Vector3(0, 0, -19.4) - bp).normalized() * 0.5
+	var target := bp + Vector3(0, 0.5, 0)
+	if result == "pickoff_error":
+		target = bp + (bp - fielders[P]).normalized() * 14.0 + Vector3(0, 0.3, 0)
+	return {
+		"throw_play": true, "path": {"samples": PackedVector3Array([from_pos])}, "fielders": fielders,
+		"fielder": P, "field_time": 0.0, "field_index": 0, "field_pos": from_pos, "ball_end": 0,
+		"dive": false, "dropped": -1, "error": result == "pickoff_error",
+		"moves": [{"fielder": P, "from": fielders[P], "to": fielders[P], "start": 0.0, "arrive": 0.0, "role": "field"},
+			_move(cover, fielders[cover], cover_at, -1.0, "cover")],
+		"throws": [{"from": from_pos, "to": target, "t0": t0, "t1": t1, "by": P, "to_fielder": cover}],
+		"runners": runners, "outs": outs, "runs": 0, "bases_after": after,
+		"result": result, "desc": desc, "sub": "", "notation": "PO", "hit": false,
+		"end_time": maxf(t1, _last_arrival(runners)) + 1.0,
+	}
+
+
 ## 盜壘中的跑者在 turn 秒停下來折返原壘的紀錄。squad 看到 "back" 就照「先往前跑、再往回跑」播。
 static func _back_run(id: int, base: int, steal: Dictionary, turn: float) -> Dictionary:
 	var lead := LEAD if base == 1 else STEAL3_LEAD
@@ -451,7 +506,7 @@ static func steal_play(bases: Array[int], from: int, start: float, side: int, ca
 	var catcher_move := {"fielder": C, "from": fielders[C], "to": fielders[C], "start": 0.0, "arrive": 0.0, "role": "field"}
 	var base_name := "二壘" if to == 2 else "三壘"
 	return {
-		"steal": true, "path": {"samples": PackedVector3Array([catch_pos])}, "fielders": fielders,
+		"throw_play": true, "path": {"samples": PackedVector3Array([catch_pos])}, "fielders": fielders,
 		"fielder": C, "field_time": 0.0, "field_index": 0, "field_pos": catch_pos, "ball_end": 0,
 		"dive": false, "dropped": -1, "error": false,
 		"moves": [catcher_move, cover_move],
