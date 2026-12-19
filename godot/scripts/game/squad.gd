@@ -292,6 +292,11 @@ func _animate_runners(play: Dictionary, t: float, delta: float) -> void:
 		var ahead := PlaySim.base_path_pos(from, minf(dist + 0.5, total + 0.5))
 		if dist >= total - 0.01:
 			ahead = p + (PlaySim.base_path_pos(from, total) - PlaySim.base_path_pos(from, total - 1.0))
+		if r.has("back"):
+			dist = _back_dist(r, tt)
+			p = PlaySim.base_path_pos(from, dist)
+			var returning := tt >= float(r["turn"])
+			ahead = PlaySim.base_path_pos(from, dist + (-0.5 if returning else 0.5))
 		var gone := false
 		if r["out"] and t > float(r["out_time"]) + 1.4:
 			gone = true
@@ -311,6 +316,14 @@ func _animate_runners(play: Dictionary, t: float, delta: float) -> void:
 			c.apply_pose(Poses.run(_phase[c], clampf(speed / 8.0, 0.35, 1.0), false))
 		else:
 			c.apply_pose(Poses.ready(0.2, t))
+
+
+## 盜壘折返的跑者：turn 之前照真實加速往前跑，之後停一下再往回跑，回到壘包就站著。
+static func _back_dist(r: Dictionary, t: float) -> float:
+	var turn: float = r["turn"]
+	if t < turn:
+		return minf(float(r["back"]), float(r["lead"]) + PlaySim.run_dist(maxf(0.0, t - float(r["start"])), PlaySim.RUN_VMAX, PlaySim.RUN_ACC))
+	return maxf(0.0, float(r["back"]) - maxf(0.0, t - turn - 0.25) * 7.0)
 
 
 ## 跑者跑了多遠：照真實的加速曲線，但把時間縮放成剛好在 arrive 到達（繞壘多花的時間攤進去）。

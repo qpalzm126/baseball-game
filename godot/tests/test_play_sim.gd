@@ -50,6 +50,24 @@ func _test_steals() -> void:
 	var dir := Vector3(sin(deg_to_rad(-20.0)) * cos(deg_to_rad(-8.0)), sin(deg_to_rad(-8.0)), -cos(deg_to_rad(-20.0)) * cos(deg_to_rad(-8.0)))
 	var running := PlaySim.simulate(Vector3(0.3, 0.9, -0.2), dir * v, Vector3.ZERO, bases, 9, 0, 1, rng2, {"from": 1, "start": -1.3})
 	expect(p2["result"] == "dp" and running["result"] != "dp", "a running start breaks up the double play (%s → %s)" % [p2["result"], running["result"]])
+	var fly := _steal_hit(95, 20, 25, 1)
+	var back_ok: bool = fly["result"] == "out" and fly["bases_after"] == [4, -1, -1]
+	for r in fly["runners"]:
+		if r["id"] == 4:
+			back_ok = back_ok and r.has("back") and not r["out"]
+	expect(back_ok, "fly ball caught with the runner going → he gets back to first (%s %s)" % [fly["result"], fly["bases_after"]])
+	var foul := _steal_hit(85, 30, 60, 1)
+	expect(foul["result"] == "foul" and foul["runners"].size() == 1 and foul["runners"][0].has("back"), "foul ball sends the stealing runner back")
+
+
+func _steal_hit(mph: float, la: float, spray: float, from: int) -> Dictionary:
+	var bases: Array[int] = [-1, -1, -1]
+	bases[from - 1] = 4
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	var v := mph / 2.23694
+	var dir := Vector3(sin(deg_to_rad(spray)) * cos(deg_to_rad(la)), sin(deg_to_rad(la)), -cos(deg_to_rad(spray)) * cos(deg_to_rad(la)))
+	return PlaySim.simulate(Vector3(0.3, 0.9, -0.2), dir * v, Vector3.ZERO, bases, 9, 0, 1, rng, {"from": from, "start": -1.3})
 
 
 var _quiet_failed := {}

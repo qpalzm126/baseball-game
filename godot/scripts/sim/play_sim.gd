@@ -314,7 +314,7 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 		play["fielder"] = f
 		play["dive"] = catch["dive"]
 		if rng.randf() < p_catch:
-			_fly_out(play, catch, bases, batter, outs, path, la)
+			_fly_out(play, catch, bases, batter, outs, path, la, steal)
 			return _finish(play)
 		# 掉球：球繼續彈，野手（含其他人）重新去追
 		dropped = true
@@ -334,6 +334,11 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 		play["desc"] = "界外球"
 		play["end_time"] = float(path["foul_index"]) * DT + 1.0
 		play["ball_end"] = int(path["foul_index"]) + 60
+		if not steal.is_empty():
+			var sb: int = steal["from"]
+			var back := _back_run(bases[sb - 1], sb, steal, 0.4)
+			play["runners"] = [back]
+			play["end_time"] = maxf(float(play["end_time"]), float(back["arrive"]) + 0.3)
 		return _finish(play)
 	if path["ground_rule"] and (catch.is_empty() or int(catch["index"]) >= int(path["stop_index"])):
 		_ground_rule(play, bases, batter, path)
@@ -402,6 +407,14 @@ static func walk_play(bases: Array[int], batter: int) -> Dictionary:
 			runners.append(_trot(bases[b], b + 1, b + 2, 0.3, 4.5))
 	return {"walk": true, "runners": runners, "fielder": -1, "field_time": -1.0, "throws": [], "moves": [],
 		"path": {"samples": PackedVector3Array([Vector3.ZERO])}, "ball_end": 0, "result": "walk", "end_time": 3.0}
+
+
+## 盜壘中的跑者在 turn 秒停下來折返原壘的紀錄。squad 看到 "back" 就照「先往前跑、再往回跑」播。
+static func _back_run(id: int, base: int, steal: Dictionary, turn: float) -> Dictionary:
+	var lead := LEAD if base == 1 else STEAL3_LEAD
+	var d0 := minf(BASE_DIST, lead + run_dist(maxf(0.0, turn - float(steal["start"])), RUN_VMAX, RUN_ACC))
+	return {"id": id, "from": base, "to": base, "start": float(steal["start"]), "arrive": turn + 0.25 + d0 / 7.0,
+		"out": false, "out_time": -1.0, "scored": false, "lead": lead, "back": d0, "turn": turn}
 
 
 ## 盜壘跑者的起跑時間，相對投手出手（負的 = 出手前就跑了）。
@@ -520,7 +533,7 @@ static func _coverage(fielder: int, spray: float) -> Array[int]:
 	return cov
 
 
-static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], batter: int, outs: int, path: Dictionary, la: float) -> void:
+static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], batter: int, outs: int, path: Dictionary, la: float, steal := {}) -> void:
 	var samples: PackedVector3Array = path["samples"]
 	var f: int = catch["fielder"]
 	var i: int = catch["index"]
@@ -548,11 +561,28 @@ static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 	var runs := 0
 	var k: Dictionary = FIELDER[kind_of(f)]
 	var throw_target := -1
+	var sb: int = int(steal["from"]) - 1 if not steal.is_empty() else -1
+	var doubled_off := false
+	if sb >= 0:
+		# 盜壘中的跑者看到球被接要折返原壘，球先回到就是雙殺
+		var back := _back_run(bases[sb], sb + 1, steal, minf(t, 1.0))
+		var ball_back := t + float(k["transfer"]) + throw_time(q, base_pos(sb + 1), k["throw"]) + TAG_TIME
+		if outs + 1 < 3 and ball_back < float(back["arrive"]):
+			back["out"] = true
+			back["out_time"] = ball_back
+			doubled_off = true
+			after[sb] = -1
+			play["outs"] = 2
+			throw_target = sb + 1
+		runners.append(back)
 	# 觸壘後進壘：只有外野夠深的飛球、出局數還沒滿才有機會
-	if outs + 1 < 3:
+	if outs + 1 < 3 and not doubled_off:
 		var blocked := 5
 		for b in [2, 1, 0]:
 			if bases[b] < 0:
+				continue
+			if b == sb:
+				blocked = b + 1
 				continue
 			var next: int = b + 2   # 壘號：一壘上的跑者下一個是二壘
 			var r_t := _arrive(b + 1, next, t, 0.0)
@@ -572,7 +602,7 @@ static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 				blocked = b + 1
 	else:
 		for b in 3:
-			if bases[b] >= 0:
+			if bases[b] >= 0 and b != sb:
 				runners.append(_hold(bases[b], b + 1))
 	# 打者跑向一壘，被接殺後停下來
 	var br := _run(batter, 0, 1, BATTER_DELAY, 0.0)
@@ -587,6 +617,10 @@ static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		play["result"] = "sac_fly"
 		play["desc"] = "高飛犧牲打"
 		play["sub"] = "%s接殺，三壘跑者回來得分" % POS_NAMES[f]
+	if doubled_off:
+		play["result"] = "dp"
+		play["desc"] = "%s接殺雙殺" % POS_NAMES[f]
+		play["sub"] = "盜壘的跑者來不及回壘"
 	# 接到之後回傳內野
 	var to_base := throw_target if throw_target > 0 else 2
 	var cov := _coverage(f, 0.0)
