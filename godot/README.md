@@ -15,6 +15,8 @@
 
 <https://qpalzm126.github.io/baseball-game/>（用電腦的 Chrome、Edge 或 Firefox 開最順）
 
+手機也能玩：直拿時會切換成直式介面（字比較大、鏡頭往下壓讓好球帶在畫面中間），點一下畫面就是往那個位置揮棒，右上的「暫停」可以換難度、左右打與投手；投球模式點左下的清單選球種。
+
 每次推到 `main` 或 `claude/project-thread-ifi91e`，GitHub Actions（`.github/workflows/deploy-web.yml`）會自動匯出 Web 版並更新 `gh-pages` 分支。
 匯出時關閉了多執行緒，所以 GitHub Pages 不需要額外的 COOP/COEP 標頭也能跑。網頁版用的是 Compatibility 渲染器，畫面會比桌面版的 Forward+ 稍微簡單一點。
 

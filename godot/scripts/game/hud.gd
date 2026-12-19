@@ -62,8 +62,17 @@ class Meter:
 		draw_string(get_theme_default_font(), Vector2(0, y - 14), "出手時機", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
 
 
+signal pause_pressed
+signal pitch_selected(index: int)
+
 var reticle: Reticle
 var _meter: Meter
+var _top_left: PanelContainer
+var _pause_button: Button
+var _portrait := false
+var _touch := false
+var _pitch_items: Array = []
+var _pitch_selected := 0
 var _pitch_menu: PanelContainer
 var _pitch_menu_box: VBoxContainer
 var _help_label: Label
@@ -109,6 +118,7 @@ func _ready() -> void:
 
 	# 左上：球數與統計
 	var top_left := _panel(root)
+	_top_left = top_left
 	top_left.position = Vector2(24, 20)
 	var vb := VBoxContainer.new()
 	top_left.add_child(vb)
@@ -215,14 +225,151 @@ func _ready() -> void:
 	help.add_theme_constant_override("outline_size", 5)
 	root.add_child(help)
 
+	# 右上：暫停鍵（手機沒有 Esc 可以按）
+	_pause_button = Button.new()
+	_pause_button.text = "暫停"
+	_pause_button.focus_mode = Control.FOCUS_NONE
+	_pause_button.add_theme_font_size_override("font_size", 22)
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.04, 0.07, 0.12, 0.85 if st == "pressed" else 0.72)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 16
+		sb.content_margin_right = 16
+		_pause_button.add_theme_stylebox_override(st, sb)
+	_pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_pause_button.pressed.connect(func() -> void: pause_pressed.emit())
+	root.add_child(_pause_button)
+	apply_layout(false, false)
+
+
+## 直式（手機）與橫式的排版。portrait：畫面比寬還高；touch：有觸控螢幕，改顯示觸控說明與暫停鍵。
+func apply_layout(portrait: bool, touch: bool) -> void:
+	_portrait = portrait
+	_touch = touch
+	var m := 16.0 if portrait else 24.0
+	_top_left.position = Vector2(m, m if portrait else 20.0)
+	_count_label.add_theme_font_size_override("font_size", 28 if portrait else 30)
+	_stats_label.add_theme_font_size_override("font_size", 16 if portrait else 18)
+
+	_pause_button.visible = touch or portrait
+	_pause_button.offset_left = -m - (84.0 if portrait else 96.0)
+	_pause_button.offset_right = -m
+	_pause_button.offset_top = m
+	_pause_button.offset_bottom = m + (52.0 if portrait else 56.0)
+
+	if portrait:
+		# 直式：設定放在球數面板下方，靠左
+		_settings_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_settings_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_settings_label.position = Vector2(m + 4, 132)
+		_settings_label.size = Vector2(500, 60)
+		_settings_label.add_theme_font_size_override("font_size", 15)
+	else:
+		_settings_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		_settings_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var y := 92.0 if _pause_button.visible else 22.0
+		_settings_label.offset_left = -520
+		_settings_label.offset_right = -24
+		_settings_label.offset_top = y
+		_settings_label.offset_bottom = y + 60
+		_settings_label.add_theme_font_size_override("font_size", 18)
+
+	# 球種與球速
+	var pw := 520.0 if portrait else 600.0
+	_pitch_label.offset_left = -pw * 0.5
+	_pitch_label.offset_right = pw * 0.5
+	_pitch_label.offset_top = -150.0 if portrait else -110.0
+	_pitch_label.offset_bottom = _pitch_label.offset_top + 50.0
+	_pitch_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
+	_pitch_label.add_theme_font_size_override("font_size", 28 if portrait else 34)
+
+	# 擊球數據：直式放在上方天空的位置，橫式放在右側
+	if portrait:
+		_hit_panel.anchor_left = 0.0
+		_hit_panel.anchor_right = 1.0
+		_hit_panel.anchor_top = 0.0
+		_hit_panel.anchor_bottom = 0.0
+		_hit_panel.offset_left = m
+		_hit_panel.offset_right = -m
+		_hit_panel.offset_top = 205.0
+		_hit_panel.offset_bottom = 205.0
+		_hit_panel.grow_vertical = Control.GROW_DIRECTION_END
+		_hit_label.add_theme_font_size_override("font_size", 20)
+	else:
+		_hit_panel.anchor_left = 1.0
+		_hit_panel.anchor_right = 1.0
+		_hit_panel.anchor_top = 0.5
+		_hit_panel.anchor_bottom = 0.5
+		_hit_panel.offset_left = -380.0
+		_hit_panel.offset_right = -24.0
+		_hit_panel.offset_top = -170.0
+		_hit_panel.offset_bottom = 120.0
+		_hit_label.add_theme_font_size_override("font_size", 24)
+
+	# 中央大字
+	var bw := 540.0 if portrait else 1200.0
+	_banner.offset_left = -bw * 0.5
+	_banner.offset_right = bw * 0.5
+	_banner.offset_top = -250.0
+	_banner.offset_bottom = -110.0
+	_banner.pivot_offset = Vector2(bw * 0.5, 70)
+	var sw := bw - (40.0 if portrait else 0.0)
+	_sub_banner.offset_left = -sw * 0.5
+	_sub_banner.offset_right = sw * 0.5
+	_sub_banner.offset_top = -150.0
+	_sub_banner.offset_bottom = -110.0
+	_sub_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
+	_sub_banner.add_theme_font_size_override("font_size", 22 if portrait else 28)
+
+	# 出手時機條
+	var mw := 440.0 if portrait else 520.0
+	_meter.offset_left = -mw * 0.5
+	_meter.offset_right = mw * 0.5
+	_meter.offset_top = -230.0 if portrait else -190.0
+	_meter.offset_bottom = _meter.offset_top + 60.0
+
+	# 球種選單
+	_pitch_menu.offset_left = m
+	_pitch_menu.offset_right = m + 306.0
+	_pitch_menu.offset_top = -190.0 if portrait else -110.0
+	_pitch_menu.offset_bottom = _pitch_menu.offset_top + 22.0
+	if not _pitch_items.is_empty():
+		set_pitch_menu(_pitch_items, _pitch_selected)
+
+	# 操作說明：觸控裝置只講點畫面怎麼玩
+	_help_label.add_theme_font_size_override("font_size", 16)
+	if portrait:
+		_help_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		_help_label.offset_left = m
+		_help_label.offset_right = -m
+		_help_label.offset_top = -90
+		_help_label.offset_bottom = -m
+		_help_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		_help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	else:
+		_help_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_help_label.offset_left = 24
+		_help_label.offset_right = 1400
+		_help_label.offset_top = -64
+		_help_label.offset_bottom = -16
+		_help_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		_help_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	set_role(_pitching)
+
 
 const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
+const HELP_BAT_TOUCH := "點一下畫面＝往點的位置揮棒，點的那一刻就是揮棒時機\n右上「暫停」可以換難度、左右打與投手"
+const HELP_PITCH_TOUCH := "點左下選球種　點畫面瞄準進壘點並開始投球\n時機條跑到綠色區再點一下出手　右上「暫停」可換設定"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
 
 
 func set_role(pitching: bool) -> void:
 	_pitching = pitching
-	_help_label.text = HELP_PITCH if pitching else HELP_BAT
+	if _touch:
+		_help_label.text = HELP_PITCH_TOUCH if pitching else HELP_BAT_TOUCH
+	else:
+		_help_label.text = HELP_PITCH if pitching else HELP_BAT
 	if not pitching:
 		_meter.visible = false
 		_pitch_menu.visible = false
@@ -242,22 +389,38 @@ func set_pitch_menu_visible(show: bool) -> void:
 
 ## items：球種定義（name / mph / color），selected：目前選的索引。
 func set_pitch_menu(items: Array, selected: int) -> void:
+	_pitch_items = items
+	_pitch_selected = selected
 	for c in _pitch_menu_box.get_children():
 		c.queue_free()
 	var head := Label.new()
-	head.text = "球種"
+	head.text = "球種（點選）" if _touch else "球種"
 	head.add_theme_font_size_override("font_size", 16)
 	head.modulate = Color(0.75, 0.8, 0.88)
 	_pitch_menu_box.add_child(head)
+	var empty := StyleBoxEmpty.new()
+	var hover := StyleBoxFlat.new()
+	hover.bg_color = Color(1, 1, 1, 0.1)
+	hover.set_corner_radius_all(6)
 	for i in items.size():
 		var def: Dictionary = items[i]
-		var l := Label.new()
+		var b := Button.new()
 		var sel := i == selected
-		l.text = "%s %d  %s　%d mph" % ["▶" if sel else "  ", i + 1, def["name"], roundi(float(def["mph"]))]
-		l.add_theme_font_size_override("font_size", 21 if sel else 19)
+		b.text = "%s %d  %s　%d mph" % ["▶" if sel else "  ", i + 1, def["name"], roundi(float(def["mph"]))]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(0, 40 if (_touch or _portrait) else 28)
+		b.add_theme_font_size_override("font_size", 21 if sel else 19)
 		var col: Color = def["color"]
-		l.add_theme_color_override("font_color", col.lerp(Color.WHITE, 0.25) if sel else Color(0.8, 0.83, 0.88, 0.85))
-		_pitch_menu_box.add_child(l)
+		var fc := col.lerp(Color.WHITE, 0.25) if sel else Color(0.8, 0.83, 0.88, 0.85)
+		for k: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(k, fc)
+		b.add_theme_stylebox_override("normal", empty)
+		b.add_theme_stylebox_override("hover", hover)
+		b.add_theme_stylebox_override("pressed", hover)
+		b.add_theme_stylebox_override("focus", empty)
+		b.pressed.connect(func() -> void: pitch_selected.emit(i))
+		_pitch_menu_box.add_child(b)
 
 
 func _panel(parent: Control) -> PanelContainer:
@@ -322,7 +485,8 @@ func show_banner(text: String, color: Color, sub := "", big := false) -> void:
 		_banner_tween.kill()
 	_banner.text = text
 	_banner.add_theme_color_override("font_color", color)
-	_banner.add_theme_font_size_override("font_size", 128 if big else 88)
+	var fs := (96 if big else 68) if _portrait else (128 if big else 88)
+	_banner.add_theme_font_size_override("font_size", fs)
 	_sub_banner.text = sub
 	_banner.scale = Vector2.ONE * (1.8 if big else 1.4)
 	_banner.modulate.a = 0.0
