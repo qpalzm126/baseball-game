@@ -188,6 +188,15 @@ var replay_end := 0.0
 var replay_cam := Vector3.ZERO
 var replay_land := Vector3.ZERO
 var play_speed := 1.0         # 守備動畫被點一下就快轉
+var recent_pitches: Array[String] = []
+## 投手用球數（依球隊），換投就歸零。體力用到六成以後球速和控球開始變差。
+var pitch_count: Array[int] = [0, 0]
+var pitchers_used: Array[int] = [1, 1]
+const BULLPEN := 3
+## 強力揮棒：球棒速度快一成，但碰得到球的範圍小很多。
+var power_swing := false
+const POWER_SPEED := 1.1
+const POWER_FORGIVE := 0.55
 var steal_from := -1          # 這一球有跑者盜壘：他原本在哪個壘
 var steal_jump := 0.0         # 盜壘跑者起跑時間，相對投手出手
 
@@ -246,6 +255,8 @@ func _ready() -> void:
 			force_steal = true
 		elif arg == "--derby":
 			kind = GameKind.DERBY
+		elif arg.begins_with("--innings="):
+			innings = int(arg.trim_prefix("--innings="))
 		elif arg.begins_with("--seed="):
 			rng.seed = int(arg.trim_prefix("--seed="))
 		elif arg.begins_with("--force-hit="):
@@ -285,6 +296,8 @@ func _ready() -> void:
 			_pause())
 	hud.pitch_selected.connect(_select_pitch)
 	hud.steal_pressed.connect(_call_steal)
+	hud.power_pressed.connect(_toggle_power)
+	hud.bullpen_pressed.connect(_player_change_pitcher)
 	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
 	get_tree().root.size_changed.connect(_apply_layout)
 	_apply_layout()
@@ -361,6 +374,10 @@ func _new_game() -> void:
 			game.bases[b] = b + 3 if force_bases[b] > 0 else -1
 	cpu_pitcher_hand = 1 if rng.randf() < 0.7 else -1
 	practice_slot = 0
+	pitch_count = [0, 0]
+	pitchers_used = [1, 1]
+	recent_pitches.clear()
+	power_swing = false
 	derby_hr = 0
 	derby_outs = 0
 	derby_longest = 0.0
@@ -399,6 +416,7 @@ func _batter_slot() -> int:
 
 ## 每個打席開始：決定左右打、左右投、守備站位與背號。
 func _setup_plate_appearance() -> void:
+	_cpu_bullpen()
 	var slot := _batter_slot()
 	if role == Role.PITCH:
 		pitcher_hand = pref_pitcher_hand
@@ -751,7 +769,7 @@ func _sim_step(h: float) -> void:
 			_force_contact()
 			return
 		if not made_contact and bat.can_hit():
-			var forgive := float(DIFFICULTIES[difficulty]["ai_forgive" if role == Role.PITCH else "forgive"])
+			var forgive := float(DIFFICULTIES[difficulty]["ai_forgive" if role == Role.PITCH else "forgive"]) * _power_forgive()
 			var c := Contact.check(bat, ball.pos, forgive)
 			if not c.is_empty():
 				_on_contact(c)
@@ -779,7 +797,10 @@ func _choose_pitch() -> void:
 		pitch_target = Vector2(randf_range(-0.14, 0.14), randf_range(0.6, 0.95))
 		pitch_mph = float(pitch_def["mph"]) * 0.82 * randf_range(0.98, 1.02)
 		return
-	pitch_key = PitchLibrary.random_key()
+	pitch_key = _cpu_pitch_key()
+	recent_pitches.append(pitch_key)
+	if recent_pitches.size() > 3:
+		recent_pitches.pop_front()
 	pitch_def = PitchLibrary.PITCHES[pitch_key]
 	var zone_prob := 0.6
 	if balls == 3:
@@ -796,11 +817,73 @@ func _choose_pitch() -> void:
 			_: pitch_target = Vector2(randf_range(-0.25, 0.25), randf_range(1.12, 1.28))
 	if pitch_key in ["CU", "CH"]:
 		pitch_target.y -= 0.08
-	pitch_target += Vector2(randfn(0.0, 0.035), randfn(0.0, 0.035))
-	pitch_mph = float(pitch_def["mph"]) * float(DIFFICULTIES[difficulty]["speed"]) * randf_range(0.985, 1.01)
+	var tired := _fatigue(GameState.AWAY) if game else 0.0
+	pitch_target += Vector2(randfn(0.0, 0.035 + 0.05 * tired), randfn(0.0, 0.035 + 0.05 * tired))
+	pitch_mph = float(pitch_def["mph"]) * float(DIFFICULTIES[difficulty]["speed"]) * (1.0 - 0.05 * tired) * randf_range(0.985, 1.01)
+
+
+## 投手體力：0 = 精神飽滿，1 = 完全沒力。先發和後援的體力一樣，依比賽局數放大。
+func _fatigue(team: int) -> float:
+	var stamina := 12.0 * innings + 30.0
+	return clampf((pitch_count[team] - 0.6 * stamina) / (0.6 * stamina), 0.0, 1.0)
+
+
+func _can_change_pitcher() -> bool:
+	return game != null and role == Role.PITCH and mode == Mode.PLAY and state == State.WAIT and pitchers_used[GameState.HOME] <= BULLPEN and pitch_count[GameState.HOME] > 0
+
+
+func _change_pitcher(team: int) -> void:
+	pitch_count[team] = 0
+	pitchers_used[team] += 1
+	hud.popup("%s換投！（第 %d 任投手）" % [TEAMS[team]["name"], pitchers_used[team]], Color("93c5fd"))
+	_log("pitching change %d" % team)
+	_refresh_hud()
+
+
+func _player_change_pitcher() -> void:
+	if _can_change_pitcher():
+		_change_pitcher(GameState.HOME)
+
+
+## 電腦投手累了而且牛棚還有人就換投（在打席之間換）。
+func _cpu_bullpen() -> void:
+	if game and game.fielding_team() == GameState.AWAY and _fatigue(GameState.AWAY) > 0.25 and pitchers_used[GameState.AWAY] <= BULLPEN:
+		_change_pitcher(GameState.AWAY)
+
+
+## 電腦配球：落後時多投速球搶好球，兩好球時多用變化球誘打，同一種球不連投三顆。
+func _cpu_pitch_key() -> String:
+	var w := {}
+	for k in PitchLibrary.PITCHES:
+		w[k] = float(PitchLibrary.PITCHES[k]["weight"])
+	if balls > strikes:
+		w["FF"] *= 1.6
+		w["SI"] *= 1.4
+		w["CU"] *= 0.5
+	elif strikes == 2:
+		w["SL"] *= 1.7
+		w["CU"] *= 1.6
+		w["CH"] *= 1.4
+		w["FF"] *= 0.8
+	var n := recent_pitches.size()
+	if n >= 2 and recent_pitches[n - 1] == recent_pitches[n - 2]:
+		w[recent_pitches[n - 1]] *= 0.1
+	if n >= 1 and recent_pitches[n - 1] in ["FF", "SI"]:
+		w["CH"] *= 1.5
+	var total := 0.0
+	for k in w:
+		total += float(w[k])
+	var r := randf() * total
+	for k in w:
+		r -= float(w[k])
+		if r <= 0.0:
+			return k
+	return "FF"
 
 
 func _release_pitch() -> void:
+	if game:
+		pitch_count[game.fielding_team()] += 1
 	var release := _release_point()
 	var spin := PitchLibrary.spin_vector(pitch_def, pitcher_hand)
 	var speed := pitch_mph / MPH
@@ -946,7 +1029,7 @@ func _try_swing() -> void:
 	swung = true
 	swing_time = clock
 	bat.swing_scale = 1.0 if role == Role.PITCH else float(DIFFICULTIES[difficulty]["swing"])
-	bat.power = float(_ai_rating()["power"]) if role == Role.PITCH else 1.0
+	bat.power = float(_ai_rating()["power"]) if role == Role.PITCH else (POWER_SPEED if power_swing else 1.0)
 	bat.start(aim, batter_side, _stance())
 	sfx.play_whoosh()
 
@@ -1288,6 +1371,17 @@ func _can_call_steal() -> bool:
 	return state == State.WAIT or (state == State.RESULT and not half_break) or (state == State.WINDUP and state_time < 0.15)
 
 
+func _power_forgive() -> float:
+	return POWER_FORGIVE if power_swing and role == Role.BAT else 1.0
+
+
+func _toggle_power() -> void:
+	if role != Role.BAT or mode != Mode.PLAY:
+		return
+	power_swing = not power_swing
+	hud.popup("強力揮棒：開" if power_swing else "強力揮棒：關", Color("fb923c") if power_swing else Color("e5e7eb"))
+
+
 ## 玩家喊盜壘：下一球投出去時跑者起跑。
 func _call_steal() -> void:
 	if not _can_call_steal():
@@ -1366,6 +1460,7 @@ func _change_half() -> void:
 
 
 func _game_over(walkoff: bool) -> void:
+	_log("pitch counts %s used %s" % [pitch_count, pitchers_used])
 	_log("game over %d:%d walkoff %s" % [game.score[0], game.score[1], walkoff])
 	mode = Mode.MENU
 	Engine.time_scale = 1.0
@@ -1511,7 +1606,8 @@ func _refresh_hud() -> void:
 			"colors": [TEAMS[0]["color"], TEAMS[1]["color"]],
 			"score": game.score, "inning": game.inning, "top": game.top, "batting": bt,
 			"bases": occupied, "balls": balls, "strikes": strikes, "outs": mini(game.outs, 2),
-		}, "%s 第 %d 棒　#%s　%s" % [TEAMS[bt]["name"], slot + 1, squad.number_of(bt, slot), "右打" if batter_side > 0 else "左打"])
+		}, "%s 第 %d 棒　#%s　%s\n%s投手　用球數 %d%s" % [TEAMS[bt]["name"], slot + 1, squad.number_of(bt, slot), "右打" if batter_side > 0 else "左打",
+			TEAMS[1 - bt]["short"], pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
 	if menu:
 		menu.set_records(_records_text())
 		menu.sync({"mode": kind, "innings": innings, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "hint": show_hint})
@@ -1558,6 +1654,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_try_swing()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G and _can_call_steal():
 		_call_steal()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q:
+		_toggle_power()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var between := state == State.WAIT or state == State.RESULT
 		match event.keycode:
@@ -1688,6 +1786,8 @@ func _pitch_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var between := state == State.WAIT or state == State.RESULT
 		match event.keycode:
+			KEY_C:
+				_player_change_pitcher()
 			KEY_SPACE:
 				_pitch_button()
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
@@ -1764,8 +1864,9 @@ func _finalize_player_pitch() -> void:
 		meter_locked = meter_value
 	meter_quality = _meter_quality(meter_locked)
 	var q := meter_quality
-	pitch_mph = float(pitch_def["mph"]) * (0.92 + 0.08 * q) * randf_range(0.995, 1.005)
-	var sd := 0.018 + 0.11 * pow(1.0 - q, 1.5)
+	var tired := _fatigue(GameState.HOME) if game else 0.0
+	pitch_mph = float(pitch_def["mph"]) * (0.92 + 0.08 * q) * (1.0 - 0.05 * tired) * randf_range(0.995, 1.005)
+	var sd := 0.018 + 0.11 * pow(1.0 - q, 1.5) + 0.05 * tired
 	if pitch_key != "FF":
 		sd += 0.008    # 變化球比較難控
 	pitch_target = pitch_aim + Vector2(randfn(0.0, sd), randfn(0.0, sd))
@@ -1913,6 +2014,8 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	# 打者與球棒
 	_update_batter()
 	# 瞄準框
+	hud.set_power(role == Role.BAT and mode == Mode.PLAY, power_swing)
+	hud.set_bullpen(_can_change_pitcher() and _fatigue(GameState.HOME) > 0.0, BULLPEN + 1 - pitchers_used[GameState.HOME])
 	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT and (state == State.WAIT or state == State.WINDUP or state == State.PITCH))
 	var r := hud.reticle
 	r.zone_visible = false
@@ -1923,7 +2026,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 		return
 	r.reticle_visible = not cam_follow
 	r.locked = bat.active or bat.finished
-	var half_h := (BallPhysics.RADIUS + BatModel.BARREL_RADIUS) * float(DIFFICULTIES[difficulty]["forgive"])
+	var half_h := (BallPhysics.RADIUS + BatModel.BARREL_RADIUS) * float(DIFFICULTIES[difficulty]["forgive"]) * _power_forgive()
 	var a := cam.unproject_position(aim + Vector3(-0.11, half_h, 0))
 	var b := cam.unproject_position(aim + Vector3(0.11, -half_h, 0))
 	r.rect = Rect2(a, b - a).abs()

@@ -8,6 +8,7 @@ class Reticle:
 	var hint_visible := false
 	var reticle_visible := true
 	var locked := false
+	var power := false
 	var zone_visible := false
 	var zone_rect := Rect2()
 
@@ -26,7 +27,7 @@ class Reticle:
 			draw_arc(hint_pos, 9.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.2, 0.85), 2.0, true)
 		if not reticle_visible:
 			return
-		var c := Color(1.0, 0.35, 0.25, 0.95) if locked else Color(1.0, 1.0, 1.0, 0.85)
+		var c := Color(1.0, 0.35, 0.25, 0.95) if locked else (Color(1.0, 0.72, 0.2, 0.95) if power else Color(1.0, 1.0, 1.0, 0.85))
 		var center := rect.get_center()
 		var rx := rect.size.x * 0.5
 		var ry := rect.size.y * 0.5
@@ -116,6 +117,8 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 
 signal pause_pressed
 signal steal_pressed
+signal power_pressed
+signal bullpen_pressed
 signal pitch_selected(index: int)
 
 var reticle: Reticle
@@ -123,6 +126,8 @@ var _meter: Meter
 var _top_left: PanelContainer
 var _pause_button: Button
 var _steal_button: Button
+var _power_button: Button
+var _bullpen_button: Button
 var _portrait := false
 var _touch := false
 var _pitch_items: Array = []
@@ -336,6 +341,30 @@ func _ready() -> void:
 	_steal_button.pressed.connect(func() -> void: steal_pressed.emit())
 	_steal_button.visible = false
 	root.add_child(_steal_button)
+
+	_power_button = Button.new()
+	_power_button.focus_mode = Control.FOCUS_NONE
+	_power_button.add_theme_font_size_override("font_size", 20)
+	_power_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_power_button.pressed.connect(func() -> void: power_pressed.emit())
+	_power_button.visible = false
+	root.add_child(_power_button)
+	set_power(false, false)
+
+	_bullpen_button = Button.new()
+	_bullpen_button.focus_mode = Control.FOCUS_NONE
+	_bullpen_button.add_theme_font_size_override("font_size", 20)
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.12, 0.3, 0.6, 0.9) if st != "hover" else Color(0.18, 0.4, 0.75, 0.92)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		_bullpen_button.add_theme_stylebox_override(st, sb)
+	_bullpen_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_bullpen_button.pressed.connect(func() -> void: bullpen_pressed.emit())
+	_bullpen_button.visible = false
+	root.add_child(_bullpen_button)
 	apply_layout(false, false)
 
 
@@ -357,6 +386,14 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_steal_button.offset_right = -m
 	_steal_button.offset_top = 40.0
 	_steal_button.offset_bottom = 96.0
+	_power_button.offset_left = _steal_button.offset_left
+	_power_button.offset_right = -m
+	_power_button.offset_top = -30.0
+	_power_button.offset_bottom = 22.0
+	_bullpen_button.offset_left = _steal_button.offset_left
+	_bullpen_button.offset_right = -m
+	_bullpen_button.offset_top = -30.0
+	_bullpen_button.offset_bottom = 22.0
 	_pause_button.offset_left = -m - (84.0 if portrait else 96.0)
 	_pause_button.offset_right = -m
 	_pause_button.offset_top = m
@@ -462,7 +499,9 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	set_role(_pitching)
 
 
-const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
+const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
+const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　G 盜壘　WASD / 方向鍵 移動站位（兩球之間）\n守備時點一下快轉　1 / 2 / 3 難度　H 進壘點提示　Z 好球帶　Esc 暫停"
+const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\n守備時點一下快轉　Z 好球帶　Esc 暫停"
 const HELP_BAT_TOUCH := "點一下畫面＝往點的位置揮棒，點的那一刻就是揮棒時機\n右上「暫停」可以換難度、左右打與投手"
 const HELP_PITCH_TOUCH := "點左下選球種　點畫面瞄準進壘點並開始投球\n時機條跑到綠色區再點一下出手　右上「暫停」可換設定"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
@@ -473,7 +512,10 @@ func set_role(pitching: bool) -> void:
 	if _touch:
 		_help_label.text = HELP_PITCH_TOUCH if pitching else HELP_BAT_TOUCH
 	else:
-		_help_label.text = HELP_PITCH if pitching else HELP_BAT
+		if _game:
+			_help_label.text = HELP_GAME_PITCH if pitching else HELP_GAME_BAT
+		else:
+			_help_label.text = HELP_PITCH if pitching else HELP_BAT
 	if not pitching:
 		_meter.visible = false
 		_pitch_menu.visible = false
@@ -572,6 +614,29 @@ func set_derby(hr: int, outs: int, max_outs: int, longest: float, best: int) -> 
 	_stats_label.text = "最遠 %s　最佳紀錄 %d 支" % ["--" if longest <= 0.0 else "%d ft" % roundi(longest), best]
 
 
+## 強力揮棒開關：visible = 現在是玩家打擊，on = 已經開啟。
+func set_power(visible: bool, on: bool) -> void:
+	_power_button.visible = visible
+	reticle.power = on
+	var keys := "" if _touch or _portrait else "（Q）"
+	_power_button.text = ("強打：開" if on else "強打：關") + keys
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.85, 0.42, 0.05, 0.92) if on else Color(0.04, 0.07, 0.12, 0.72)
+		if st == "hover":
+			sb.bg_color = sb.bg_color.lightened(0.12)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		_power_button.add_theme_stylebox_override(st, sb)
+
+
+## 換投鍵：投手開始累了、而且牛棚還有 left 位投手時顯示。
+func set_bullpen(visible: bool, left: int) -> void:
+	_bullpen_button.visible = visible
+	_bullpen_button.text = "換投（剩 %d）%s" % [left, "" if _touch or _portrait else " C"]
+
+
 ## 盜壘鍵：can = 現在可以喊盜壘，running = 這一球已經要跑了。
 func set_steal(can: bool, running: bool) -> void:
 	_steal_button.visible = can or running
@@ -644,6 +709,7 @@ func set_game_mode(on: bool) -> void:
 	_matchup_label.visible = on
 	_top_left.visible = not on
 	_sync_settings_visible()
+	set_role(_pitching)
 
 
 ## 直式比賽時上方已經有記分板跟對戰資訊，放不下設定，改到暫停選單看。
