@@ -226,6 +226,8 @@ var replay_cam := Vector3.ZERO
 var replay_land := Vector3.ZERO
 var play_speed := 1.0         # 守備動畫被點一下就快轉
 var recent_pitches: Array[String] = []
+## 比賽中玩家自己的成績，分打擊和投球（stats 是練習模式的累計，兩邊混在一起）。
+var box := {}
 ## 投手用球數（依球隊），換投就歸零。體力用到六成以後球速和控球開始變差。
 var pitch_count: Array[int] = [0, 0]
 var pitchers_used: Array[int] = [1, 1]
@@ -419,6 +421,8 @@ func _new_game() -> void:
 	practice_slot = 0
 	pitch_count = [0, 0]
 	pitchers_used = [1, 1]
+	box = {"bat": {}, "pitch": {}}
+	steal_from = -1
 	recent_pitches.clear()
 	power_swing = false
 	derby_hr = 0
@@ -506,6 +510,7 @@ func _open_main_menu() -> void:
 	mode = Mode.MENU
 	Engine.time_scale = 1.0
 	slowmo = false
+	steal_from = -1
 	_enter(State.WAIT)
 	hud.visible = false
 	menu.show_title()
@@ -513,7 +518,7 @@ func _open_main_menu() -> void:
 
 func _on_setting_changed(key: String, value: Variant) -> void:
 	# 從暫停選單換左右打／左右投時，這一球作廢重投
-	if key in ["batter_side", "pitcher_hand"] and not (state == State.WAIT or state == State.RESULT):
+	if key in ["batter_side", "pitcher_hand"] and (state == State.WINDUP or state == State.PITCH):
 		_enter(State.WAIT)
 	match key:
 		"difficulty":
@@ -759,7 +764,9 @@ func _process(delta: float) -> void:
 		State.RESULT:
 			if not play.is_empty():
 				play_t += delta
-			if replay_pending and state_time > (3.0 if play["result"] == "hr" else 1.4):
+			if kind == GameKind.DERBY and derby_outs >= DERBY_OUTS and state_time > 1.2:
+				_derby_over()
+			elif replay_pending and state_time > (3.0 if play["result"] == "hr" else 1.4):
 				_start_replay()
 			elif state_time > result_hold:
 				if half_break:
@@ -931,6 +938,8 @@ func _cpu_pitch_key() -> String:
 func _release_pitch() -> void:
 	if game:
 		pitch_count[game.fielding_team()] += 1
+		if role == Role.PITCH:
+			box["pitch"]["pitches"] = int(box["pitch"].get("pitches", 0)) + 1
 	var release := _release_point()
 	var spin := PitchLibrary.spin_vector(pitch_def, pitcher_hand)
 	var speed := pitch_mph / MPH
@@ -1019,7 +1028,7 @@ func _on_catcher() -> void:
 	var pitch_t := state_time
 	if strikes >= 3:
 		title = "三振！"
-		stats["k"] += 1
+		_tally("k")
 		if game:
 			game.apply_play(1, 0, game.bases, false, false)
 			sub = _outs_text()
@@ -1040,7 +1049,7 @@ func _on_catcher() -> void:
 	elif balls >= 4:
 		title = "保送"
 		color = Color("93c5fd")
-		stats["bb"] += 1
+		_tally("bb")
 		if game:
 			var steal_run := {}
 			var forced := steal_from == 1 or (steal_from == 2 and game.bases[0] >= 0)
@@ -1257,7 +1266,7 @@ func _finish_play() -> void:
 		if r == "hr":
 			color = Color("fbbf24")
 			big = true
-			stats["hr"] += 1
+			_tally("hr")
 		elif is_hit:
 			color = Color("86efac")
 		elif r == "error":
@@ -1265,10 +1274,11 @@ func _finish_play() -> void:
 		else:
 			color = Color("e5e7eb")
 		if is_hit:
-			stats["hits"] += 1
+			_tally("hits")
 			if role == Role.BAT and r != "hr":
 				sfx.cheer(0.55, 1.0)
 		if game:
+			runs = _walkoff_cap(runs, r == "hr")
 			game.apply_play(play["outs"], runs, play["bases_after"], is_hit, play["error"])
 			var extra: Array[String] = []
 			if sub != "":
@@ -1293,6 +1303,14 @@ func _finish_play() -> void:
 
 
 ## 全壘打大賽的每一球：有揮棒沒打成全壘打就是出局，沒揮棒不算。
+## 再見得分（OBR 5.08(b)）：最後一局下半超前的那一分進來比賽就結束，全壘打例外、全部算。
+func _walkoff_cap(runs: int, homer: bool) -> int:
+	if homer or game.top or game.inning < game.innings:
+		return runs
+	var need := game.score[GameState.AWAY] - game.score[GameState.HOME] + 1
+	return mini(runs, need) if need > 0 else runs
+
+
 func _derby_pitch_done(swing: bool, homer: bool) -> void:
 	var title := "好球！" if not swing else "出局"
 	var color := Color("e5e7eb")
@@ -1306,7 +1324,7 @@ func _derby_pitch_done(swing: bool, homer: bool) -> void:
 		color = Color("fbbf24")
 		big = true
 		sub = "%d ft" % roundi(ft)
-		stats["hr"] += 1
+		_tally("hr")
 	elif swing:
 		derby_outs += 1
 		color = Color("f87171")
@@ -1324,14 +1342,11 @@ func _derby_pitch_done(swing: bool, homer: bool) -> void:
 	hud.show_banner(title, color, sub, big)
 	_refresh_hud()
 	if derby_outs >= DERBY_OUTS:
-		get_tree().create_timer(1.2).timeout.connect(_derby_over)
 		result_hold = 99.0
 	_enter(State.RESULT)
 
 
 func _derby_over() -> void:
-	if kind != GameKind.DERBY or mode != Mode.PLAY:
-		return
 	mode = Mode.MENU
 	var best := int(records.get_value("derby", "best", 0))
 	var longest := float(records.get_value("derby", "longest", 0.0))
@@ -1473,9 +1488,9 @@ func _resolve_steal(t: float) -> String:
 
 
 func _end_plate_appearance(at_bat: bool) -> void:
-	stats["pa"] += 1
+	_tally("pa")
 	if at_bat:
-		stats["ab"] += 1
+		_tally("ab")
 	balls = 0
 	strikes = 0
 	if game:
@@ -1530,7 +1545,27 @@ func _game_over(walkoff: bool) -> void:
 	records.set_value(vs, key, int(records.get_value(vs, key, 0)) + 1)
 	records.save(RECORDS_PATH)
 	hud.visible = false
-	menu.show_game_over(title, sub, _line_score_data(), res)
+	menu.show_game_over(title, sub + "\n" + _box_text(), _line_score_data(), res)
+
+
+func _tally(key: String) -> void:
+	stats[key] += 1
+	if game:
+		var side: Dictionary = box["pitch" if role == Role.PITCH else "bat"]
+		side[key] = int(side.get(key, 0)) + 1
+
+
+## 比賽結束畫面上的個人成績。
+func _box_text() -> String:
+	var b: Dictionary = box["bat"]
+	var p: Dictionary = box["pitch"]
+	var bat := "打擊 %d 打數 %d 安打" % [int(b.get("ab", 0)), int(b.get("hits", 0))]
+	if int(b.get("hr", 0)) > 0:
+		bat += "（%d 支全壘打）" % int(b["hr"])
+	if int(b.get("bb", 0)) > 0:
+		bat += " %d 保送" % int(b["bb"])
+	var pit := "投球 %d 球 %d 三振 被 %d 安打 失 %d 分" % [int(p.get("pitches", 0)), int(p.get("k", 0)), int(p.get("hits", 0)), game.score[GameState.AWAY]]
+	return bat + "\n" + pit
 
 
 func _records_text() -> String:
@@ -1605,6 +1640,7 @@ func _enter(s: int) -> void:
 			_end_slowmo()
 			play = {}
 			replay_pending = false
+			hud.set_replay(false)
 			play_speed = 1.0
 			ball_active = false
 			made_contact = false
@@ -2076,7 +2112,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	# 瞄準框
 	hud.set_power(role == Role.BAT and mode == Mode.PLAY, power_swing)
 	hud.set_bullpen(_can_change_pitcher() and _fatigue(GameState.HOME) > 0.0, BULLPEN + 1 - pitchers_used[GameState.HOME])
-	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT and (state == State.WAIT or state == State.WINDUP or state == State.PITCH))
+	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT)
 	var r := hud.reticle
 	r.zone_visible = false
 	if role == Role.PITCH:
@@ -2116,7 +2152,7 @@ func _update_squad(delta: float) -> void:
 		glove = Vector3(predicted_cross.x, predicted_cross.y, CATCHER_Z)
 	var empty: Array[int] = [-1, -1, -1]
 	squad.idle(clock, crouch, glove, game.bases if game else empty)
-	if steal_from > 0 and (state == State.WINDUP or state == State.PITCH):
+	if game and steal_from > 0 and (state == State.WINDUP or state == State.PITCH):
 		var t := state_time - RELEASE_TIME if state == State.WINDUP else state_time
 		var lead := PlaySim.LEAD if steal_from == 1 else PlaySim.STEAL3_LEAD
 		squad.run_runner(PlaySim._run(game.bases[steal_from - 1], steal_from, steal_from + 1, steal_jump, lead), t, delta)

@@ -646,6 +646,8 @@ func set_steal(can: bool, running: bool) -> void:
 
 ## 精彩重播時在右上角顯示 REPLAY，並提示可以跳過。
 func set_replay(on: bool) -> void:
+	if _replay_label == null and not on:
+		return
 	if _replay_label == null:
 		_replay_label = Label.new()
 		_replay_label.text = "● REPLAY　精彩重播（點一下跳過）"
