@@ -856,7 +856,10 @@ static func line_score_grid(data: Dictionary, font_size: int) -> GridContainer:
 		cell.call(data["names"][t], (data["colors"][t] as Color).lightened(0.35))
 		var line: Array = data["line"][t]
 		for i in n:
-			cell.call(str(line[i]) if i < line.size() else "", Color.WHITE)
+			var text := str(line[i]) if i < line.size() else ""
+			if text == "" and t == 1 and i == n - 1 and data.get("final", false):
+				text = "X"   # 主隊領先，最後半局不用打
+			cell.call(text, Color.WHITE)
 		cell.call(str(data["score"][t]), Color("fbbf24"), true)
 		cell.call(str(data["hits"][t]))
 		cell.call(str(data["errors"][t]))

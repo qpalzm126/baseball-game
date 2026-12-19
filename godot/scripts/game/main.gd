@@ -238,6 +238,8 @@ const BULLPEN := 3
 ## 強力揮棒：球棒速度快一成，但碰得到球的範圍小很多。
 var power_swing := false
 const POWER_SPEED := 1.1
+## AI 打者瞄準球心下方多少公尺（打到球的下半部才飛得起來）。
+var ai_undercut := 0.055
 const POWER_FORGIVE := 0.55
 var steal_from := -1          # 這一球有跑者盜壘：他原本在哪個壘
 var steal_jump := 0.0         # 盜壘跑者起跑時間，相對投手出手
@@ -300,6 +302,8 @@ func _ready() -> void:
 			kind = GameKind.DERBY
 		elif arg.begins_with("--opponent="):
 			opponent = int(arg.trim_prefix("--opponent="))
+		elif arg.begins_with("--ai-lift="):
+			ai_undercut = float(arg.trim_prefix("--ai-lift="))
 		elif arg.begins_with("--innings="):
 			innings = int(arg.trim_prefix("--innings="))
 		elif arg.begins_with("--seed="):
@@ -1644,6 +1648,7 @@ func _line_score_data() -> Dictionary:
 		"hits": game.hits,
 		"errors": game.errors,
 		"innings": maxi(game.innings, game.inning),
+		"final": game.game_over,
 	}
 
 
@@ -2072,7 +2077,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 	ai_plan = {
 		"swing": swing,
 		"early": early,
-		"aim": Vector3(guess.x + randfn(0.0, noise), guess.y + randfn(0.0, noise * 0.7), 0.0),
+		"aim": Vector3(guess.x + randfn(0.0, noise), guess.y - ai_undercut + randfn(0.0, noise * 0.7), 0.0),
 	}
 	last_pitch_mph = pitch_mph
 	_log("ai %s cross (%.2f, %.2f) out %.2f p %.2f swing %s early %+.0f ms q %.2f" % [pitch_key, cross.x, cross.y, out, p, swing, early * 1000.0, meter_quality])
