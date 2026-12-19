@@ -59,7 +59,9 @@ const METER_SWEET := 0.8       # 最佳出手點
 const PITCH_KEYS := ["FF", "SI", "SL", "CU", "CH"]
 
 ## 兩隊：索引 0 是客隊（電腦），1 是主隊（玩家）。
-const TEAMS := [
+## 電腦對手。mods：乘在打線的選球眼／準度／力量上，steal 乘在盜壘機率，velo、control 乘在電腦投手的球速與控球誤差。
+## 改這裡要同步改 menu.gd 的 OPPONENT_NAMES。
+const OPPONENTS := [
 	{
 		"name": "赤狐", "short": "狐", "color": Color("dc2626"),
 		"colors": {
@@ -68,8 +70,40 @@ const TEAMS := [
 			"hat": Color(0.72, 0.1, 0.13), "gloves": Color(0.72, 0.1, 0.13),
 		},
 		"numbers": [2, 8, 31, 44, 25, 13, 6, 19, 5],
+		"style": "均衡", "mods": {"eye": 1.0, "contact": 1.0, "power": 1.0, "steal": 1.0, "velo": 1.0, "control": 1.0},
 	},
 	{
+		"name": "黑熊", "short": "熊", "color": Color("a16207"),
+		"colors": {
+			"jersey": Color(0.12, 0.12, 0.13), "pants": Color(0.85, 0.83, 0.78), "socks": Color(0.85, 0.62, 0.1),
+			"trim": Color(0.85, 0.62, 0.1), "skin": Color(0.62, 0.45, 0.34), "shoe": Color(0.08, 0.08, 0.1),
+			"hat": Color(0.12, 0.12, 0.13), "gloves": Color(0.12, 0.12, 0.13),
+		},
+		"numbers": [34, 12, 50, 27, 3, 22, 17, 41, 11],
+		"style": "強打", "mods": {"eye": 0.9, "contact": 0.94, "power": 1.07, "steal": 0.5, "velo": 0.99, "control": 1.1},
+	},
+	{
+		"name": "綠隼", "short": "隼", "color": Color("16a34a"),
+		"colors": {
+			"jersey": Color(0.95, 0.96, 0.94), "pants": Color(0.95, 0.96, 0.94), "socks": Color(0.06, 0.45, 0.22),
+			"trim": Color(0.06, 0.45, 0.22), "skin": Color(0.8, 0.62, 0.48), "shoe": Color(0.08, 0.08, 0.1),
+			"hat": Color(0.06, 0.45, 0.22), "gloves": Color(0.06, 0.45, 0.22),
+		},
+		"numbers": [7, 1, 4, 18, 26, 9, 14, 21, 3],
+		"style": "速度", "mods": {"eye": 1.1, "contact": 1.06, "power": 0.93, "steal": 2.6, "velo": 0.98, "control": 1.0},
+	},
+	{
+		"name": "紫龍", "short": "龍", "color": Color("7c3aed"),
+		"colors": {
+			"jersey": Color(0.36, 0.2, 0.55), "pants": Color(0.9, 0.9, 0.92), "socks": Color(0.95, 0.75, 0.2),
+			"trim": Color(0.95, 0.75, 0.2), "skin": Color(0.7, 0.52, 0.4), "shoe": Color(0.08, 0.08, 0.1),
+			"hat": Color(0.36, 0.2, 0.55), "gloves": Color(0.95, 0.75, 0.2),
+		},
+		"numbers": [18, 5, 30, 55, 8, 16, 2, 24, 6],
+		"style": "王牌投手", "mods": {"eye": 1.0, "contact": 0.98, "power": 0.98, "steal": 0.8, "velo": 1.04, "control": 0.7},
+	},
+]
+const HOME_TEAM := {
 		"name": "藍鯨", "short": "鯨", "color": Color("2563eb"),
 		"colors": {
 			"jersey": Color(0.96, 0.96, 0.95), "pants": Color(0.93, 0.93, 0.92), "socks": Color(0.07, 0.13, 0.32),
@@ -77,8 +111,11 @@ const TEAMS := [
 			"hat": Color(0.07, 0.13, 0.32), "gloves": Color(0.85, 0.85, 0.88),
 		},
 		"numbers": [1, 7, 27, 10, 33, 23, 9, 15, 4],
-	},
-]
+	}
+## 比賽中的兩隊：[客隊（電腦對手）, 主隊（玩家）]。
+var teams_def: Array = [OPPONENTS[0], HOME_TEAM]
+var opponent := 0
+var _built_opponent := 0
 ## 電腦打線：左右打、選球眼（越高越不追壞球）、擊球準度、力量（乘在揮棒速度上）。
 const CPU_LINEUP := [
 	{"side": -1, "eye": 1.25, "contact": 1.15, "power": 0.93},
@@ -255,6 +292,8 @@ func _ready() -> void:
 			force_steal = true
 		elif arg == "--derby":
 			kind = GameKind.DERBY
+		elif arg.begins_with("--opponent="):
+			opponent = int(arg.trim_prefix("--opponent="))
 		elif arg.begins_with("--innings="):
 			innings = int(arg.trim_prefix("--innings="))
 		elif arg.begins_with("--seed="):
@@ -365,6 +404,10 @@ func _start_game() -> void:
 
 func _new_game() -> void:
 	_reset_stats()
+	teams_def = [OPPONENTS[opponent], HOME_TEAM]
+	if _built_opponent != opponent:
+		_built_opponent = opponent
+		squad.rebuild_team(0, teams_def[0])
 	game = GameState.new(innings) if kind == GameKind.GAME else null
 	if game and not force_bases.is_empty():
 		game.top = not force_bottom
@@ -388,7 +431,7 @@ func _new_game() -> void:
 	_enter(State.WAIT)
 	_refresh_hud()
 	if game:
-		hud.show_banner("PLAY BALL!", Color("fbbf24"), "%s（客）vs %s（主）　%d 局制　你是%s隊" % [TEAMS[0]["name"], TEAMS[1]["name"], innings, TEAMS[1]["name"]], true)
+		hud.show_banner("PLAY BALL!", Color("fbbf24"), "%s（客・%s）vs %s（主）　%d 局制" % [teams_def[0]["name"], teams_def[0]["style"], teams_def[1]["name"], innings], true)
 	elif kind == GameKind.DERBY:
 		hud.show_banner("全壘打大賽", Color("fbbf24"), "%d 個出局之前，能轟出幾支全壘打？" % DERBY_OUTS, true)
 
@@ -487,6 +530,8 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 			kind = int(value)
 		"innings":
 			innings = int(value)
+		"opponent":
+			opponent = int(value)
 	_refresh_hud()
 
 
@@ -604,7 +649,7 @@ func _build_squad() -> void:
 	fireworks = Fireworks.new()
 	add_child(fireworks)
 	fireworks.burst.connect(func(d: float) -> void: sfx.firework(d))
-	squad.build(TEAMS)
+	squad.build(teams_def)
 	for t in 2:
 		var p: Character = squad.teams[t]["fielders"][PlaySim.P]
 		p.position = Vector3(0, 0.25, RUBBER_Z)
@@ -818,8 +863,10 @@ func _choose_pitch() -> void:
 	if pitch_key in ["CU", "CH"]:
 		pitch_target.y -= 0.08
 	var tired := _fatigue(GameState.AWAY) if game else 0.0
-	pitch_target += Vector2(randfn(0.0, 0.035 + 0.05 * tired), randfn(0.0, 0.035 + 0.05 * tired))
-	pitch_mph = float(pitch_def["mph"]) * float(DIFFICULTIES[difficulty]["speed"]) * (1.0 - 0.05 * tired) * randf_range(0.985, 1.01)
+	var mods: Dictionary = teams_def[0]["mods"] if game else {"velo": 1.0, "control": 1.0}
+	var miss := (0.035 + 0.05 * tired) * float(mods["control"])
+	pitch_target += Vector2(randfn(0.0, miss), randfn(0.0, miss))
+	pitch_mph = float(pitch_def["mph"]) * float(DIFFICULTIES[difficulty]["speed"]) * float(mods["velo"]) * (1.0 - 0.05 * tired) * randf_range(0.985, 1.01)
 
 
 ## 投手體力：0 = 精神飽滿，1 = 完全沒力。先發和後援的體力一樣，依比賽局數放大。
@@ -835,7 +882,7 @@ func _can_change_pitcher() -> bool:
 func _change_pitcher(team: int) -> void:
 	pitch_count[team] = 0
 	pitchers_used[team] += 1
-	hud.popup("%s換投！（第 %d 任投手）" % [TEAMS[team]["name"], pitchers_used[team]], Color("93c5fd"))
+	hud.popup("%s換投！（第 %d 任投手）" % [teams_def[team]["name"], pitchers_used[team]], Color("93c5fd"))
 	_log("pitching change %d" % team)
 	_refresh_hud()
 
@@ -977,9 +1024,12 @@ func _on_catcher() -> void:
 			game.apply_play(1, 0, game.bases, false, false)
 			sub = _outs_text()
 			if steal_from > 0 and game.outs < 3:
+				var outs_before := sub
 				sub = _resolve_steal(pitch_t)
 				if play["result"] == "cs":
 					title = "三振雙殺！"
+				else:
+					sub = outs_before + "　" + sub
 		_end_plate_appearance(true)
 		result_hold = 2.0
 		if role == Role.PITCH:
@@ -1397,7 +1447,7 @@ func _cpu_steal() -> void:
 	var b := _steal_candidate()
 	if b < 0 or game.outs >= 2 or (balls == 3 and strikes == 2):
 		return
-	if rng.randf() < (0.11 if b == 1 else 0.035):
+	if rng.randf() < (0.11 if b == 1 else 0.035) * float(teams_def[0]["mods"]["steal"]):
 		steal_from = b
 		steal_jump = PlaySim.steal_jump(rng)
 		hud.popup("跑者起跑了！", Color("fbbf24"))
@@ -1455,7 +1505,7 @@ func _change_half() -> void:
 	_snap_camera()
 	_refresh_hud()
 	var half := "%d 局%s" % [game.inning, "上" if game.top else "下"]
-	hud.show_banner(half, Color.WHITE, ("換你投球，守住比分！" if game.top else "換你打擊！") + "　%s %d : %d %s" % [TEAMS[0]["short"], game.score[0], game.score[1], TEAMS[1]["short"]], true)
+	hud.show_banner(half, Color.WHITE, ("換你投球，守住比分！" if game.top else "換你打擊！") + "　%s %d : %d %s" % [teams_def[0]["short"], game.score[0], game.score[1], teams_def[1]["short"]], true)
 	hud.show_line_score(_line_score_data(), 3.2)
 
 
@@ -1466,7 +1516,7 @@ func _game_over(walkoff: bool) -> void:
 	Engine.time_scale = 1.0
 	var res := game.result()
 	var title := "你贏了！" if res > 0 else ("你輸了" if res < 0 else "和局")
-	var sub := "%s %d : %d %s" % [TEAMS[0]["name"], game.score[0], game.score[1], TEAMS[1]["name"]]
+	var sub := "%s %d : %d %s" % [teams_def[0]["name"], game.score[0], game.score[1], teams_def[1]["name"]]
 	if walkoff:
 		title = "再見勝利！"
 	if res > 0:
@@ -1476,6 +1526,8 @@ func _game_over(walkoff: bool) -> void:
 		sfx.groan()
 	var key := "wins" if res > 0 else ("losses" if res < 0 else "ties")
 	records.set_value("game", key, int(records.get_value("game", key, 0)) + 1)
+	var vs := "vs_%d" % opponent
+	records.set_value(vs, key, int(records.get_value(vs, key, 0)) + 1)
 	records.save(RECORDS_PATH)
 	hud.visible = false
 	menu.show_game_over(title, sub, _line_score_data(), res)
@@ -1488,6 +1540,11 @@ func _records_text() -> String:
 	var parts: Array[String] = []
 	if w + l + t > 0:
 		parts.append("比賽戰績 %d 勝 %d 敗%s" % [w, l, (" %d 和" % t) if t > 0 else ""])
+	var vs := "vs_%d" % opponent
+	var vw := int(records.get_value(vs, "wins", 0))
+	var vl := int(records.get_value(vs, "losses", 0))
+	if vw + vl > 0:
+		parts.append("對%s %d 勝 %d 敗" % [OPPONENTS[opponent]["name"], vw, vl])
 	var best := int(records.get_value("derby", "best", 0))
 	if best > 0:
 		parts.append("全壘打大賽最佳 %d 支（最遠 %d ft）" % [best, roundi(float(records.get_value("derby", "longest", 0.0)))])
@@ -1496,8 +1553,8 @@ func _records_text() -> String:
 
 func _line_score_data() -> Dictionary:
 	return {
-		"names": [TEAMS[0]["name"], TEAMS[1]["name"]],
-		"colors": [TEAMS[0]["color"], TEAMS[1]["color"]],
+		"names": [teams_def[0]["name"], teams_def[1]["name"]],
+		"colors": [teams_def[0]["color"], teams_def[1]["color"]],
 		"line": game.line,
 		"score": game.score,
 		"hits": game.hits,
@@ -1602,15 +1659,15 @@ func _refresh_hud() -> void:
 		var slot := game.current_batter()
 		var occupied: Array[bool] = [game.bases[0] >= 0, game.bases[1] >= 0, game.bases[2] >= 0]
 		hud.set_scoreboard({
-			"short": [TEAMS[0]["short"], TEAMS[1]["short"]],
-			"colors": [TEAMS[0]["color"], TEAMS[1]["color"]],
+			"short": [teams_def[0]["short"], teams_def[1]["short"]],
+			"colors": [teams_def[0]["color"], teams_def[1]["color"]],
 			"score": game.score, "inning": game.inning, "top": game.top, "batting": bt,
 			"bases": occupied, "balls": balls, "strikes": strikes, "outs": mini(game.outs, 2),
-		}, "%s 第 %d 棒　#%s　%s\n%s投手　用球數 %d%s" % [TEAMS[bt]["name"], slot + 1, squad.number_of(bt, slot), "右打" if batter_side > 0 else "左打",
-			TEAMS[1 - bt]["short"], pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
+		}, "%s 第 %d 棒　#%s　%s\n%s投手　用球數 %d%s" % [teams_def[bt]["name"], slot + 1, squad.number_of(bt, slot), "右打" if batter_side > 0 else "左打",
+			teams_def[1 - bt]["short"], pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
 	if menu:
 		menu.set_records(_records_text())
-		menu.sync({"mode": kind, "innings": innings, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "hint": show_hint})
+		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "hint": show_hint})
 	if role == Role.PITCH:
 		var who := "投球模式" if game == null else "比賽　%d 局%s　你在守備" % [game.inning, "上" if game.top else "下"]
 		hud.set_settings("%s　難度：%s\n你是%s　對 %s打者" % [who, DIFFICULTIES[difficulty]["name"], "右投" if pitcher_hand > 0 else "左投", "右打" if batter_side > 0 else "左打"])
@@ -1878,7 +1935,10 @@ func _finalize_player_pitch() -> void:
 func _ai_rating() -> Dictionary:
 	if game == null:
 		return {"eye": 1.0, "contact": 1.0, "power": 1.0}
-	return CPU_LINEUP[_batter_slot()]
+	var base: Dictionary = CPU_LINEUP[_batter_slot()]
+	var mods: Dictionary = teams_def[0]["mods"]
+	return {"side": base["side"], "eye": float(base["eye"]) * float(mods["eye"]),
+		"contact": float(base["contact"]) * float(mods["contact"]), "power": float(base["power"]) * float(mods["power"])}
 
 
 func _plan_ai_swing(release: Vector3) -> void:

@@ -24,26 +24,41 @@ var _last := {}
 ## defs：兩隊的 {colors, numbers}（numbers 是九個棒次的背號，守備位置沿用同一組）。
 func build(defs: Array) -> void:
 	for t in 2:
-		var d: Dictionary = defs[t]
-		var team := {"fielders": [], "batter": null, "runners": [], "numbers": d["numbers"]}
-		for i in 9:
-			var c := Character.new()
-			add_child(c)
-			c.setup("pitcher", d["colors"], str(d["numbers"][(i + 3) % 9]))
-			team["fielders"].append(c)
-		var b := Character.new()
-		add_child(b)
-		b.setup("batter", d["colors"], str(d["numbers"][0]))
-		team["batter"] = b
-		for k in 3:
-			var r := Character.new()
-			add_child(r)
-			r.setup("batter", d["colors"], "0")
-			team["runners"].append(r)
-		(team["fielders"][PlaySim.C] as Character).set_layers(1 << (BEHIND_PLATE_LAYER - 1))
-		teams.append(team)
+		teams.append(_make_team(defs[t]))
 	set_alignment(1)
 	set_teams(1, 0)
+
+
+## 換掉一隊的球員（球衣顏色是建模時烤進頂點色的，只能重建）。呼叫端之後要重新 set_teams 並更新自己手上的角色參照。
+func rebuild_team(t: int, def: Dictionary) -> void:
+	var old: Dictionary = teams[t]
+	var chars: Array = old["fielders"] + [old["batter"]] + old["runners"]
+	for c in chars:
+		_last.erase(c)
+		_phase.erase(c)
+		(c as Node).queue_free()
+	teams[t] = _make_team(def)
+	set_teams(fielding, batting)
+
+
+func _make_team(d: Dictionary) -> Dictionary:
+	var team := {"fielders": [], "batter": null, "runners": [], "numbers": d["numbers"]}
+	for i in 9:
+		var c := Character.new()
+		add_child(c)
+		c.setup("pitcher", d["colors"], str(d["numbers"][(i + 3) % 9]))
+		team["fielders"].append(c)
+	var b := Character.new()
+	add_child(b)
+	b.setup("batter", d["colors"], str(d["numbers"][0]))
+	team["batter"] = b
+	for k in 3:
+		var r := Character.new()
+		add_child(r)
+		r.setup("batter", d["colors"], "0")
+		team["runners"].append(r)
+	(team["fielders"][PlaySim.C] as Character).set_layers(1 << (BEHIND_PLATE_LAYER - 1))
+	return team
 
 
 func set_teams(fielding_team: int, batting_team: int) -> void:

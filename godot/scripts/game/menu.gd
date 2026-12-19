@@ -11,10 +11,12 @@ const ACCENT := Color("f59e0b")
 const DIFFICULTY_NAMES := ["輕鬆", "標準", "職業"]
 const MODE_NAMES := ["比賽", "打擊練習", "投球練習", "全壘打大賽"]
 const INNINGS := [3, 6, 9]
+## 跟 main.gd 的 OPPONENTS 同順序。
+const OPPONENT_NAMES := ["赤狐 均衡", "黑熊 強打", "綠隼 速度", "紫龍 王牌"]
 const Hud := preload("res://scripts/game/hud.gd")
 const UiFont := preload("res://scripts/game/ui_font.gd")
 
-var settings := {"mode": 0, "innings": 3, "difficulty": 1, "batter_side": 1, "pitcher_hand": 1, "hint": false}
+var settings := {"mode": 0, "innings": 3, "opponent": 0, "difficulty": 1, "batter_side": 1, "pitcher_hand": 1, "hint": false}
 
 var _root: Control
 var _title_page: Control
@@ -273,6 +275,9 @@ func _build_title_page() -> Control:
 	var innings_row := _selector("局數", "innings")
 	_innings_rows.append(innings_row)
 	col.add_child(innings_row)
+	var opp_row := _selector("對手", "opponent")
+	_innings_rows.append(opp_row)
+	col.add_child(opp_row)
 	col.add_child(_selector("難度", "difficulty"))
 	col.add_child(_selector("打者", "batter_side"))
 	col.add_child(_selector("投手", "pitcher_hand"))
@@ -428,6 +433,8 @@ func _cycle(key: String, dir: int) -> void:
 			settings[key] = wrapi(int(settings[key]) + dir, 0, MODE_NAMES.size())
 		"innings":
 			settings[key] = INNINGS[wrapi(INNINGS.find(int(settings[key])) + dir, 0, INNINGS.size())]
+		"opponent":
+			settings[key] = wrapi(int(settings[key]) + dir, 0, OPPONENT_NAMES.size())
 		"batter_side", "pitcher_hand":
 			settings[key] = -int(settings[key])
 		"hint":
@@ -448,11 +455,12 @@ func _refresh_values() -> void:
 	var pitching := m == 2
 	_set_value("mode", MODE_NAMES[m])
 	_set_value("innings", "%d 局" % int(settings["innings"]))
+	_set_value("opponent", OPPONENT_NAMES[int(settings["opponent"])])
 	_set_value("difficulty", DIFFICULTY_NAMES[int(settings["difficulty"])])
 	_start_button.text = ["▶  開始比賽", "▶  開始打擊", "▶  開始投球", "▶  開始大賽"][m]
 	_kicker.text = ["BASEBALL  ·  一場比賽", "BASEBALL  ·  打擊練習", "BASEBALL  ·  投球對決", "BASEBALL  ·  全壘打大賽"][m]
 	_sub.text = [
-		"藍鯨隊對赤狐隊：上半局你投球、下半局你打擊，野手跟跑者全自動！",
+		"你是藍鯨隊：上半局你投球、下半局你打擊，野手跟跑者全自動！",
 		"真實物理的打擊手感：抓準時機，把球轟出全壘打牆！",
 		"換你站上投手丘：配好球種、投準位置，三振 AI 打者！",
 		"10 個出局之前，能把幾顆球轟出全壘打牆？",
