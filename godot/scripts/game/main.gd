@@ -229,6 +229,7 @@ var play_speed := 1.0         # 守備動畫被點一下就快轉
 var recent_pitches: Array[String] = []
 ## 比賽中玩家自己的成績，分打擊和投球（stats 是練習模式的累計，兩邊混在一起）。
 var box := {}
+var today := {}                  # 本場每位打者的成績：key = 隊伍 * 9 + 棒次
 var _last_cue := ""
 var pa_pitches: Array = []
 var cam_on_throw := false
@@ -443,6 +444,7 @@ func _new_game() -> void:
 	pitch_count = [0, 0]
 	pitchers_used = [1, 1]
 	box = {"bat": {}, "pitch": {}}
+	today = {}
 	steal_from = -1
 	pa_new = true
 	recent_pitches.clear()
@@ -491,7 +493,11 @@ func _setup_plate_appearance() -> void:
 		var cue := _situation_cue()
 		if cue != "" and cue != _last_cue:
 			hud.popup(cue, Color("fbbf24"))
+			if not game.top:
+				sfx.charge()
 		_last_cue = cue
+		if balls + strikes == 0:
+			_log("up: team %d slot %d — %s" % [game.batting_team(), game.current_batter(), _today_text(game.batting_team(), game.current_batter())])
 	var slot := _batter_slot()
 	if role == Role.PITCH:
 		pitcher_hand = pref_pitcher_hand
@@ -1373,7 +1379,6 @@ func _finish_play() -> void:
 	_enter(State.RESULT)
 
 
-## 全壘打大賽的每一球：有揮棒沒打成全壘打就是出局，沒揮棒不算。
 ## 打席開始時的局面提示，沒有特別的局面就回傳空字串。
 func _situation_cue() -> String:
 	var on := 0
@@ -1403,6 +1408,7 @@ func _walkoff_cap(runs: int, homer: bool) -> int:
 	return mini(runs, need) if need > 0 else runs
 
 
+## 全壘打大賽的每一球：有揮棒沒打成全壘打就是出局，沒揮棒不算。
 func _derby_pitch_done(swing: bool, homer: bool) -> void:
 	var title := "好球！" if not swing else "出局"
 	var color := Color("e5e7eb")
@@ -1821,8 +1827,26 @@ func _game_over(walkoff: bool) -> void:
 func _tally(key: String) -> void:
 	stats[key] += 1
 	if game:
+		var who := game.batting_team() * 9 + game.current_batter()
+		var line: Dictionary = today.get(who, {})
+		line[key] = int(line.get(key, 0)) + 1
+		today[who] = line
 		var side: Dictionary = box["pitch" if role == Role.PITCH else "bat"]
 		side[key] = int(side.get(key, 0)) + 1
+
+
+func _today_text(team: int, slot: int) -> String:
+	var line: Dictionary = today.get(team * 9 + slot, {})
+	if int(line.get("pa", 0)) == 0:
+		return "本場首打席"
+	var parts: Array[String] = ["本場 %d 打數 %d 安打" % [int(line.get("ab", 0)), int(line.get("hits", 0))]]
+	if int(line.get("hr", 0)) > 0:
+		parts.append("%d 轟" % int(line["hr"]))
+	if int(line.get("bb", 0)) > 0:
+		parts.append("%d 保送" % int(line["bb"]))
+	if int(line.get("k", 0)) > 0:
+		parts.append("%d 三振" % int(line["k"]))
+	return "、".join(parts)
 
 
 ## 比賽結束畫面上的個人成績。
@@ -1999,8 +2023,8 @@ func _refresh_hud() -> void:
 			"colors": [teams_def[0]["color"], teams_def[1]["color"]],
 			"score": game.score, "inning": game.inning, "top": game.top, "batting": bt,
 			"bases": occupied, "balls": balls, "strikes": strikes, "outs": mini(game.outs, 2),
-		}, "%s 第 %d 棒　#%s　%s\n%s投手　用球數 %d%s" % [teams_def[bt]["name"], slot + 1, squad.number_of(bt, slot), "右打" if batter_side > 0 else "左打",
-			teams_def[1 - bt]["short"], pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
+		}, "%s 第 %d 棒　#%s　%s\n%s\n%s投手　用球數 %d%s" % [teams_def[bt]["name"], slot + 1, squad.number_of(bt, slot), "右打" if batter_side > 0 else "左打",
+			_today_text(bt, slot), teams_def[1 - bt]["short"], pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
 	if menu:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
