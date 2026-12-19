@@ -65,6 +65,25 @@ func _test_steals() -> void:
 			expect_quiet(po["bases_after"] == [4, -1, -1], "safe pickoff keeps the runner")
 	print("  pickoffs %s" % picks)
 	expect(int(picks.get("pickoff_out", 0)) > 10 and int(picks.get("pickoff_out", 0)) < 75, "pickoffs catch a runner now and then")
+	var sac := 0
+	var bunt_hits := 0
+	var brng := RandomNumberGenerator.new()
+	brng.seed = 11
+	for i in 200:
+		var la := deg_to_rad(brng.randf_range(-25.0, 0.0))
+		var sp := deg_to_rad(brng.randf_range(-30.0, 30.0))
+		var bdir := Vector3(sin(sp) * cos(la), sin(la), -cos(sp) * cos(la))
+		var bb: Array[int] = [4, -1, -1]
+		var bp := PlaySim.simulate(Vector3(0, 0.8, -0.35), bdir * brng.randf_range(7.0, 12.0), Vector3(bdir.z, 0, -bdir.x).normalized() * 80.0,
+			bb, 5, 0, 1, brng, {}, true, true)
+		if bp["result"] == "out" and bp["bases_after"] == [-1, 4, -1]:
+			sac += 1
+		elif bp["hit"]:
+			bunt_hits += 1
+		expect_quiet(bp["field_time"] > 0.4, "nobody fields a bunt before reacting")
+	print("  bunts with a runner on first: %d sacrifices, %d hits of 200" % [sac, bunt_hits])
+	expect(sac > 140, "a fair bunt with the corners in usually moves the runner up")
+	expect(bunt_hits < 40, "bunting for a hit against a charging infield rarely works")
 	var fly := _steal_hit(95, 20, 25, 1)
 	var back_ok: bool = fly["result"] == "out" and fly["bases_after"] == [4, -1, -1]
 	for r in fly["runners"]:

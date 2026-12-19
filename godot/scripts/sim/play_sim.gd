@@ -35,6 +35,10 @@ const FIELDER := {
 	"c": {"vmax": 6.2, "acc": 6.0, "react": 0.3, "reach": 0.8, "transfer": 0.6, "throw": 32.0},
 }
 ## 飛撲多出來的距離。撲到的機率見 DIVE_CATCH。
+## 就算早就在等（防觸擊前壓），看到球離棒到起動也要這麼久。
+const MIN_REACT := 0.22
+## 捕手處理滾地球（觸擊）要先從蹲姿站起來、拿掉面罩。
+const CATCHER_RISE := 0.4
 const DIVE_REACH := 1.7
 const DIVE_CATCH := 0.42
 ## 高飛球伸手跳起來能接到的高度、滾地球能處理的高度。
@@ -45,6 +49,7 @@ const FIELD_HEIGHT := 1.5
 const RUN_VMAX := 8.9
 const RUN_ACC := 7.5
 const BATTER_DELAY := 0.6
+const BUNT_DELAY := 0.3          # 觸擊不用收棒，打者比較早起跑
 const LEAD := 3.2
 const TURN_PENALTY := 0.2
 ## 跑者覺得「安全」才往下一個壘跑的時間餘裕。
@@ -76,13 +81,18 @@ static func base_path_pos(from: int, dist: float) -> Vector3:
 
 
 ## 九個守備位置的站位。side = 打者 1 右打 / -1 左打：內外野都往拉打方向偏一點。
-static func alignment(side: int) -> Array[Vector3]:
+## bunt：打者擺出觸擊姿勢，一、三壘手前壓防觸擊。
+static func alignment(side: int, bunt := false) -> Array[Vector3]:
 	var pull := -4.0 * side
 	var polar := [
 		[0.0, 17.2], [0.0, -1.15],
 		[36.0, 31.0], [14.0, 44.0], [-34.0, 32.0], [-13.0, 44.5],
 		[-27.0, 87.0], [0.0, 96.0], [27.0, 87.0],
 	]
+	if bunt:
+		polar[B1] = [38.0, 21.0]
+		polar[B3] = [-38.0, 20.0]
+		pull = 0.0
 	var out: Array[Vector3] = []
 	for i in 9:
 		var a: float = polar[i][0]
@@ -247,9 +257,13 @@ static func _intercept(path: Dictionary, fielders: Array[Vector3], from_index: i
 	if path["ground_rule"]:
 		end = mini(end, int(path["stop_index"]))
 	var best := {}
+	# 取樣在球停下來時就結束；比球停下來還晚跑到的野手要另外算（觸擊、軟弱滾地球）
+	var rests: bool = int(path["stop_index"]) >= 0 and not path["ground_rule"] and not path["home_run"] \
+		and end == samples.size() and _live_at(path, end - 1)
 	for f in fielders.size():
 		var k: Dictionary = FIELDER[kind_of(f)]
 		var p0 := fielders[f]
+		var reached := false
 		for i in range(maxi(from_index, 1), end):
 			var q := samples[i]
 			var air := fb < 0 or i < fb
@@ -267,18 +281,26 @@ static func _intercept(path: Dictionary, fielders: Array[Vector3], from_index: i
 			if air and Vector2(q.x, q.z).length() > FieldBuilder.outer_wall_radius(rad_to_deg(atan2(q.x, -q.z))) - 0.4:
 				continue
 			var reach: float = k["reach"]
-			var tr := delays[f] + float(k["react"]) + run_time(maxf(0.0, dist - reach), k["vmax"], k["acc"])
+			var tr := maxf(delays[f] + float(k["react"]), MIN_REACT) + (0.0 if air or f != C else CATCHER_RISE) + run_time(maxf(0.0, dist - reach), k["vmax"], k["acc"])
 			var dive := false
 			if tr > t and allow_dive and air:
-				var td := delays[f] + float(k["react"]) + run_time(maxf(0.0, dist - reach - DIVE_REACH), k["vmax"], k["acc"])
+				var td := maxf(delays[f] + float(k["react"]), MIN_REACT) + run_time(maxf(0.0, dist - reach - DIVE_REACH), k["vmax"], k["acc"])
 				if td <= t:
 					tr = td
 					dive = true
 			if tr <= t:
+				reached = true
 				# 接殺之外，界外的滾地球不用處理
 				if air or _live_at(path, i):
 					best = {"fielder": f, "index": i, "t": t, "air": air, "margin": t - tr, "dive": dive}
 				break
+		if not reached and rests and end - 1 >= from_index:
+			var q := samples[end - 1]
+			var dist := Vector2(q.x - p0.x, q.z - p0.z).length()
+			var tr := maxf(delays[f] + float(k["react"]), MIN_REACT) + (CATCHER_RISE if f == C else 0.0) + run_time(maxf(0.0, dist - float(k["reach"])), k["vmax"], k["acc"])
+			tr = maxf(tr, (end - 1) * DT)
+			if best.is_empty() or tr < float(best["t"]):
+				best = {"fielder": f, "index": end - 1, "t": tr, "air": false, "margin": 0.3, "dive": false}
 	return best
 
 
@@ -288,9 +310,10 @@ static func _intercept(path: Dictionary, fielders: Array[Vector3], from_index: i
 ## bases：一二三壘上跑者的 id（-1 空壘）；batter：打者 id；outs：目前出局數；side：打者左右打。
 ## 回傳的字典給畫面播放與更新比賽狀態用，欄位見檔案最後的 _finish。
 ## steal：擊球時正在盜壘的跑者 {"from": 壘號, "start": 起跑時間（相對擊球，負的）}，沒有就給空字典。
-static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int], batter: int, outs: int, side: int, rng: RandomNumberGenerator, steal := {}) -> Dictionary:
+## bunt：這球是觸擊；bunt_shown：投手出手前就擺出觸擊姿勢（內野已經前壓）。
+static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int], batter: int, outs: int, side: int, rng: RandomNumberGenerator, steal := {}, bunt := false, bunt_shown := false) -> Dictionary:
 	var path := simulate_path(pos, vel, spin)
-	var fielders := alignment(side)
+	var fielders := alignment(side, bunt_shown)
 	var play := _new_play(path, fielders)
 	var samples: PackedVector3Array = path["samples"]
 	var ev := vel.length()
@@ -304,6 +327,9 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 	var delays: Array[float] = []
 	delays.resize(9)
 	delays.fill(0.0)
+	if bunt_shown:
+		for f in [P, C, B1, B3]:
+			delays[f] = -0.2    # 早就在等觸擊，球一碰到棒子就衝
 	var catch := _intercept(path, fielders, 1, delays, true)
 	var dropped := false
 	if not catch.is_empty() and catch["air"]:
@@ -345,7 +371,7 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 	if catch.is_empty():
 		# 理論上不會發生（球停下來一定有人撿得到），保險起見當成一壘安打
 		catch = {"fielder": CF, "index": samples.size() - 1, "t": (samples.size() - 1) * DT, "air": false, "margin": 1.0, "dive": false}
-	_fielded(play, catch, bases, batter, outs, path, rng, dropped, steal)
+	_fielded(play, catch, bases, batter, outs, path, rng, dropped, steal, BUNT_DELAY if bunt else BATTER_DELAY)
 	return _finish(play)
 
 
@@ -693,7 +719,7 @@ static func _hold(id: int, base: int) -> Dictionary:
 
 
 ## 球落地之後被野手 f 拿到（或撿到）。決定傳哪裡、誰出局、每個跑者停在哪。
-static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], batter: int, outs: int, path: Dictionary, rng: RandomNumberGenerator, dropped: bool, steal := {}) -> void:
+static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], batter: int, outs: int, path: Dictionary, rng: RandomNumberGenerator, dropped: bool, steal := {}, batter_delay := BATTER_DELAY) -> void:
 	var samples: PackedVector3Array = path["samples"]
 	var f: int = catch["fielder"]
 	var i: int = catch["index"]
@@ -741,7 +767,7 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		return release + throw_time(q, base_pos(base), throw_speed)
 	var runner_at := func(from: int, to: int) -> float:
 		if from == 0:
-			return _arrive(0, to, BATTER_DELAY, 0.0)
+			return _arrive(0, to, batter_delay, 0.0)
 		return _arrive(from, to, starts[from - 1], leads[from - 1])
 
 	# 守備方決定第一個傳球：能封殺的最前面的跑者（含打者）；都來不及就不傳（或傳了也來不及）
@@ -802,7 +828,7 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 			if from > 0 and not occupied[b]:
 				continue
 			var id: int = batter if from == 0 else bases[b]
-			var start: float = BATTER_DELAY if from == 0 else starts[b]
+			var start: float = batter_delay if from == 0 else starts[b]
 			var lead: float = 0.0 if from == 0 else leads[b]
 			var to := from + 1 if (from == 0 or forced[b]) else from
 			if (from == target_from and target_out) or (from == 0 and dp):
@@ -859,7 +885,7 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 			if from > 0 and not occupied[b]:
 				continue
 			var id: int = batter if from == 0 else bases[b]
-			var start: float = BATTER_DELAY if from == 0 else starts[b]
+			var start: float = batter_delay if from == 0 else starts[b]
 			var lead: float = 0.0 if from == 0 else leads[b]
 			var to: int = from + 1
 			while to + 1 < limit and to + 1 <= 4 and _arrive(from, to + 1, start, lead) + SAFE_MARGIN < ball_at.call(to + 1):

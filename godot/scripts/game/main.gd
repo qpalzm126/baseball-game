@@ -175,6 +175,7 @@ var force_hit := Vector3.ZERO
 var force_bases: Array[int] = []
 var force_bottom := false
 var force_steal := false
+var force_bunt := false
 
 var ball := BallPhysics.Ball.new()
 var ball_active := false
@@ -239,6 +240,11 @@ var pitchers_used: Array[int] = [1, 1]
 const BULLPEN := 3
 ## 強力揮棒：球棒速度快一成，但碰得到球的範圍小很多。
 var power_swing := false
+const BUNT_Z := -0.35            # 觸擊時球棒在本壘板前方多遠
+var bunting := false             # 擺出觸擊姿勢（整個打席保持，直到收回或打席結束）
+var bunt_shown := false          # 這一球出手前就擺出來了：內野前壓
+var bunt_play := false           # 目前的 play 是觸擊打出去的
+var ai_bunt := false             # 電腦打者這個打席要觸擊
 const POWER_SPEED := 1.1
 ## AI 打者瞄準球心下方多少公尺（打到球的下半部才飛得起來）。
 var ai_undercut := 0.055
@@ -300,6 +306,8 @@ func _ready() -> void:
 			kind = GameKind.BAT_PRACTICE
 		elif arg == "--steal":
 			force_steal = true
+		elif arg == "--bunt":
+			force_bunt = true
 		elif arg == "--derby":
 			kind = GameKind.DERBY
 		elif arg.begins_with("--opponent="):
@@ -349,6 +357,7 @@ func _ready() -> void:
 	hud.pitch_selected.connect(_select_pitch)
 	hud.steal_pressed.connect(_call_steal)
 	hud.power_pressed.connect(_toggle_power)
+	hud.bunt_pressed.connect(_toggle_bunt)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
 	hud.pickoff_pressed.connect(_player_pickoff)
 	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
@@ -438,6 +447,7 @@ func _new_game() -> void:
 	pa_new = true
 	recent_pitches.clear()
 	power_swing = false
+	bunting = false
 	derby_hr = 0
 	derby_outs = 0
 	derby_longest = 0.0
@@ -843,6 +853,14 @@ func _sim_step(h: float) -> void:
 		if force_hit != Vector3.ZERO and not made_contact and ball.pos.z > -0.4:
 			_force_contact()
 			return
+		if bunting and not made_contact and not swung:
+			var bc := _bunt_contact(prev, ball.pos)
+			if not bc.is_empty():
+				_on_bunt(bc)
+				return
+			if prev.z < BUNT_Z and ball.pos.z >= BUNT_Z and _bunt_offered(ball.pos):
+				swung = true
+				miss_note = "觸擊沒碰到球"
 		if not made_contact and bat.can_hit():
 			var forgive := float(DIFFICULTIES[difficulty]["ai_forgive" if role == Role.PITCH else "forgive"]) * _power_forgive()
 			var c := Contact.check(bat, ball.pos, forgive)
@@ -976,6 +994,8 @@ func _release_pitch() -> void:
 	if role == Role.PITCH:
 		info += "　" + _meter_verdict()
 		_plan_ai_swing(release)
+		if not ai_plan.get("bunt", false) and bunting:
+			bunting = false
 	hud.set_pitch_info(info, pitch_def["color"])
 	stats["pitches"] += 1
 	trail.clear()
@@ -1108,6 +1128,8 @@ func _on_catcher() -> void:
 func _try_swing() -> void:
 	if swung or not (state == State.WINDUP or state == State.PITCH):
 		return
+	# 擺觸擊再揮棒（假觸擊真打）：內野已經前壓，強勁滾地球比較容易穿過
+	bunting = false
 	swung = true
 	swing_time = clock
 	bat.swing_scale = 1.0 if role == Role.PITCH else float(DIFFICULTIES[difficulty]["swing"])
@@ -1143,11 +1165,14 @@ func _apply_contact(res: Dictionary) -> void:
 	if steal_from > 0:
 		steal = {"from": steal_from, "start": steal_jump - state_time}
 		steal_from = -1
-	play = PlaySim.simulate(ball.pos, ball.vel, ball.spin, bases, _batter_slot(), game.outs if game else 0, batter_side, rng, steal)
+	play = PlaySim.simulate(ball.pos, ball.vel, ball.spin, bases, _batter_slot(), game.outs if game else 0, batter_side, rng, steal, bunt_play, bunt_shown)
 	play_t = 0.0
 	_events = {}
 	var q: float = res["quality"]
-	sfx.play_crack(q)
+	if bunt_play:
+		sfx.play_mitt()
+	else:
+		sfx.play_crack(q)
 	if q > 0.3:
 		_hitstop(0.035 + 0.075 * q)
 	shake = 0.25 + 0.75 * q
@@ -1160,7 +1185,7 @@ func _apply_contact(res: Dictionary) -> void:
 	_enter(State.IN_PLAY)
 	_update_hit_panel()
 	_chart_pitch(at_contact, "foul" if play["result"] == "foul" else "play")
-	_log("contact %s ev %.1f mph la %.1f spray %.1f q %.2f timing %+.0f ms → %s %s" % [pitch_key, ev * MPH, hit["la"], hit["spray"], q, hit["timing_ms"], play["result"], play["desc"]])
+	_log(("bunt " if bunt_play else "") + "contact %s ev %.1f mph la %.1f spray %.1f q %.2f timing %+.0f ms → %s %s" % [pitch_key, ev * MPH, hit["la"], hit["spray"], q, hit["timing_ms"], play["result"], play["desc"]])
 	if autoplay:
 		var th := ""
 		for t in play["throws"]:
@@ -1279,7 +1304,17 @@ func _finish_play() -> void:
 	var sub: String = play.get("sub", "")
 	var color := Color.WHITE
 	var big := false
-	if r == "foul":
+	if r == "foul" and bunt_play and strikes >= 2:
+		title = "觸擊界外，三振！"
+		color = Color("fbbf24") if role == Role.PITCH else Color("f87171")
+		strikes = 3
+		_tally("k")
+		if game:
+			game.apply_play(1, 0, game.bases, false, false)
+			sub = _outs_text()
+		_end_plate_appearance(true)
+		result_hold = 2.0
+	elif r == "foul":
 		title = "界外球"
 		color = Color("fde68a")
 		if strikes < 2:
@@ -1288,6 +1323,17 @@ func _finish_play() -> void:
 	else:
 		var is_hit: bool = play["hit"]
 		var runs: int = play["runs"]
+		var sac := false
+		if bunt_play and r == "out":
+			for rr in play["runners"]:
+				if int(rr["from"]) > 0 and int(rr["to"]) > int(rr["from"]) and not rr["out"]:
+					sac = true
+			if sac:
+				title = "犧牲觸擊成功"
+				if role == Role.BAT:
+					sfx.cheer(0.3, 0.8)
+		elif bunt_play and is_hit:
+			title = "觸擊安打！"
 		if r == "hr":
 			color = Color("fbbf24")
 			big = true
@@ -1316,7 +1362,7 @@ func _finish_play() -> void:
 			sub = "　".join(extra)
 		stats["ev_sum"] += float(hit["ev"]) * MPH
 		stats["ev_n"] += 1
-		_end_plate_appearance(r != "sac_fly")
+		_end_plate_appearance(r != "sac_fly" and not sac)
 		result_hold = 3.0 if r == "hr" else 2.4
 	hud.show_banner(title, color, sub, big)
 	_update_hit_panel()
@@ -1485,6 +1531,110 @@ func _power_forgive() -> float:
 	return POWER_FORGIVE if power_swing and role == Role.BAT else 1.0
 
 
+func _can_bunt() -> bool:
+	return role == Role.BAT and mode == Mode.PLAY and kind != GameKind.DERBY and not swung and not made_contact \
+		and (state == State.WAIT or state == State.RESULT or state == State.WINDUP or (state == State.PITCH and not crossed_plate))
+
+
+## 擺出／收回觸擊。投手出手後才擺出來（偷點）內野來不及前壓。
+func _toggle_bunt() -> void:
+	if not _can_bunt():
+		return
+	bunting = not bunting
+	if state == State.WINDUP:
+		bunt_shown = bunting
+	if state != State.PITCH:
+		squad.set_alignment(batter_side, bunting)
+	hud.popup("觸擊" if bunting else "收回觸擊", Color("a5f3fc") if bunting else Color("e5e7eb"))
+	_refresh_hud()
+
+
+## 電腦打者要不要觸擊：無人出局、一壘有人、比分接近時犧牲觸擊（棒次後段更常），速度型球隊偶爾偷點。
+func _ai_wants_bunt() -> bool:
+	if force_bunt:
+		return true
+	if game == null or game.outs >= 2:
+		return false
+	var diff := absi(game.score[GameState.AWAY] - game.score[GameState.HOME])
+	var late := game.inning >= maxi(2, game.innings - 3)
+	var weak := _batter_slot() >= 6
+	if game.outs == 0 and game.bases[0] >= 0 and game.bases[2] < 0 and diff <= 2 and late:
+		return rng.randf() < (0.55 if weak else 0.15)
+	return rng.randf() < 0.025 * float(teams_def[0]["mods"]["steal"])
+
+
+## 觸擊時球棒的位置：橫在本壘板前方，高度跟著瞄準點，左右瞄準決定點的方向（度，正 = 一壘側）。
+func _bunt_target() -> Vector2:
+	if role == Role.PITCH:
+		return Vector2(float(ai_plan.get("bunt_dir", 0.0)), float(ai_plan.get("bunt_y", 2.0)))
+	return Vector2(clampf(aim.x / 0.25, -1.0, 1.0) * 28.0, aim.y)
+
+
+func _bunt_bat() -> Array[Vector3]:
+	var tg := _bunt_target()
+	var s := deg_to_rad(tg.x)
+	var dir := (Vector3(cos(s), 0.0, sin(s)) * float(batter_side) + Vector3(0, 0.12, 0)).normalized()
+	var center := Vector3(0.0, clampf(tg.y, 0.3, 2.0), BUNT_Z)
+	return [center - dir * 0.45, dir]
+
+
+## 球在這一步（prev → cur）有沒有碰到觸擊的球棒（用畫面上的球棒位置）。沒碰到回傳空字典。
+func _bunt_contact(prev: Vector3, cur: Vector3) -> Dictionary:
+	var a := vis_hands
+	var b := vis_hands + vis_dir * BatModel.LENGTH
+	var d1 := cur - prev
+	var d2 := b - a
+	var r := prev - a
+	var aa := d1.dot(d1)
+	var ee := d2.dot(d2)
+	var ff := d2.dot(r)
+	var c := d1.dot(r)
+	var bb := d1.dot(d2)
+	var den := aa * ee - bb * bb
+	var sb := clampf((bb * c - aa * ff) / -den, 0.0, 1.0) if den > 1e-9 else 0.0
+	var tb := (bb * sb + ff) / ee
+	if tb < 0.0 or tb > 1.0:
+		tb = clampf(tb, 0.0, 1.0)
+		sb = clampf((tb * bb - c) / aa, 0.0, 1.0)
+	var pa := prev + d1 * sb
+	var pb := a + d2 * tb
+	var off := pa - pb
+	var s_len := tb * BatModel.LENGTH
+	var rr := BallPhysics.RADIUS + BatModel.radius_at(s_len)
+	if off.length() > rr or s_len < 0.25:
+		return {}
+	return {"s": s_len, "rho": clampf(off.y / rr, -1.0, 1.0), "pos": pa}
+
+
+## 球經過球棒時離棒子夠近（有出棒去點）：沒碰到就算揮空；離很遠代表收棒不點。
+func _bunt_offered(p: Vector3) -> bool:
+	var tb := clampf((p - vis_hands).dot(vis_dir), 0.0, BatModel.LENGTH)
+	return (p - (vis_hands + vis_dir * tb)).length() < 0.16 and tb > 0.05 and tb < BatModel.LENGTH - 0.02
+
+
+## 觸擊出去的球：rho > 0（棒子碰到球的下半部）往上彈，越偏離球心越強、越不好控制。
+func _on_bunt(c: Dictionary) -> void:
+	var rho: float = c["rho"]
+	var speed_in := ball.vel.length()
+	var dead := 0.2 if float(c["s"]) > 0.45 else 0.16
+	var speed := speed_in * dead * (1.0 + 0.9 * absf(rho)) * randf_range(0.9, 1.1)
+	var la := -6.0 + rho * 42.0 + randfn(0.0, 4.0)
+	var sp := _bunt_target().x + randfn(0.0, 5.0 + 14.0 * absf(rho))
+	if randf() < 0.08 + 0.6 * absf(rho):
+		sp = signf(sp if sp != 0.0 else 1.0) * randf_range(48.0, 110.0)   # 沒點正：彈向界外
+	if rho > 0.8:
+		la = randf_range(50.0, 75.0)    # 擦到球底：小飛球
+	var l := deg_to_rad(la)
+	var s := deg_to_rad(sp)
+	var dir := Vector3(sin(s) * cos(l), sin(l), -cos(s) * cos(l))
+	ball.pos = c["pos"]
+	bunt_play = true
+	swung = true
+	var res := {"vel": dir * speed, "spin": Vector3(dir.z, 0.0, -dir.x).normalized() * (-150.0 if la > 0.0 else 80.0),
+		"quality": 0.15, "restitution": dead, "s": c["s"], "rho": rho, "theta": 0.0}
+	_apply_contact(res)
+
+
 func _toggle_power() -> void:
 	if role != Role.BAT or mode != Mode.PLAY:
 		return
@@ -1594,6 +1744,8 @@ func _chart_pitch(pos: Vector2, kind_name: String) -> void:
 
 func _end_plate_appearance(at_bat: bool) -> void:
 	pa_new = true
+	bunting = false
+	ai_bunt = false
 	_tally("pa")
 	if at_bat:
 		_tally("ab")
@@ -1615,6 +1767,7 @@ func _check_half() -> void:
 func _change_half() -> void:
 	half_break = false
 	steal_from = -1
+	bunting = false
 	pa_new = true
 	balls = 0
 	strikes = 0
@@ -1795,6 +1948,11 @@ func _enter(s: int) -> void:
 			meter_value = 0.0
 			meter_locked = -1.0
 			ai_plan = {}
+			bunt_play = false
+			bunt_shown = false
+			if role == Role.PITCH:
+				bunting = false
+			squad.set_alignment(batter_side, bunting)
 			if role == Role.PITCH:
 				hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
 		State.WINDUP:
@@ -1802,8 +1960,15 @@ func _enter(s: int) -> void:
 				pitch_key = PITCH_KEYS[sel_pitch]
 				pitch_def = PitchLibrary.PITCHES[pitch_key]
 				hud.set_pitch_info("時機條跑到綠色區時再點一下出手！", Color.WHITE)
+				if game and pa_pitches.is_empty():
+					ai_bunt = _ai_wants_bunt()
+				if ai_bunt and strikes < 2:
+					bunting = true
+					bunt_shown = true
+					squad.set_alignment(batter_side, true)
 			else:
 				_choose_pitch()
+				bunt_shown = bunting
 			pitcher_anim_t = 0.0
 		State.IN_PLAY:
 			cam_follow = true
@@ -1880,11 +2045,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		mouse_pos = event.position
 		_update_aim()
-		_try_swing()
+		if not bunting:
+			_try_swing()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G and _can_call_steal():
 		_call_steal()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q:
 		_toggle_power()
+	elif (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E) \
+			or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
+		_toggle_bunt()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var between := state == State.WAIT or state == State.RESULT
 		match event.keycode:
@@ -1978,7 +2147,15 @@ func _update_aim() -> void:
 
 
 func _autoplay() -> void:
+	if force_bunt and not bunting and strikes < 2 and (state == State.WAIT or state == State.WINDUP):
+		_toggle_bunt()
 	if state != State.PITCH or swung or not ball_active:
+		return
+	if bunting:
+		if absf(predicted_cross.x) < 0.4 and predicted_cross.y > 0.4 and predicted_cross.y < 1.15:
+			aim = Vector3(randf_range(-0.3, 0.3), predicted_cross.y + randfn(0.0, 0.03), _aim_plane_z())
+		else:
+			aim = Vector3(0.0, 1.9, _aim_plane_z())
 		return
 	if ball.vel.z <= 0.0:
 		return
@@ -2160,6 +2337,13 @@ func _plan_ai_swing(release: Vector3) -> void:
 		"aim": Vector3(guess.x + randfn(0.0, noise), guess.y - ai_undercut + randfn(0.0, noise * 0.7), 0.0),
 	}
 	last_pitch_mph = pitch_mph
+	if ai_bunt and strikes < 2:
+		# 看起來是壞球就收棒（不碰）
+		var pull := out > 0.1 or (pitch_key != "FF" and not _in_zone(looks_like) and out > 0.04)
+		var bunt_noise := 0.045 / float(rt["contact"])
+		ai_plan = {"swing": false, "bunt": true, "early": 0.0, "aim": Vector3.ZERO,
+			"bunt_y": 2.0 if pull else guess.y + randfn(0.0, bunt_noise),
+			"bunt_dir": randf_range(12.0, 30.0) * (1.0 if randf() < 0.5 else -1.0)}
 	_log("ai %s cross (%.2f, %.2f) out %.2f p %.2f swing %s early %+.0f ms q %.2f" % [pitch_key, cross.x, cross.y, out, p, swing, early * 1000.0, meter_quality])
 
 
@@ -2250,7 +2434,9 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	# 打者與球棒
 	_update_batter()
 	# 瞄準框
-	hud.set_power(role == Role.BAT and mode == Mode.PLAY, power_swing)
+	var at_plate := role == Role.BAT and mode == Mode.PLAY and not cam_follow and not made_contact
+	hud.set_power(at_plate, power_swing)
+	hud.set_bunt(at_plate and kind != GameKind.DERBY, bunting)
 	hud.sync_chart()
 	hud.set_pickoff(_can_pickoff())
 	hud.set_bullpen(_can_change_pitcher() and _fatigue(GameState.HOME) > 0.0, BULLPEN + 1 - pitchers_used[GameState.HOME])
@@ -2339,6 +2525,11 @@ func _update_batter() -> void:
 	rest_dir = rest_dir.rotated(Vector3.RIGHT, sin(clock * 2.6) * 0.05 * (1.0 - load)).normalized()
 	var hands := rest_hands
 	var dir := rest_dir
+	var bunt_pose := bunting and not swinging and not made_contact
+	if bunt_pose:
+		var bb := _bunt_bat()
+		hands = bb[0]
+		dir = bb[1]
 	if swinging:
 		var th := bat.theta()
 		if bat.t < BatModel.BLEND_TIME:
@@ -2357,7 +2548,7 @@ func _update_batter() -> void:
 		vis_hands = hands
 		vis_dir = dir
 	else:
-		var k := 1.0 - exp(-7.0 * get_process_delta_time())
+		var k := 1.0 - exp(-(14.0 if bunt_pose else 7.0) * get_process_delta_time())
 		vis_hands = vis_hands.lerp(hands, k)
 		vis_dir = vis_dir.slerp(dir, k).normalized()
 	bat_node.global_transform = _bat_transform(vis_hands, vis_dir)
@@ -2366,7 +2557,7 @@ func _update_batter() -> void:
 	body_swing = body_swing * body_swing * (3.0 - 2.0 * body_swing)
 	var follow := clampf((progress - 0.42) / 0.5, 0.0, 1.0)
 	var grip_b := batter_char.to_local(vis_hands)
-	var grip_t := batter_char.to_local(vis_hands + vis_dir * 0.1)
+	var grip_t := batter_char.to_local(vis_hands + vis_dir * (0.32 if bunt_pose else 0.1))
 	batter_char.apply_pose(Poses.batter(side, load, body_swing, follow, grip_b, grip_t, clock))
 
 

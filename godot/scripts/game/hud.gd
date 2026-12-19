@@ -153,6 +153,7 @@ signal steal_pressed
 signal power_pressed
 signal bullpen_pressed
 signal pickoff_pressed
+signal bunt_pressed
 signal pitch_selected(index: int)
 
 var reticle: Reticle
@@ -163,6 +164,7 @@ var _steal_button: Button
 var _power_button: Button
 var _bullpen_button: Button
 var _pickoff_button: Button
+var _bunt_button: Button
 var _chart: PitchChart
 var _portrait := false
 var _touch := false
@@ -401,6 +403,13 @@ func _ready() -> void:
 	_bullpen_button.visible = false
 	root.add_child(_bullpen_button)
 
+	_bunt_button = Button.new()
+	_bunt_button.focus_mode = Control.FOCUS_NONE
+	_bunt_button.add_theme_font_size_override("font_size", 20)
+	_bunt_button.pressed.connect(func() -> void: bunt_pressed.emit())
+	_bunt_button.visible = false
+	root.add_child(_bunt_button)
+
 	_pickoff_button = Button.new()
 	_pickoff_button.focus_mode = Control.FOCUS_NONE
 	_pickoff_button.add_theme_font_size_override("font_size", 20)
@@ -455,6 +464,11 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 			b.offset_right = -m
 			b.offset_top = -200.0
 			b.offset_bottom = -144.0
+		_bunt_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_bunt_button.offset_left = -m - 130.0
+		_bunt_button.offset_right = -m
+		_bunt_button.offset_top = -262.0
+		_bunt_button.offset_bottom = -206.0
 	else:
 		_steal_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 		_steal_button.offset_left = -m - (130.0 if touch else 170.0)
@@ -472,6 +486,11 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 			b.offset_right = -m
 			b.offset_top = -30.0
 			b.offset_bottom = 22.0
+		_bunt_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+		_bunt_button.offset_left = _steal_button.offset_left
+		_bunt_button.offset_right = -m
+		_bunt_button.offset_top = -92.0
+		_bunt_button.offset_bottom = -40.0
 	_chart.offset_left = -m - 140.0
 	_chart.offset_right = -m
 	_chart.offset_top = 110.0
@@ -582,7 +601,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 
 
 const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
-const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　G 盜壘　WASD / 方向鍵 移動站位（兩球之間）\n守備時點一下快轉　1 / 2 / 3 難度　H 進壘點提示　Z 好球帶　Esc 暫停"
+const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　E / 右鍵 觸擊　G 盜壘　WASD 移動站位\n守備時點一下快轉　1 / 2 / 3 難度　H 進壘點提示　Z 好球帶　Esc 暫停"
 const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時點一下快轉　Z 好球帶　Esc 暫停"
 const HELP_BAT_TOUCH := "點一下畫面＝往點的位置揮棒，點的那一刻就是揮棒時機\n右上「暫停」可以換難度、左右打與投手"
 const HELP_PITCH_TOUCH := "點左下選球種　點畫面瞄準進壘點並開始投球\n時機條跑到綠色區再點一下出手　右上「暫停」可換設定"
@@ -724,6 +743,27 @@ func set_pitch_chart(pitches: Array, plate_half: float, zone: Vector2) -> void:
 ## 每幀呼叫：擊球數據面板出現時讓位（矮的畫面兩個會疊在一起）。
 func sync_chart() -> void:
 	_chart.visible = not _chart.pitches.is_empty() and not _portrait and not _hit_panel.visible
+
+
+var _bunt_style := -1
+
+
+func set_bunt(visible: bool, on: bool) -> void:
+	_bunt_button.visible = visible
+	if _bunt_style == int(on):
+		_bunt_button.text = ("觸擊中" if on else "觸擊") + ("" if _touch or _portrait else "（E）")
+		return
+	_bunt_style = int(on)
+	_bunt_button.text = ("觸擊中" if on else "觸擊") + ("" if _touch or _portrait else "（E）")
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.05, 0.45, 0.55, 0.92) if on else Color(0.04, 0.07, 0.12, 0.72)
+		if st == "hover":
+			sb.bg_color = sb.bg_color.lightened(0.12)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		_bunt_button.add_theme_stylebox_override(st, sb)
 
 
 func set_pickoff(visible: bool) -> void:

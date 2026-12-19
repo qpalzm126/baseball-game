@@ -93,8 +93,11 @@ func number_of(team: int, slot: int) -> String:
 
 
 ## side：打者左右打，守備站位會往拉打方向偏。
-func set_alignment(side: int) -> void:
-	home = PlaySim.alignment(side)
+var _idle_clock := 0.0
+
+
+func set_alignment(side: int, bunt := false) -> void:
+	home = PlaySim.alignment(side, bunt)
 
 
 ## 投手丘的高度（投手、捕手以外的人都踩在平地上）。
@@ -130,15 +133,24 @@ func _advance_phase(c: Character, p: Vector3, delta: float) -> float:
 ## 待機：野手在守備位置準備，捕手蹲捕，跑者離壘。crouch：投手投球時野手壓低重心。
 ## catcher_glove：捕手手套要對準的位置（世界座標）。
 func idle(clock: float, crouch: float, catcher_glove: Vector3, bases: Array[int]) -> void:
+	var dt := clampf(clock - _idle_clock, 0.0, 0.1)
+	_idle_clock = clock
 	for i in range(1, 9):
 		var c := fielder(i)
 		if i == PlaySim.C:
 			_put(c, CATCHER_POS, Vector3(0, 0, -10))
 			c.apply_pose(Poses.squat(c.to_local(catcher_glove)))
 			continue
-		_put(c, home[i], Vector3(0.0, 0.0, 0.0))
-		_last[c] = home[i]
-		c.apply_pose(Poses.ready(crouch, clock * 1.3 + i))
+		# 防觸擊前壓／回原位這種短距離用跑的，其他（play 結束後）直接回定位
+		var cur: Vector3 = _last.get(c, home[i])
+		var p := home[i] if cur.distance_to(home[i]) > 15.0 else cur.move_toward(home[i], 6.5 * dt)
+		_put(c, p, Vector3(0.0, 0.0, 0.0))
+		_last[c] = p
+		if p.distance_to(home[i]) > 0.05:
+			_advance_phase(c, p, dt)
+			c.apply_pose(Poses.run(_phase.get(c, 0.0), 0.7, false))
+		else:
+			c.apply_pose(Poses.ready(crouch, clock * 1.3 + i))
 	place_runners(bases, clock, crouch)
 
 
