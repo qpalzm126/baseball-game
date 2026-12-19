@@ -48,6 +48,7 @@ var _head_center := Vector3.ZERO
 var _head_size := Vector3(0.18, 0.23, 0.22)
 var _flap: Node3D
 var _mitts := {}
+var _number_label: Label3D
 
 
 ## kind = "batter" 或 "pitcher"。
@@ -82,6 +83,18 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 			_mitts[s] = _add_mitt(s)
 	var grip := 1.0 if kind == "batter" else 0.55
 	_curl_fingers(grip)
+
+
+func set_number(n: String) -> void:
+	number = n
+	if _number_label:
+		_number_label.text = n
+
+
+## 把角色所有看得到的東西放到指定的渲染圖層（鏡頭用 cull_mask 決定要不要畫）。
+func set_layers(layers: int) -> void:
+	for v in find_children("*", "VisualInstance3D", true, false):
+		(v as VisualInstance3D).layers = layers
 
 
 ## 打者的護耳在面向投手那一側。
@@ -499,6 +512,7 @@ func _add_number() -> void:
 	num.outline_modulate = Color(1, 1, 1) if jersey.get_luminance() < 0.5 else Color(0.05, 0.08, 0.2)
 	num.double_sided = false
 	holder.add_child(num)
+	_number_label = num
 
 
 func _add_mitt(side: String) -> Node3D:

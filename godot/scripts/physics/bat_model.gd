@@ -26,6 +26,7 @@ var aim := Vector3.ZERO
 var stance := Vector2.ZERO
 
 var swing_scale := 1.0       # 難度：< 1 揮棒轉得慢一點，時機容錯變大
+var power := 1.0             # 打者力量：乘在揮棒速度上（只影響擊球初速，不影響時機）
 
 var angular_speed: float:
 	get:

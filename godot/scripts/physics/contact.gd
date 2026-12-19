@@ -51,7 +51,7 @@ static func resolve(bat: BatModel, ball_vel: Vector3, hit: Dictionary) -> Dictio
 	# 碰撞法線：從球棒中心指向球心。rho > 0 = 打到球的下半部 → 往上飛
 	var n := (fwd * sqrt(maxf(0.0, 1.0 - rho * rho)) + up * rho).normalized()
 	var attack := deg_to_rad(bat.attack_deg)
-	var speed := BAT_SPEED * BatModel.timing_speed_factor(th) * clampf(s / BatModel.SWEET_SPOT, 0.4, 1.15)
+	var speed := BAT_SPEED * bat.power * BatModel.timing_speed_factor(th) * clampf(s / BatModel.SWEET_SPOT, 0.4, 1.15)
 	var v_bat := (fwd * cos(attack) + up * sin(attack)) * speed
 	var v_rel := ball_vel - v_bat
 	var vn := minf(v_rel.dot(n), -0.5)

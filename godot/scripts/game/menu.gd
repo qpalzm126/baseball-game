@@ -9,12 +9,24 @@ signal setting_changed(key: String, value: Variant)
 
 const ACCENT := Color("f59e0b")
 const DIFFICULTY_NAMES := ["輕鬆", "標準", "職業"]
+const MODE_NAMES := ["比賽", "打擊練習", "投球練習", "全壘打大賽"]
+const INNINGS := [3, 6, 9]
+const Hud := preload("res://scripts/game/hud.gd")
+const UiFont := preload("res://scripts/game/ui_font.gd")
 
-var settings := {"role": 0, "difficulty": 1, "batter_side": 1, "pitcher_hand": 1, "hint": false}
+var settings := {"mode": 0, "innings": 3, "difficulty": 1, "batter_side": 1, "pitcher_hand": 1, "hint": false}
 
 var _root: Control
 var _title_page: Control
 var _pause_page: Control
+var _over_page: Control
+var _over_kicker: Label
+var _records_label: Label
+var _records_text := ""
+var _over_title: Label
+var _over_sub: Label
+var _over_table: Control
+var _innings_rows: Array[Control] = []
 var _help_panel: PanelContainer
 var _value_labels := {}
 var _font: Font
@@ -29,6 +41,10 @@ var _touch := false
 const HELP_BAT := "打擊模式\n\n滑鼠移動　瞄準擊球點\n左鍵／空白鍵　揮棒\nWASD／方向鍵　在打擊區內移動（兩球之間）\nX　回到預設站位\nEsc　暫停\n\n1 / 2 / 3　切換難度\nB　換左右打　P　換左右投\nH　進壘點提示　Z　好球帶\nR　重置統計\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n站近本壘板好打外角、內角容易被塞；\n站前面能在變化球還沒變完前打到，但反應時間變短。"
 const HELP_BAT_TOUCH := "打擊模式\n\n點一下畫面　往點的位置揮棒\n　（點的那一刻就是揮棒時機）\n右上「暫停」　換難度、左右打、投手\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n橫拿手機畫面更寬，比較好瞄準。"
 const HELP_PITCH_TOUCH := "投球模式\n\n點左下的球種清單　選球種\n點畫面　瞄準進壘點並開始投球\n再點一下　在時機條的綠色區出手\n右上「暫停」　換設定\n\n出手越準，球越快、控球越精準。\n小技巧：速球之後接變速球、\n把變化球投到好球帶邊緣最容易騙到揮空。"
+const HELP_GAME := "比賽模式\n\n你是藍鯨隊（主隊）：\n上半局換你投球，下半局換你打擊。\n野手會自己守備，跑者會自己判斷跑壘。\n\n打擊：滑鼠瞄準、左鍵／空白鍵揮棒\n投球：1–5 選球種、滑鼠瞄準、\n　　　點一下開始投球，時機條綠色區再點一下\nEsc　暫停\n\n三出局換局，局數打完分數高的贏；\n平手就延長賽。"
+const HELP_GAME_TOUCH := "比賽模式\n\n你是藍鯨隊（主隊）：\n上半局換你投球，下半局換你打擊。\n野手會自己守備，跑者會自己判斷跑壘。\n\n打擊：點畫面揮棒（點的位置與時機）\n投球：左下選球種、點畫面瞄準並開始投球，\n　　　時機條跑到綠色區再點一下\n\n三出局換局，局數打完分數高的贏。"
+const HELP_DERBY := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能轟出幾支？\n不揮棒不算出局，挑好球再打！\n\n滑鼠　瞄準擊球點\n左鍵／空白鍵　揮棒\nWASD／方向鍵　移動站位\nEsc　暫停\n\n小技巧：稍微提早出棒拉打，\n打到球心略下的位置最容易飛出去。"
+const HELP_DERBY_TOUCH := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能轟出幾支？\n不揮棒不算出局，挑好球再打！\n\n點一下畫面　往點的位置揮棒"
 const HELP_PITCH := "投球模式\n\n1–5／滾輪　選球種\n滑鼠移動　瞄準進壘點\n左鍵／空白鍵　開始投球\n再按一次　在時機條的綠色區出手\nEsc　暫停\n\n出手越準，球越快、控球越精準。\n小技巧：AI 打者會用速球的軌跡和上一球的速度去等球，\n速球之後接變速球、把變化球投到好球帶邊緣最容易騙到揮空。"
 
 
@@ -51,11 +67,15 @@ func _ready() -> void:
 func _build_pages() -> void:
 	_value_labels.clear()
 	_hint_rows.clear()
+	_innings_rows.clear()
 	_title_page = _build_title_page()
 	_root.add_child(_title_page)
 	_pause_page = _build_pause_page()
 	_root.add_child(_pause_page)
 	_pause_page.visible = false
+	_over_page = _build_over_page()
+	_root.add_child(_over_page)
+	_over_page.visible = false
 	_refresh_values()
 
 
@@ -67,22 +87,20 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_touch = touch
 	var title_shown := _title_page.visible
 	var pause_shown := _pause_page.visible
-	for page: Control in [_title_page, _pause_page]:
+	var over_shown := _over_page.visible
+	var over := [_over_title.text, _over_sub.text, _over_table.get_meta("data", {}), _over_table.get_meta("result", 0), _over_kicker.text]
+	for page: Control in [_title_page, _pause_page, _over_page]:
 		_root.remove_child(page)
 		page.queue_free()
 	_build_pages()
 	_title_page.visible = title_shown
 	_pause_page.visible = pause_shown
+	if over_shown:
+		show_game_over(over[0], over[1], over[2], over[3], over[4])
 
 
 static func _make_font() -> Font:
-	var font := SystemFont.new()
-	font.font_names = PackedStringArray(["PingFang TC", "Heiti TC", "Noto Sans CJK TC", "Noto Sans TC", "Microsoft JhengHei", "Noto Sans CJK JP", "sans-serif"])
-	font.font_weight = 700
-	# 網頁版沒有系統字型，改用打包的中文字型子集
-	if ResourceLoader.exists("res://fonts/NotoSansTC-subset.ttf"):
-		font.fallbacks = [load("res://fonts/NotoSansTC-subset.ttf")]
-	return font
+	return UiFont.make(700)
 
 
 func _style_buttons(theme: Theme) -> void:
@@ -235,15 +253,26 @@ func _build_title_page() -> Control:
 		sub.custom_minimum_size = Vector2(400, 0)
 	sub.add_theme_color_override("font_color", Color(0.82, 0.86, 0.92))
 	col.add_child(sub)
+	_records_label = Label.new()
+	_records_label.add_theme_font_size_override("font_size", 17)
+	_records_label.add_theme_color_override("font_color", ACCENT.lightened(0.3))
+	_records_label.text = _records_text
+	if _portrait:
+		_records_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_records_label.custom_minimum_size = Vector2(400, 0)
+	col.add_child(_records_label)
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 12 if _portrait else 26)
+	gap.custom_minimum_size = Vector2(0, 12 if _portrait else 20)
 	col.add_child(gap)
 
-	var start := _button("▶  開始打擊", func() -> void: start_requested.emit(), true)
+	var start := _button("▶  開始比賽", func() -> void: start_requested.emit(), true)
 	start.name = "Start"
 	_start_button = start
 	col.add_child(start)
-	col.add_child(_selector("模式", "role"))
+	col.add_child(_selector("模式", "mode"))
+	var innings_row := _selector("局數", "innings")
+	_innings_rows.append(innings_row)
+	col.add_child(innings_row)
 	col.add_child(_selector("難度", "difficulty"))
 	col.add_child(_selector("打者", "batter_side"))
 	col.add_child(_selector("投手", "pitcher_hand"))
@@ -323,17 +352,82 @@ func _build_pause_page() -> Control:
 	var hint_row := _selector("進壘點提示", "hint")
 	_hint_rows.append(hint_row)
 	col.add_child(hint_row)
-	col.add_child(_button("重新開始（清除統計）", func() -> void: restart_requested.emit()))
+	var restart := _button("重新開始（清除統計）", func() -> void: restart_requested.emit())
+	restart.name = "Restart"
+	col.add_child(restart)
 	col.add_child(_button("回到主選單", func() -> void: main_menu_requested.emit()))
 	return page
+
+
+## 比賽結束畫面：結果、比分與逐局比分表。result：1 贏、-1 輸、0 和局。
+func _build_over_page() -> Control:
+	var page := Control.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.5)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _panel_style(0.88))
+	center.add_child(panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	panel.add_child(col)
+	var kicker := Label.new()
+	_over_kicker = kicker
+	kicker.text = "比賽結束"
+	kicker.add_theme_color_override("font_color", ACCENT)
+	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(kicker)
+	_over_title = Label.new()
+	_over_title.add_theme_font_size_override("font_size", 56 if _portrait else 72)
+	_over_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_over_title)
+	_over_sub = Label.new()
+	_over_sub.add_theme_font_size_override("font_size", 26)
+	_over_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_over_sub)
+	var table_box := CenterContainer.new()
+	_over_table = table_box
+	col.add_child(table_box)
+	var again := _button("▶  再來一場", func() -> void: restart_requested.emit(), true)
+	again.name = "Again"
+	col.add_child(again)
+	col.add_child(_button("回到主選單", func() -> void: main_menu_requested.emit()))
+	return page
+
+
+func show_game_over(title: String, sub: String, data: Dictionary, result: int, kicker := "比賽結束") -> void:
+	_over_kicker.text = kicker
+	_over_title.text = title
+	_over_title.add_theme_color_override("font_color", Color("fbbf24") if result > 0 else (Color("93c5fd") if result < 0 else Color.WHITE))
+	_over_sub.text = sub
+	for c in _over_table.get_children():
+		c.queue_free()
+	_over_table.set_meta("data", data)
+	_over_table.set_meta("result", result)
+	if not data.is_empty():
+		_over_table.add_child(Hud.line_score_grid(data, 16 if _portrait else 20))
+	_title_page.visible = false
+	_pause_page.visible = false
+	_over_page.visible = true
+	visible = true
+	_over_page.modulate.a = 0.0
+	create_tween().set_ignore_time_scale().tween_property(_over_page, "modulate:a", 1.0, 0.5)
+	(_over_page.find_child("Again", true, false) as Button).grab_focus.call_deferred()
 
 
 func _cycle(key: String, dir: int) -> void:
 	match key:
 		"difficulty":
 			settings[key] = wrapi(int(settings[key]) + dir, 0, 3)
-		"role":
-			settings[key] = 1 - int(settings[key])
+		"mode":
+			settings[key] = wrapi(int(settings[key]) + dir, 0, MODE_NAMES.size())
+		"innings":
+			settings[key] = INNINGS[wrapi(INNINGS.find(int(settings[key])) + dir, 0, INNINGS.size())]
 		"batter_side", "pitcher_hand":
 			settings[key] = -int(settings[key])
 		"hint":
@@ -350,21 +444,37 @@ func _set_value(key: String, text: String) -> void:
 func _refresh_values() -> void:
 	if _value_labels.is_empty():
 		return
-	var pitching := int(settings["role"]) == 1
-	_set_value("role", "投球" if pitching else "打擊")
+	var m := int(settings["mode"])
+	var pitching := m == 2
+	_set_value("mode", MODE_NAMES[m])
+	_set_value("innings", "%d 局" % int(settings["innings"]))
 	_set_value("difficulty", DIFFICULTY_NAMES[int(settings["difficulty"])])
-	_start_button.text = "▶  開始投球" if pitching else "▶  開始打擊"
-	_kicker.text = "BASEBALL  ·  投球對決" if pitching else "BASEBALL  ·  打擊練習"
-	_sub.text = "換你站上投手丘：配好球種、投準位置，三振 AI 打者！" if pitching else "真實物理的打擊手感：抓準時機，把球轟出全壘打牆！"
+	_start_button.text = ["▶  開始比賽", "▶  開始打擊", "▶  開始投球", "▶  開始大賽"][m]
+	_kicker.text = ["BASEBALL  ·  一場比賽", "BASEBALL  ·  打擊練習", "BASEBALL  ·  投球對決", "BASEBALL  ·  全壘打大賽"][m]
+	_sub.text = [
+		"藍鯨隊對赤狐隊：上半局你投球、下半局你打擊，野手跟跑者全自動！",
+		"真實物理的打擊手感：抓準時機，把球轟出全壘打牆！",
+		"換你站上投手丘：配好球種、投準位置，三振 AI 打者！",
+		"10 個出局之前，能把幾顆球轟出全壘打牆？",
+	][m]
 	if _touch:
-		_help_text.text = HELP_PITCH_TOUCH if pitching else HELP_BAT_TOUCH
+		_help_text.text = [HELP_GAME_TOUCH, HELP_BAT_TOUCH, HELP_PITCH_TOUCH, HELP_DERBY_TOUCH][m]
 	else:
-		_help_text.text = HELP_PITCH if pitching else HELP_BAT
+		_help_text.text = [HELP_GAME, HELP_BAT, HELP_PITCH, HELP_DERBY][m]
 	for row in _hint_rows:
 		row.visible = not pitching   # 進壘點提示只用在打擊
+	for row in _innings_rows:
+		row.visible = m == 0
 	_set_value("batter_side", "右打" if int(settings["batter_side"]) > 0 else "左打")
 	_set_value("pitcher_hand", "右投" if int(settings["pitcher_hand"]) > 0 else "左投")
 	_set_value("hint", "開" if bool(settings["hint"]) else "關")
+
+
+func set_records(text: String) -> void:
+	_records_text = text
+	if _records_label:
+		_records_label.text = text
+		_records_label.visible = text != ""
 
 
 func sync(new_settings: Dictionary) -> void:
@@ -375,6 +485,7 @@ func sync(new_settings: Dictionary) -> void:
 func show_title() -> void:
 	_title_page.visible = true
 	_pause_page.visible = false
+	_over_page.visible = false
 	_help_panel.visible = false
 	visible = true
 	_title_page.modulate.a = 0.0
@@ -385,6 +496,10 @@ func show_title() -> void:
 func show_pause() -> void:
 	_title_page.visible = false
 	_pause_page.visible = true
+	_over_page.visible = false
+	var restart := _pause_page.find_child("Restart", true, false) as Button
+	if restart:
+		restart.text = "重新開始這場比賽" if int(settings["mode"]) == 0 else "重新開始（清除統計）"
 	visible = true
 	(_pause_page.find_child("Resume", true, false) as Button).grab_focus.call_deferred()
 
