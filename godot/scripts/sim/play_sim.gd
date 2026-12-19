@@ -856,7 +856,8 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		var batter_to := 0
 		for r in runners:
 			if r["id"] == batter and r["from"] == 0:
-				batter_to = r["to"] if not r["out"] else 0
+				# 打者衝下一個壘被觸殺：照規則記成他安全抵達的最後一個壘
+				batter_to = int(r["to"]) if not r["out"] else int(r["to"]) - 1
 		var field := _field_name(spray)
 		match batter_to:
 			1: result = "single"

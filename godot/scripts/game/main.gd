@@ -228,6 +228,7 @@ var play_speed := 1.0         # 守備動畫被點一下就快轉
 var recent_pitches: Array[String] = []
 ## 比賽中玩家自己的成績，分打擊和投球（stats 是練習模式的累計，兩邊混在一起）。
 var box := {}
+var _last_cue := ""
 ## 投手用球數（依球隊），換投就歸零。體力用到六成以後球速和控球開始變差。
 var pitch_count: Array[int] = [0, 0]
 var pitchers_used: Array[int] = [1, 1]
@@ -464,6 +465,11 @@ func _batter_slot() -> int:
 ## 每個打席開始：決定左右打、左右投、守備站位與背號。
 func _setup_plate_appearance() -> void:
 	_cpu_bullpen()
+	if game and mode == Mode.PLAY:
+		var cue := _situation_cue()
+		if cue != "" and cue != _last_cue:
+			hud.popup(cue, Color("fbbf24"))
+		_last_cue = cue
 	var slot := _batter_slot()
 	if role == Role.PITCH:
 		pitcher_hand = pref_pitcher_hand
@@ -1303,6 +1309,27 @@ func _finish_play() -> void:
 
 
 ## 全壘打大賽的每一球：有揮棒沒打成全壘打就是出局，沒揮棒不算。
+## 打席開始時的局面提示，沒有特別的局面就回傳空字串。
+func _situation_cue() -> String:
+	var on := 0
+	for b in game.bases:
+		if b >= 0:
+			on += 1
+	var last := game.inning >= game.innings
+	var lead := game.score[GameState.HOME] - game.score[GameState.AWAY]
+	if not game.top and last and lead <= 0 and on + 1 > -lead:
+		return "再見機會！"
+	if game.top and last and lead > 0 and lead <= on + 1:
+		return "追平分站上打擊區，守住！"
+	if game.top and last and lead > 0 and game.outs == 0 and on == 0:
+		return "關門時刻：再拿 3 個出局就贏了"
+	if on == 3:
+		return "滿壘！"
+	if game.bases[1] >= 0 or game.bases[2] >= 0:
+		return "得點圈有人" if not game.top else ""
+	return ""
+
+
 ## 再見得分（OBR 5.08(b)）：最後一局下半超前的那一分進來比賽就結束，全壘打例外、全部算。
 func _walkoff_cap(runs: int, homer: bool) -> int:
 	if homer or game.top or game.inning < game.innings:
@@ -1726,7 +1753,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if mode != Mode.PLAY:
 		return
-	var tap: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE) or (event is InputEventScreenTouch and event.pressed)
+	var tap: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE)
 	if state == State.REPLAY:
 		if tap:
 			_end_replay()
