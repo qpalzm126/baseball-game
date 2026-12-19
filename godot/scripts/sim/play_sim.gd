@@ -316,7 +316,6 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 		if rng.randf() < p_catch:
 			_fly_out(play, catch, bases, batter, outs, path, la, steal)
 			return _finish(play)
-		# 掉球：球繼續彈，野手（含其他人）重新去追
 		dropped = true
 		play["dropped"] = f
 		play["drop_time"] = catch["t"]
@@ -604,7 +603,6 @@ static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		for b in 3:
 			if bases[b] >= 0 and b != sb:
 				runners.append(_hold(bases[b], b + 1))
-	# 打者跑向一壘，被接殺後停下來
 	var br := _run(batter, 0, 1, BATTER_DELAY, 0.0)
 	br["out"] = true
 	br["out_time"] = t
@@ -621,14 +619,12 @@ static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		play["result"] = "dp"
 		play["desc"] = "%s接殺雙殺" % POS_NAMES[f]
 		play["sub"] = "盜壘的跑者來不及回壘"
-	# 接到之後回傳內野
 	var to_base := throw_target if throw_target > 0 else 2
 	var cov := _coverage(f, 0.0)
 	var receiver := cov[to_base % 4]
 	var t0 := t + float(k["transfer"])
 	var tgt := base_pos(to_base) + Vector3(0, 1.2, 0)
 	if f <= SS:
-		# 內野接殺：拿著球回到投手
 		receiver = P
 		tgt = (play["fielders"] as Array[Vector3])[P] + Vector3(0, 1.2, 0)
 	play["throws"] = [{"from": q, "to": tgt, "t0": t0, "t1": t0 + throw_time(q, tgt, k["throw"]), "by": f, "to_fielder": receiver}]
@@ -652,7 +648,6 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 	var spray := rad_to_deg(atan2(q.x, -q.z))
 	var infield := f <= SS
 	var transfer: float = k["transfer"]
-	# 滾地球偶爾漏接或掉球：多花時間，記一次失誤
 	var bobble := false
 	if infield and not dropped and rng.randf() < (0.012 if catch["margin"] > 0.2 else 0.045):
 		bobble = true
@@ -817,7 +812,6 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 			if to >= limit and limit <= 4:
 				to = limit - 1
 			to = maxi(to, from + (1 if from == 0 or forced[b] else 0))
-			# 差一點點就安全上壘：有時候會衝
 			if risky < 0 and to + 1 < limit and to + 1 <= 4 and to + 1 >= 3:
 				var gap: float = ball_at.call(to + 1) - _arrive(from, to + 1, start, lead)
 				if gap > -0.25 and rng.randf() < 0.35:
@@ -834,7 +828,6 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		for p in plan:
 			var r := _run(p["id"], p["from"], p["to"], p["start"], p["lead"])
 			if p["from"] == risky:
-				# 衝刺的跑者：誰先到誰贏，加一點隨機
 				if float(r["arrive"]) + rng.randf_range(-0.15, 0.15) > t_throw:
 					r["out"] = true
 					r["out_time"] = t_throw + 0.15
@@ -940,7 +933,6 @@ static func _finish(play: Dictionary) -> Dictionary:
 				continue
 			used[who] = true
 			var bp := base_pos(b)
-			# 站在壘包靠內野那側
 			var inward := (Vector3(0, 0, -19.4) - bp).normalized() * 0.6 if b != 0 else Vector3(0, 0, -0.6)
 			moves.append(_move(who, fielders[who], bp + inward, 0.1, "cover"))
 	if f >= 0:

@@ -228,7 +228,6 @@ func _ready() -> void:
 	_stats_label.modulate = Color(0.85, 0.9, 0.95)
 	vb.add_child(_stats_label)
 
-	# 比賽模式：左上記分板與目前打者
 	_scorebug = Scorebug.new()
 	_scorebug.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scorebug.size = Vector2(330, 92)

@@ -862,7 +862,6 @@ func _sim_step(h: float) -> void:
 
 func _choose_pitch() -> void:
 	if kind == GameKind.DERBY:
-		# 餵球投手：慢一點的直球為主，偶爾變速球，大多投在好打的位置
 		pitch_key = "FF" if randf() < 0.8 else "CH"
 		pitch_def = PitchLibrary.PITCHES[pitch_key]
 		pitch_target = Vector2(randf_range(-0.14, 0.14), randf_range(0.6, 0.95))
@@ -1428,7 +1427,6 @@ func _start_replay() -> void:
 	replay_end = float(play["end_time"])
 	var samples: PackedVector3Array = play["path"]["samples"]
 	if r == "hr":
-		# 全壘打：從全壘打牆後面的看台往回看球飛過來
 		var hr_i: int = play["path"]["hr_index"]
 		var land := samples[mini(hr_i, samples.size() - 1)]
 		var out := Vector3(land.x, 0.0, land.z).normalized()
@@ -2235,7 +2233,6 @@ func _update_batter() -> void:
 	var body_x := BatModel.body_x_for(batter_side, st)
 	var dz := st.y
 	if _batter_running():
-		# 球棒丟在本壘板旁邊
 		bat_node.global_transform = _bat_transform(Vector3(body_x * 0.55, 0.035, 0.5 + dz), Vector3(-side * 0.92, 0.0, 0.38).normalized())
 		return
 	batter_char.position = Vector3(body_x, 0.0, 0.05 + dz)
@@ -2342,7 +2339,6 @@ func _update_camera(delta: float, real_dt: float) -> void:
 		desired_fov = 55.0
 		speed = 1.2
 	elif state == State.RESULT and play.get("steal", false):
-		# 盜壘：從本壘後上方看捕手傳到壘包
 		var bp := PlaySim.base_pos(int(play["runners"][0]["to"]))
 		desired_pos = Vector3(bp.x * 0.15, 7.5, 10.0)
 		desired_look = bp.lerp(Vector3.ZERO, 0.3) + Vector3(0, 1.0, 0)

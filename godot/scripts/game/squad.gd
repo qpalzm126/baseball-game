@@ -206,7 +206,6 @@ func animate_play(play: Dictionary, t: float, delta: float) -> void:
 		if moving:
 			_put(c, p, p + (to - from))
 			var pose := Poses.run(_phase[c], clampf(speed / 7.5, 0.35, 1.0))
-			# 邊跑邊接：球快到的時候手套先伸出去
 			var ft: float = play["field_time"]
 			if m["role"] == "field" and t < ft + 0.1 and ft - t < 0.45:
 				var w := clampf(1.0 - (ft - t) / 0.45, 0.0, 1.0)
@@ -221,7 +220,6 @@ func animate_play(play: Dictionary, t: float, delta: float) -> void:
 func _fielder_action(play: Dictionary, i: int, c: Character, p: Vector3, m: Dictionary, t: float, ball_now: Vector3) -> void:
 	var role: String = m["role"]
 	var ft: float = play["field_time"]
-	# 自己要傳的球、要接的傳球
 	var my_throw := {}
 	var incoming := {}
 	for th in play["throws"]:
@@ -303,7 +301,6 @@ func _animate_runners(play: Dictionary, t: float, delta: float) -> void:
 		if r["scored"] and t > float(r["arrive"]) + 1.6:
 			gone = true
 		if r["scored"] and t > float(r["arrive"]):
-			# 跑回本壘之後往休息區走
 			var side := 1.0 if batting == 0 else -1.0   # 客隊休息區在一壘側
 			p = Vector3(0, 0, 0) + Vector3(side, 0, 0.6).normalized() * (t - float(r["arrive"])) * 3.0
 			ahead = p + Vector3(side, 0, 0.6)
@@ -378,7 +375,6 @@ func ball_pos(play: Dictionary, t: float) -> Vector3:
 			return a.lerp(b, u) + Vector3(0, arc * 0.5, 0)
 		holder = th["to_fielder"]
 	var c := fielder(holder)
-	# 出手前一瞬間球在投球手上
 	for th in play["throws"]:
 		if th["by"] == holder and t > float(th["t0"]) - 0.3 and t < float(th["t0"]):
 			return c.hand_pos["r"]
