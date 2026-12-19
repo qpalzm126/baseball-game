@@ -11,6 +11,8 @@ var _mitt: AudioStreamWAV
 var _whoosh: AudioStreamWAV
 var _thud: AudioStreamWAV
 var _crowd: AudioStreamWAV
+var _boom: AudioStreamWAV
+var _charge: AudioStreamWAV
 
 var _players: Array[AudioStreamPlayer] = []
 var _crowd_player: AudioStreamPlayer
@@ -26,6 +28,8 @@ func _ready() -> void:
 	_whoosh = _make_whoosh()
 	_thud = _make_thud()
 	_crowd = _make_crowd()
+	_boom = _make_boom()
+	_charge = _make_charge()
 	for i in 6:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -88,6 +92,23 @@ func cheer(intensity: float, hold := 1.5) -> void:
 	_cheer_tween.tween_property(_cheer_player, "volume_db", peak, 0.35)
 	_cheer_tween.tween_interval(hold)
 	_cheer_tween.tween_property(_cheer_player, "volume_db", -60.0, 2.0)
+
+
+## 煙火爆開的聲音，照距離延遲（音速）並變小聲。
+func firework(distance: float) -> void:
+	get_tree().create_timer(distance / 343.0, true, false, true).timeout.connect(
+		func() -> void: _play(_boom, -6.0 - distance * 0.03, randf_range(0.85, 1.15)))
+
+
+## 球場風琴的「Charge!」，奏完觀眾跟著喊。
+func charge() -> void:
+	_play(_charge, -7.0)
+	get_tree().create_timer(1.45).timeout.connect(func() -> void: cheer(0.75, 0.5))
+
+
+## 歡呼聲現在有多大：0 = 只有背景聲，1 = 最大聲。
+func cheer_level() -> float:
+	return clampf((_cheer_player.volume_db + 18.0) / 16.0, 0.0, 1.0) if _cheer_player.playing else 0.0
 
 
 func groan() -> void:
@@ -178,6 +199,57 @@ static func _make_thud() -> AudioStreamWAV:
 		var t := float(i) / RATE
 		lp += (randf_range(-1.0, 1.0) - lp) * 0.08
 		s[i] = lp * exp(-t / 0.02) * 2.0 + sin(TAU * 70.0 * t) * exp(-t / 0.04)
+	return _to_wav(s, RATE)
+
+
+## 球場風琴：每個音由幾個泛音疊成（類似拉桿風琴），加一點旋轉喇叭的顫音與球場回音。
+static func _make_charge() -> AudioStreamWAV:
+	var notes := [[67, 0.14], [72, 0.14], [76, 0.14], [79, 0.36], [76, 0.17], [79, 0.8]]
+	var total := 0.0
+	for nt in notes:
+		total += float(nt[1])
+	var n := int(RATE * (total + 0.6))
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var harmonics := [[1.0, 1.0], [2.0, 0.55], [3.0, 0.5], [4.0, 0.3], [6.0, 0.2], [8.0, 0.12]]
+	var start := 0.0
+	for nt in notes:
+		var f := 440.0 * pow(2.0, (float(nt[0]) - 69.0) / 12.0)
+		var dur: float = nt[1]
+		var i0 := int(start * RATE)
+		var len := int((dur + 0.03) * RATE)
+		var phase := 0.0
+		for j in len:
+			var t := float(j) / RATE
+			var env := minf(1.0, t / 0.01) * clampf((dur + 0.03 - t) / 0.03, 0.0, 1.0)
+			phase += TAU * f * (1.0 + 0.004 * sin(TAU * 6.5 * (start + t))) / RATE
+			var v := 0.0
+			for h in harmonics:
+				v += sin(phase * float(h[0])) * float(h[1])
+			if i0 + j < n:
+				s[i0 + j] += v * env
+		start += dur
+	for echo in [[0.11, 0.3], [0.23, 0.16], [0.37, 0.08]]:
+		var d := int(RATE * float(echo[0]))
+		var g: float = echo[1]
+		for i in range(n - 1, d - 1, -1):
+			s[i] += s[i - d] * g
+	return _to_wav(s, RATE)
+
+
+## 煙火：低沉的爆炸加上一串劈啪聲。
+static func _make_boom() -> AudioStreamWAV:
+	var n := int(RATE * 1.4)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp += (randf_range(-1.0, 1.0) - lp) * 0.03
+		var crackle := 0.0
+		if t > 0.25 and randf() < 0.004 * exp(-(t - 0.25) / 0.5):
+			crackle = randf_range(-0.6, 0.6)
+		s[i] = lp * exp(-t / 0.18) * 3.0 + crackle
 	return _to_wav(s, RATE)
 
 
