@@ -258,6 +258,7 @@ var zone_frame: Node3D
 var bat_node: Node3D
 var squad: Squad
 var fireworks: Fireworks
+var crowd_material: ShaderMaterial
 var batter_char: Character
 var pitcher_char: Character
 var vis_hands := Vector3.ZERO
@@ -315,6 +316,7 @@ func _ready() -> void:
 				shot_times.append(float(v))
 	_reset_stats()
 	FieldBuilder.build(self)
+	crowd_material = get_meta("crowd_material")
 	_build_camera()
 	_build_ball()
 	_build_zone()
@@ -733,6 +735,8 @@ func _release_point() -> Vector3:
 func _process(delta: float) -> void:
 	var real_dt := delta / maxf(Engine.time_scale, 0.0001)
 	_shot_clock += real_dt
+	if crowd_material and sfx:
+		crowd_material.set_shader_parameter("excitement", sfx.cheer_level())
 	_maybe_screenshot()
 	if _pause_demo and mode == Mode.PLAY and _shot_clock > 0.8:
 		_pause_demo = false

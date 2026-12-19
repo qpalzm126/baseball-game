@@ -98,6 +98,11 @@ func firework(distance: float) -> void:
 		func() -> void: _play(_boom, -6.0 - distance * 0.03, randf_range(0.85, 1.15)))
 
 
+## 歡呼聲現在有多大：0 = 只有背景聲，1 = 最大聲。
+func cheer_level() -> float:
+	return clampf((_cheer_player.volume_db + 18.0) / 16.0, 0.0, 1.0) if _cheer_player.playing else 0.0
+
+
 func groan() -> void:
 	cheer(0.15, 0.4)
 
