@@ -450,6 +450,9 @@ func _new_game() -> void:
 	recent_pitches.clear()
 	power_swing = false
 	bunting = false
+	ai_bunt = false
+	bunt_shown = false
+	bunt_play = false
 	derby_hr = 0
 	derby_outs = 0
 	derby_longest = 0.0
@@ -864,7 +867,8 @@ func _sim_step(h: float) -> void:
 			if not bc.is_empty():
 				_on_bunt(bc)
 				return
-			if prev.z < BUNT_Z and ball.pos.z >= BUNT_Z and _bunt_offered(ball.pos):
+			var past := maxf(vis_hands.z, (vis_hands + vis_dir * BatModel.LENGTH).z) + 0.08
+			if prev.z < past and ball.pos.z >= past and _bunt_offered(ball.pos):
 				swung = true
 				miss_note = "觸擊沒碰到球"
 		if not made_contact and bat.can_hit():
@@ -1007,6 +1011,7 @@ func _release_pitch() -> void:
 	trail.clear()
 	trail.width = 0.025
 	trail.color = Color(1.0, 1.0, 1.0, 0.75)
+	bunt_shown = bunting and squad.corners_set()
 	_enter(State.PITCH)
 
 
@@ -1025,7 +1030,7 @@ func _show_cross_marker() -> void:
 
 ## 球通過擊球平面時記錄揮棒時機，揮空時告訴玩家差在哪裡。
 func _note_miss_timing() -> void:
-	if made_contact:
+	if made_contact or bunting:
 		return
 	if not swung:
 		miss_note = ""
@@ -1171,7 +1176,7 @@ func _apply_contact(res: Dictionary) -> void:
 	if steal_from > 0:
 		steal = {"from": steal_from, "start": steal_jump - state_time}
 		steal_from = -1
-	play = PlaySim.simulate(ball.pos, ball.vel, ball.spin, bases, _batter_slot(), game.outs if game else 0, batter_side, rng, steal, bunt_play, bunt_shown)
+	play = PlaySim.simulate(ball.pos, ball.vel, ball.spin, bases, _batter_slot(), game.outs if game else 0, batter_side, rng, steal, bunt_play, bunt_shown, squad.positions())
 	play_t = 0.0
 	_events = {}
 	var q: float = res["quality"]
@@ -1330,7 +1335,7 @@ func _finish_play() -> void:
 		var is_hit: bool = play["hit"]
 		var runs: int = play["runs"]
 		var sac := false
-		if bunt_play and r == "out":
+		if bunt_play and r == "out" and (game == null or game.outs + int(play["outs"]) < 3):
 			for rr in play["runners"]:
 				if int(rr["from"]) > 0 and int(rr["to"]) > int(rr["from"]) and not rr["out"]:
 					sac = true
@@ -1547,8 +1552,6 @@ func _toggle_bunt() -> void:
 	if not _can_bunt():
 		return
 	bunting = not bunting
-	if state == State.WINDUP:
-		bunt_shown = bunting
 	if state != State.PITCH:
 		squad.set_alignment(batter_side, bunting)
 	hud.popup("觸擊" if bunting else "收回觸擊", Color("a5f3fc") if bunting else Color("e5e7eb"))
@@ -1570,10 +1573,13 @@ func _ai_wants_bunt() -> bool:
 
 
 ## 觸擊時球棒的位置：橫在本壘板前方，高度跟著瞄準點，左右瞄準決定點的方向（度，正 = 一壘側）。
+## 瞄準的高度是本壘板平面上的；球在下墜，換算到球棒所在的 BUNT_Z 會高一點。
 func _bunt_target() -> Vector2:
+	var slope := ball.vel.y / ball.vel.z if ball_active and ball.vel.z > 1.0 else -0.12
+	var lift := slope * BUNT_Z
 	if role == Role.PITCH:
-		return Vector2(float(ai_plan.get("bunt_dir", 0.0)), float(ai_plan.get("bunt_y", 2.0)))
-	return Vector2(clampf(aim.x / 0.25, -1.0, 1.0) * 28.0, aim.y)
+		return Vector2(float(ai_plan.get("bunt_dir", 0.0)), float(ai_plan.get("bunt_y", 2.0)) + lift)
+	return Vector2(clampf(aim.x / 0.25, -1.0, 1.0) * 28.0, aim.y + lift)
 
 
 func _bunt_bat() -> Array[Vector3]:
@@ -1597,7 +1603,7 @@ func _bunt_contact(prev: Vector3, cur: Vector3) -> Dictionary:
 	var c := d1.dot(r)
 	var bb := d1.dot(d2)
 	var den := aa * ee - bb * bb
-	var sb := clampf((bb * c - aa * ff) / -den, 0.0, 1.0) if den > 1e-9 else 0.0
+	var sb := clampf((bb * ff - c * ee) / den, 0.0, 1.0) if den > 1e-9 else 0.0
 	var tb := (bb * sb + ff) / ee
 	if tb < 0.0 or tb > 1.0:
 		tb = clampf(tb, 0.0, 1.0)
@@ -1695,7 +1701,7 @@ func _cpu_pickoff() -> bool:
 ## 牽制 base 壘（1 或 2）的跑者，不算一球、打席繼續。牽制過後原本喊的盜壘取消。
 func _pickoff(base: int, lean_chance: float) -> void:
 	steal_from = -1
-	var p := PlaySim.pickoff_play(game.bases, base, batter_side, rng, lean_chance)
+	var p := PlaySim.pickoff_play(game.bases, base, batter_side, rng, lean_chance, squad.positions())
 	game.apply_play(p["outs"], 0, p["bases_after"], false, p["error"])
 	play = p
 	play_t = 0.0
@@ -1774,6 +1780,9 @@ func _change_half() -> void:
 	half_break = false
 	steal_from = -1
 	bunting = false
+	ai_bunt = false
+	bunt_shown = false
+	bunt_play = false
 	pa_new = true
 	balls = 0
 	strikes = 0
@@ -1975,7 +1984,9 @@ func _enter(s: int) -> void:
 			bunt_play = false
 			bunt_shown = false
 			if role == Role.PITCH:
-				bunting = false
+				if game and pa_pitches.is_empty() and balls + strikes == 0:
+					ai_bunt = _ai_wants_bunt()
+				bunting = ai_bunt and strikes < 2
 			squad.set_alignment(batter_side, bunting)
 			if role == Role.PITCH:
 				hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
@@ -1984,15 +1995,8 @@ func _enter(s: int) -> void:
 				pitch_key = PITCH_KEYS[sel_pitch]
 				pitch_def = PitchLibrary.PITCHES[pitch_key]
 				hud.set_pitch_info("時機條跑到綠色區時再點一下出手！", Color.WHITE)
-				if game and pa_pitches.is_empty():
-					ai_bunt = _ai_wants_bunt()
-				if ai_bunt and strikes < 2:
-					bunting = true
-					bunt_shown = true
-					squad.set_alignment(batter_side, true)
 			else:
 				_choose_pitch()
-				bunt_shown = bunting
 			pitcher_anim_t = 0.0
 		State.IN_PLAY:
 			cam_follow = true

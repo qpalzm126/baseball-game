@@ -453,11 +453,12 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_steal_button.offset_right = m + 130.0
 		_steal_button.offset_top = -200.0
 		_steal_button.offset_bottom = -144.0
-		_pickoff_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-		_pickoff_button.offset_left = m
-		_pickoff_button.offset_right = m + 130.0
-		_pickoff_button.offset_top = -200.0
-		_pickoff_button.offset_bottom = -144.0
+		# 左下是球種清單
+		_pickoff_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_pickoff_button.offset_left = -m - 130.0
+		_pickoff_button.offset_right = -m
+		_pickoff_button.offset_top = -262.0
+		_pickoff_button.offset_bottom = -206.0
 		for b: Button in [_power_button, _bullpen_button]:
 			b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 			b.offset_left = -m - 130.0

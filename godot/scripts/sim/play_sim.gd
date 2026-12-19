@@ -311,9 +311,10 @@ static func _intercept(path: Dictionary, fielders: Array[Vector3], from_index: i
 ## 回傳的字典給畫面播放與更新比賽狀態用，欄位見檔案最後的 _finish。
 ## steal：擊球時正在盜壘的跑者 {"from": 壘號, "start": 起跑時間（相對擊球，負的）}，沒有就給空字典。
 ## bunt：這球是觸擊；bunt_shown：投手出手前就擺出觸擊姿勢（內野已經前壓）。
-static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int], batter: int, outs: int, side: int, rng: RandomNumberGenerator, steal := {}, bunt := false, bunt_shown := false) -> Dictionary:
+## start：野手實際站的位置（9 個，畫面上正在前壓或回位時用），空的就用標準站位。
+static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int], batter: int, outs: int, side: int, rng: RandomNumberGenerator, steal := {}, bunt := false, bunt_shown := false, start: Array[Vector3] = []) -> Dictionary:
 	var path := simulate_path(pos, vel, spin)
-	var fielders := alignment(side, bunt_shown)
+	var fielders := start.duplicate() if start.size() == 9 else alignment(side, bunt_shown)
 	var play := _new_play(path, fielders)
 	var samples: PackedVector3Array = path["samples"]
 	var ev := vel.length()
@@ -436,8 +437,8 @@ static func walk_play(bases: Array[int], batter: int) -> Dictionary:
 
 ## 牽制：投手在 t = 0 開始轉身傳 base 壘（1 或 2）。跑者大多來得及撲回去；偶爾被抓到重心在外（離壘大、反應慢）就出局，
 ## 也偶爾傳太偏讓跑者多跑一個壘。lean_chance：跑者重心在外的機率（準備盜壘的跑者比較高）。
-static func pickoff_play(bases: Array[int], base: int, side: int, rng: RandomNumberGenerator, lean_chance := 0.08) -> Dictionary:
-	var fielders := alignment(side)
+static func pickoff_play(bases: Array[int], base: int, side: int, rng: RandomNumberGenerator, lean_chance := 0.08, start: Array[Vector3] = []) -> Dictionary:
+	var fielders := start.duplicate() if start.size() == 9 else alignment(side)
 	fielders[P] = Vector3(0, 0, FieldBuilder.RUBBER_Z)
 	var leaning := rng.randf() < lean_chance
 	var lead := (LEAD + rng.randf() * 0.6 if base == 1 else LEAD + 1.8) + (1.2 if leaning else 0.0)

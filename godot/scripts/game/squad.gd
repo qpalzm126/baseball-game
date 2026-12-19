@@ -96,6 +96,26 @@ func number_of(team: int, slot: int) -> String:
 var _idle_clock := 0.0
 
 
+## 野手現在站的位置（地面上），給 PlaySim 當起點。
+func positions() -> Array[Vector3]:
+	var out: Array[Vector3] = home.duplicate()
+	for i in range(PlaySim.B1, 9):
+		var c := fielder(i)
+		if _last.has(c):
+			var p: Vector3 = _last[c]
+			out[i] = Vector3(p.x, 0.0, p.z)
+	return out
+
+
+## 一、三壘手已經前壓到位。
+func corners_set() -> bool:
+	for i in [PlaySim.B1, PlaySim.B3]:
+		var c := fielder(i)
+		if not _last.has(c) or (_last[c] as Vector3).distance_to(home[i]) > 1.0:
+			return false
+	return true
+
+
 func set_alignment(side: int, bunt := false) -> void:
 	home = PlaySim.alignment(side, bunt)
 
@@ -143,7 +163,7 @@ func idle(clock: float, crouch: float, catcher_glove: Vector3, bases: Array[int]
 			continue
 		# 防觸擊前壓／回原位這種短距離用跑的，其他（play 結束後）直接回定位
 		var cur: Vector3 = _last.get(c, home[i])
-		var p := home[i] if cur.distance_to(home[i]) > 15.0 else cur.move_toward(home[i], 6.5 * dt)
+		var p := home[i] if cur.distance_to(home[i]) > 15.0 else cur.move_toward(home[i], 8.0 * dt)
 		_put(c, p, Vector3(0.0, 0.0, 0.0))
 		_last[c] = p
 		if p.distance_to(home[i]) > 0.05:
