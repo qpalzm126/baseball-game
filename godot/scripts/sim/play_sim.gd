@@ -59,6 +59,23 @@ const HR_TROT := 6.0
 const CATCHER_TRANSFER := 0.55
 const TAG_TIME := 0.08
 const STEAL3_LEAD := 6.0
+## MOMENT：關鍵時刻。catch_moment / throw_moment = {"t": 接球或出手的時間, "fielder": 誰}；
+## send_option = {"from": 跑者原本的壘, "to": 多衝的那個壘, "deadline": 最晚什麼時候要決定,
+##   "gap": 傳球照正常速度會比跑者晚到幾秒（負的 = 球先到，要靠傳球偏掉才安全）}。
+## 傳球到壘的時間本來就有這麼多的隨機誤差；
+## 傳球與跑者到壘的時間差在 CLOSE_* 以內算驚險，玩家抓到時機就把誤差推到對守備方有利的那一端。
+const INFIELD_JITTER := 0.08
+const OUTFIELD_JITTER := 0.15
+const CLOSE_INFIELD := 0.2
+## 雙殺轉傳：跟打者到一壘的時間差在這個範圍內算驚險，抓到時機轉傳快 DP_QUICK 秒，沒抓到慢這麼多。
+const CLOSE_DP := 0.3
+const DP_QUICK := 0.15
+const CLOSE_OUTFIELD := 0.25
+## 外野手急著長傳阻殺多衝的跑者時，球最多會偏掉多花這麼久。
+const RUSHED_THROW_LOSS := 0.4
+## 跑者比球晚到超過這麼多就不問要不要衝（幾乎必死）；決定的時間不到這麼久也不問（來不及反應）。
+const SEND_MAX_LATE := -0.45
+const SEND_MIN_NOTICE := 0.8
 
 
 static func base_pos(k: int) -> Vector3:
@@ -312,7 +329,12 @@ static func _intercept(path: Dictionary, fielders: Array[Vector3], from_index: i
 ## steal：擊球時正在盜壘的跑者 {"from": 壘號, "start": 起跑時間（相對擊球，負的）}，沒有就給空字典。
 ## bunt：這球是觸擊；bunt_shown：投手出手前就擺出觸擊姿勢（內野已經前壓）。
 ## start：野手實際站的位置（9 個，畫面上正在前壓或回位時用），空的就用標準站位。
-static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int], batter: int, outs: int, side: int, rng: RandomNumberGenerator, steal := {}, bunt := false, bunt_shown := false, start: Array[Vector3] = []) -> Dictionary:
+## force：玩家在關鍵時刻的操作結果，沒給的 key 照原本的機率決定。
+##   "catch"（bool）飛撲有沒有接到；"throw"（bool）驚險傳球是不是又快又準；
+##   "send"（bool）外野安打時領先的跑者要不要多衝一個壘（有給這個 key 跑者就不會自己冒險）。
+## 用同一個 rng 狀態、不同的 force 重算，關鍵時刻之前的部分會完全一樣。
+## 這球有關鍵時刻時 play 會多出 catch_moment / throw_moment / send_option（欄位見 MOMENT 註解）。
+static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int], batter: int, outs: int, side: int, rng: RandomNumberGenerator, steal := {}, bunt := false, bunt_shown := false, start: Array[Vector3] = [], force := {}) -> Dictionary:
 	var path := simulate_path(pos, vel, spin)
 	var fielders := start.duplicate() if start.size() == 9 else alignment(side, bunt_shown)
 	var play := _new_play(path, fielders)
@@ -340,7 +362,11 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 			p_catch = DIVE_CATCH
 		play["fielder"] = f
 		play["dive"] = catch["dive"]
-		if rng.randf() < p_catch:
+		var caught := rng.randf() < p_catch
+		if catch["dive"]:
+			play["catch_moment"] = {"t": catch["t"], "fielder": f}
+			caught = force.get("catch", caught)
+		if caught:
 			_fly_out(play, catch, bases, batter, outs, path, la, steal)
 			return _finish(play)
 		dropped = true
@@ -372,7 +398,7 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 	if catch.is_empty():
 		# 理論上不會發生（球停下來一定有人撿得到），保險起見當成一壘安打
 		catch = {"fielder": CF, "index": samples.size() - 1, "t": (samples.size() - 1) * DT, "air": false, "margin": 1.0, "dive": false}
-	_fielded(play, catch, bases, batter, outs, path, rng, dropped, steal, BUNT_DELAY if bunt else BATTER_DELAY)
+	_fielded(play, catch, bases, batter, outs, path, rng, dropped, steal, BUNT_DELAY if bunt else BATTER_DELAY, force)
 	return _finish(play)
 
 
@@ -720,7 +746,7 @@ static func _hold(id: int, base: int) -> Dictionary:
 
 
 ## 球落地之後被野手 f 拿到（或撿到）。決定傳哪裡、誰出局、每個跑者停在哪。
-static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], batter: int, outs: int, path: Dictionary, rng: RandomNumberGenerator, dropped: bool, steal := {}, batter_delay := BATTER_DELAY) -> void:
+static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], batter: int, outs: int, path: Dictionary, rng: RandomNumberGenerator, dropped: bool, steal := {}, batter_delay := BATTER_DELAY, force := {}) -> void:
 	var samples: PackedVector3Array = path["samples"]
 	var f: int = catch["fielder"]
 	var i: int = catch["index"]
@@ -804,12 +830,21 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 			target = 1
 			target_from = 0
 		var t_first: float = ball_at.call(target) if target > 0 else -1.0
-		var target_out: bool = target > 0 and t_first + rng.randf_range(-0.08, 0.08) < runner_at.call(target_from, target)
+		var jitter := rng.randf_range(-INFIELD_JITTER, INFIELD_JITTER)
+		if target > 0 and absf(t_first - runner_at.call(target_from, target)) < CLOSE_INFIELD:
+			play["throw_moment"] = {"t": release, "fielder": f}
+			if force.has("throw"):
+				jitter = -CLOSE_INFIELD if force["throw"] else CLOSE_INFIELD
+		var target_out: bool = target > 0 and t_first + jitter < runner_at.call(target_from, target)
 		var dp := false
 		var dp_time := -1.0
 		if target_out and target >= 2 and outs + 1 < 3:
 			var relay_from := cov[target % 4]
 			var t_relay := t_first + 0.4 + throw_time(base_pos(target), base_pos(1), 32.0)
+			if not play.has("throw_moment") and absf(t_relay - runner_at.call(0, 1)) < CLOSE_DP:
+				play["throw_moment"] = {"t": t_first + 0.4, "fielder": relay_from}
+				if force.has("throw"):
+					t_relay += -DP_QUICK if force["throw"] else DP_QUICK
 			if t_relay < runner_at.call(0, 1):
 				dp = true
 				dp_time = t_relay
@@ -880,6 +915,7 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		var limit := 5
 		var risky := -1
 		var risky_target := -1
+		var offered := false
 		var plan: Array = []
 		for b in [2, 1, 0, -1]:
 			var from: int = b + 1
@@ -894,9 +930,17 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 			if to >= limit and limit <= 4:
 				to = limit - 1
 			to = maxi(to, from + (1 if from == 0 or forced[b] else 0))
-			if risky < 0 and to + 1 < limit and to + 1 <= 4 and to + 1 >= 3:
+			if risky < 0 and not offered and to + 1 < limit and to + 1 <= 4 and to + 1 >= 3:
 				var gap: float = ball_at.call(to + 1) - _arrive(from, to + 1, start, lead)
-				if gap > -0.25 and rng.randf() < 0.35:
+				var go := gap > -0.25 and rng.randf() < 0.35
+				if force.has("send"):
+					go = false
+					var deadline := minf(release, _arrive(from, to, start, lead) - 0.25)
+					if gap > SEND_MAX_LATE and deadline > SEND_MIN_NOTICE:
+						offered = true
+						play["send_option"] = {"from": from, "to": to + 1, "deadline": deadline, "gap": gap}
+						go = force["send"]
+				if go:
 					to += 1
 					risky = from
 					risky_target = to
@@ -910,7 +954,12 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		for p in plan:
 			var r := _run(p["id"], p["from"], p["to"], p["start"], p["lead"])
 			if p["from"] == risky:
-				if float(r["arrive"]) + rng.randf_range(-0.15, 0.15) > t_throw:
+				var jitter := rng.randf_range(-OUTFIELD_JITTER, OUTFIELD_JITTER) - rng.randf_range(0.0, RUSHED_THROW_LOSS)
+				if absf(float(r["arrive"]) - t_throw) < CLOSE_OUTFIELD:
+					play["throw_moment"] = {"t": release, "fielder": f}
+					if force.has("throw"):
+						jitter = CLOSE_OUTFIELD if force["throw"] else -CLOSE_OUTFIELD
+				if float(r["arrive"]) + jitter > t_throw:
 					r["out"] = true
 					r["out_time"] = t_throw + 0.15
 					new_outs += 1
@@ -953,7 +1002,7 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 			for r in runners:
 				if r["from"] == risky:
 					sub = ("%s衝%s被觸殺出局" if r["out"] else "%s衝上%s！") % [who, base_name]
-		if dropped and not play["error"]:
+		if dropped and not play["error"] and sub == "":
 			sub = "%s飛撲沒接到" % POS_NAMES[int(play["dropped"])]
 	play["throws"] = throws
 	play["runners"] = runners

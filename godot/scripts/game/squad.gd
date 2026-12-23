@@ -12,6 +12,10 @@ const CATCHER_POS := Vector3(0.0, 0.0, 1.2)
 const BEHIND_PLATE_LAYER := 2
 const RUNNER_LEAD := 2.6
 const STRIDE := 2.3      # 一個完整步伐週期跑多遠（公尺）
+## 跑者離該在的位置這個範圍內（公尺）就用跑的追上；更近不用追，更遠是換局之類的重新站位。
+const CATCH_UP_MIN := 1.0
+const CATCH_UP_MAX := 12.0
+const CATCH_UP_SPEED := 12.0
 
 var teams: Array = []    # 每隊 {fielders: Array, batter: Character, runners: Array, numbers: Array}
 var fielding := 1
@@ -339,12 +343,24 @@ func _animate_runners(play: Dictionary, t: float, delta: float) -> void:
 		c.visible = not gone
 		if gone:
 			continue
+		p = _catch_up(c, p, delta)
 		var speed := _advance_phase(c, p, delta)
 		_put(c, p, ahead)
 		if speed > 0.6:
 			c.apply_pose(Poses.run(_phase[c], clampf(speed / 8.0, 0.35, 1.0), false))
 		else:
 			c.apply_pose(Poses.ready(0.2, t))
+
+
+## 跑者該在的位置突然跳開（play 開始時的離壘、關鍵時刻換了結果）時，用跑的追上去而不是瞬移。
+func _catch_up(c: Character, target: Vector3, delta: float) -> Vector3:
+	var gap := target - c.position
+	gap.y = 0.0
+	var d := gap.length()
+	if d < CATCH_UP_MIN or d > CATCH_UP_MAX:
+		return target
+	var step := gap / d * minf(d, CATCH_UP_SPEED * delta)
+	return Vector3(c.position.x + step.x, target.y, c.position.z + step.z)
 
 
 ## 盜壘折返的跑者：turn 之前照真實加速往前跑，之後停一下再往回跑，回到壘包就站著。

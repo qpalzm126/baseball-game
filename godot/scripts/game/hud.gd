@@ -96,6 +96,23 @@ class Meter:
 		draw_string(get_theme_default_font(), Vector2(0, y - 14), "出手時機", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
 
 
+class MomentRing:
+	extends Control
+	const INNER := 30.0
+	var at := Vector2.ZERO
+	var closing := 0.0
+	var in_window := false
+	var label := ""
+
+	func _draw() -> void:
+		var c := Color(0.45, 1.0, 0.5) if in_window else Color(1.0, 0.9, 0.3)
+		draw_arc(at, INNER, 0.0, TAU, 40, c, 4.0, true)
+		draw_arc(at, INNER + 90.0 * maxf(closing, 0.0), 0.0, TAU, 48, Color(1, 1, 1, 0.9), 3.0, true)
+		var font := get_theme_default_font()
+		draw_string_outline(font, at + Vector2(-60, -INNER - 14), label, HORIZONTAL_ALIGNMENT_CENTER, 120, 30, 8, Color(0, 0, 0, 0.9))
+		draw_string(font, at + Vector2(-60, -INNER - 14), label, HORIZONTAL_ALIGNMENT_CENTER, 120, 30, c)
+
+
 ## 揮棒時機條：左邊是太早、右邊是太晚，中間綠色區是 ±SWEET_MS 以內。
 class TimingBar:
 	extends Control
@@ -182,6 +199,10 @@ class Scorebug:
 
 const UiFont := preload("res://scripts/game/ui_font.gd")
 
+## 橫式時盜壘按鈕離畫面垂直中線的距離。
+const STEAL_TOP := 40.0
+const STEAL_TOP_UNDER_HIT_PANEL := 116.0
+
 signal pause_pressed
 signal steal_pressed
 signal power_pressed
@@ -193,6 +214,7 @@ signal pitch_selected(index: int)
 var reticle: Reticle
 var _meter: Meter
 var _timing: TimingBar
+var _moment: MomentRing
 var _timing_tween: Tween
 var _top_left: PanelContainer
 var _pause_button: Button
@@ -247,6 +269,12 @@ func _ready() -> void:
 	reticle.set_anchors_preset(Control.PRESET_FULL_RECT)
 	reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(reticle)
+	_moment = MomentRing.new()
+	_moment.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_moment.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_moment.visible = false
+	_moment.z_index = 10    # 野手跑到擊球數據面板後面時，提示圈還是要看得到
+	root.add_child(_moment)
 
 	_flash = ColorRect.new()
 	_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -490,6 +518,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	if portrait:
 		# 直式：好球帶外側就在按鈕旁邊，點外角球會誤觸，改放到畫面下方的地面上
 		_steal_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_steal_button.grow_horizontal = Control.GROW_DIRECTION_END
 		_steal_button.offset_left = m
 		_steal_button.offset_right = m + 130.0
 		_steal_button.offset_top = -200.0
@@ -513,10 +542,11 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_bunt_button.offset_bottom = -206.0
 	else:
 		_steal_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+		_steal_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		_steal_button.offset_left = -m - (130.0 if touch else 170.0)
 		_steal_button.offset_right = -m
-		_steal_button.offset_top = 40.0
-		_steal_button.offset_bottom = 96.0
+		_steal_button.offset_top = STEAL_TOP
+		_steal_button.offset_bottom = STEAL_TOP + 56.0
 		_pickoff_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 		_pickoff_button.offset_left = _steal_button.offset_left
 		_pickoff_button.offset_right = -m
@@ -836,10 +866,28 @@ func set_bullpen(visible: bool, left: int) -> void:
 
 
 ## 盜壘鍵：can = 現在可以喊盜壘，running = 這一球已經要跑了。
-func set_steal(can: bool, running: bool) -> void:
-	_steal_button.visible = can or running
-	_steal_button.disabled = running
-	_steal_button.text = "跑者起跑！" if running else ("盜壘" if _touch or _portrait else "盜壘（G）")
+## send：球在場內時改當「多衝一個壘」的按鈕，給按鈕上的字（空字串 = 不是這個用途）。
+func set_steal(can: bool, running: bool, send := "") -> void:
+	_steal_button.visible = can or running or send != ""
+	if not _portrait:
+		# 球在場內時右邊中間是擊球數據面板，按鈕往下讓開
+		_steal_button.offset_top = STEAL_TOP_UNDER_HIT_PANEL if send != "" else STEAL_TOP
+		_steal_button.offset_bottom = _steal_button.offset_top + 56.0
+	_steal_button.disabled = running and send == ""
+	if send != "":
+		_steal_button.text = send + ("！" if _touch or _portrait else "！（G）")
+	else:
+		_steal_button.text = "跑者起跑！" if running else ("盜壘" if _touch or _portrait else "盜壘（G）")
+
+
+## 守備關鍵時刻的提示圈：外圈縮到內圈的瞬間點下去。closing 1 → 0 是外圈還剩多少，負的代表已經過了。
+func set_moment(show: bool, at := Vector2.ZERO, closing := 0.0, in_window := false, label := "") -> void:
+	_moment.visible = show
+	_moment.at = at
+	_moment.closing = closing
+	_moment.in_window = in_window
+	_moment.label = label
+	_moment.queue_redraw()
 
 
 ## 精彩重播時在右上角顯示 REPLAY，並提示可以跳過。

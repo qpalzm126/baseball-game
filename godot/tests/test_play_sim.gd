@@ -13,6 +13,7 @@ func _init() -> void:
 	_test_runners()
 	_test_distribution()
 	_test_steals()
+	_test_moments()
 	_test_game_state()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
@@ -183,6 +184,80 @@ func _test_runners() -> void:
 			if float(th["t1"]) <= float(th["t0"]):
 				ok = false
 	expect(ok, "跑者與傳球的時間順序合理")
+
+
+func _forced(k: int, mph: float, la: float, spray: float, bases: Array[int], force: Dictionary) -> Dictionary:
+	var v := mph / 2.23694
+	var dir := Vector3(sin(deg_to_rad(spray)) * cos(deg_to_rad(la)), sin(deg_to_rad(la)), -cos(deg_to_rad(spray)) * cos(deg_to_rad(la)))
+	var spin := Vector3(dir.z, 0.0, -dir.x).normalized() * (-220.0 if la > 0.0 else 120.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = k
+	return PlaySim.simulate(Vector3(0.3, 0.9, -0.2), dir * v, spin, bases, 9, 0, 1, rng, {}, false, false, [], force)
+
+
+## 關鍵時刻：同一個亂數種子、不同的 force，時刻之前要一樣，結果要照 force 走。
+func _test_moments() -> void:
+	print("關鍵時刻")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var n := 0
+	var dives := 0
+	var throws := 0
+	var throw_matters := 0
+	var sends := 0
+	var send_safe := 0
+	var ok := true
+	var example := ""
+	for k in 1500:
+		var mph := clampf(rng.randfn(88.0, 13.0), 40.0, 115.0)
+		var la := clampf(rng.randfn(12.0, 26.0), -60.0, 80.0)
+		var spray := rng.randf_range(-45.0, 45.0)
+		var bases: Array[int] = [5, -1, -1]
+		if k % 2 == 1:
+			bases = [-1, 6, -1]
+		var base := _forced(k, mph, la, spray, bases, {"send": false})
+		if base["result"] == "foul":
+			continue
+		n += 1
+		if base.has("catch_moment"):
+			dives += 1
+			var made := _forced(k, mph, la, spray, bases, {"catch": true})
+			var missed := _forced(k, mph, la, spray, bases, {"catch": false})
+			if made["dropped"] >= 0 or made["outs"] < 1 or missed["dropped"] < 0:
+				ok = false
+			if not is_equal_approx(float(made["catch_moment"]["t"]), float(missed["catch_moment"]["t"])):
+				ok = false
+			if example == "" and int(base["catch_moment"]["fielder"]) >= PlaySim.LF:
+				example = "%.0f,%.0f,%.0f seed %d t %.2f" % [mph, la, spray, k, base["catch_moment"]["t"]]
+		if _forced(k, mph, la, spray, bases, {}).has("throw_moment"):
+			throws += 1
+			var strong := _forced(k, mph, la, spray, bases, {"throw": true})
+			var weak := _forced(k, mph, la, spray, bases, {"throw": false})
+			if strong["outs"] < weak["outs"]:
+				ok = false
+			if strong["outs"] > weak["outs"]:
+				throw_matters += 1
+		if base.has("send_option"):
+			sends += 1
+			var go := _forced(k, mph, la, spray, bases, {"send": true})
+			var o: Dictionary = base["send_option"]
+			var went := false
+			for r in go["runners"]:
+				if r["from"] == o["from"] and r["to"] == o["to"]:
+					went = true
+					if not r["out"]:
+						send_safe += 1
+			for r in base["runners"]:
+				if r["from"] == o["from"] and r["to"] == o["to"]:
+					ok = false
+			if not went or not is_equal_approx(float(go["field_time"]), float(base["field_time"])):
+				ok = false
+	print("    %d 球：飛撲 %d、驚險傳球 %d（其中 %d 次傳球品質改變結果）、可以多衝 %d（衝了安全 %d）" % [n, dives, throws, throw_matters, sends, send_safe])
+	print("    外野飛撲範例 %s" % example)
+	expect(ok, "force 決定關鍵時刻的結果，時刻之前不變")
+	expect(dives > n * 0.03 and throws > n * 0.03 and sends > n * 0.03, "關鍵時刻出現得夠頻繁")
+	expect(throw_matters > throws * 0.6, "驚險傳球大多由傳球品質決定")
+	expect(send_safe > sends * 0.25 and send_safe < sends * 0.75, "多衝一個壘是有賭注的選擇 (%d / %d)" % [send_safe, sends])
 
 
 ## 大量隨機擊球，結果的比例要接近真實比賽（大聯盟：打進場內的球打擊率約 .290–.330）。

@@ -38,6 +38,12 @@ const CATCHER_Z := 0.95
 const WAIT_TIME := 1.2          # 新打者上場到投手開始動作
 const WAIT_TIME_NEXT_PITCH := 0.7
 const TAKE_HOLD := 0.75
+## 關鍵時刻：提示提早多久出現、各難度的判定時間（前後各這麼多秒）、飛撲前的慢動作。
+const BASE_NAMES := ["", "一壘", "二壘", "三壘", "本壘"]
+const MOMENT_LEAD := 1.0
+const MOMENT_WINDOW := {"catch": [0.16, 0.11, 0.075], "throw": [0.2, 0.14, 0.09]}
+const DIVE_SLOW_TIME := 0.45
+const DIVE_SLOW_SCALE := 0.45
 const SWING_MISS_HOLD := 1.1   # 比沒揮棒久：留時間看揮空的原因
 const FOUL_HOLD := 1.0
 const RELEASE_TIME := 1.0
@@ -230,6 +236,13 @@ var replay_end := 0.0
 var replay_cam := Vector3.ZERO
 var replay_land := Vector3.ZERO
 var play_speed := 1.0         # 守備動畫被點一下就快轉
+## 關鍵時刻：玩家的操作寫進 play_force，再用擊球當下的亂數狀態重算整個 play（_resimulate）。
+## 時刻之前的部分重算後不變，所以畫面可以直接換成新的 play 接著播。
+var play_force := {}
+var moment_used := {}          # 這個 play 已經按過的時刻（"catch" / "throw" / "send"）
+var moment_slow := false
+var _resimulate: Callable
+var moments_auto := ""         # 除錯用（--moments=good / bad）：自動對戰時替玩家按關鍵時刻
 var recent_pitches: Array[String] = []
 ## 比賽中玩家自己的成績，分打擊和投球（stats 是練習模式的累計，兩邊混在一起）。
 var box := {}
@@ -313,6 +326,8 @@ func _ready() -> void:
 			force_steal = true
 		elif arg == "--bunt":
 			force_bunt = true
+		elif arg.begins_with("--moments="):
+			moments_auto = arg.get_slice("=", 1)
 		elif arg == "--derby":
 			kind = GameKind.DERBY
 		elif arg.begins_with("--opponent="):
@@ -360,7 +375,7 @@ func _ready() -> void:
 		if mode == Mode.PLAY:
 			_pause())
 	hud.pitch_selected.connect(_select_pitch)
-	hud.steal_pressed.connect(_call_steal)
+	hud.steal_pressed.connect(_steal_or_send)
 	hud.power_pressed.connect(_toggle_power)
 	hud.bunt_pressed.connect(_toggle_bunt)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
@@ -1189,7 +1204,21 @@ func _apply_contact(res: Dictionary) -> void:
 	if steal_from > 0:
 		steal = {"from": steal_from, "start": steal_jump - state_time}
 		steal_from = -1
-	play = PlaySim.simulate(ball.pos, ball.vel, ball.spin, bases, _batter_slot(), game.outs if game else 0, batter_side, rng, steal, bunt_play, bunt_shown, squad.positions())
+	var human := not autoplay or moments_auto != ""
+	play_force = {"send": false} if role == Role.BAT and human else {}
+	moment_used = {}
+	var rng_state := rng.state
+	var p0 := ball.pos
+	var v0 := ball.vel
+	var s0 := ball.spin
+	var bases0: Array[int] = bases.duplicate()
+	var slot := _batter_slot()
+	var outs0 := game.outs if game else 0
+	var fielders0 := squad.positions()
+	_resimulate = func() -> Dictionary:
+		rng.state = rng_state
+		return PlaySim.simulate(p0, v0, s0, bases0, slot, outs0, batter_side, rng, steal, bunt_play, bunt_shown, fielders0, play_force)
+	play = _resimulate.call()
 	play_t = 0.0
 	_events = {}
 	var q: float = res["quality"]
@@ -1265,6 +1294,7 @@ func _advance_play(delta: float) -> void:
 		if play_t >= hr_t and not _events.has("hr"):
 			_events["hr"] = true
 			_on_home_run()
+	_update_moments()
 	_play_events()
 	# 全壘打大賽不等沒飛出去的球落地，節奏快一點
 	var end := float(play["end_time"])
@@ -1272,6 +1302,95 @@ func _advance_play(delta: float) -> void:
 		end = minf(end, 1.6)
 	if play_t >= end:
 		_finish_play()
+
+
+## 守備方還沒按、也還沒過時的關鍵時刻：{"key": "catch" / "throw", "t", "fielder", "window"}，沒有就是空字典。
+func _pending_moment() -> Dictionary:
+	if role != Role.PITCH or state != State.IN_PLAY or play.is_empty():
+		return {}
+	for key: String in ["catch", "throw"]:
+		var m: Dictionary = play.get(key + "_moment", {})
+		var window: float = MOMENT_WINDOW[key][difficulty]
+		if not m.is_empty() and not moment_used.has(key) and play_t < float(m["t"]) + window:
+			return {"key": key, "t": m["t"], "fielder": m["fielder"], "window": window}
+	return {}
+
+
+func _moment_showing(m: Dictionary) -> bool:
+	return not m.is_empty() and play_t >= float(m["t"]) - MOMENT_LEAD
+
+
+## 玩家在關鍵時刻按下去。抓到時機就保證接到／傳得又快又準，沒抓到就保證失手；回傳這一下有沒有被當成關鍵時刻的操作。
+func _moment_press() -> bool:
+	var m := _pending_moment()
+	if not _moment_showing(m):
+		return false
+	var key: String = m["key"]
+	var good := absf(play_t - float(m["t"])) <= float(m["window"])
+	moment_used[key] = true
+	play_force[key] = good
+	play = _resimulate.call()
+	if key == "catch":
+		hud.popup("美技！" if good else "沒撲到…", Color("86efac") if good else Color("f87171"))
+	else:
+		hud.popup("強肩！" if good else "傳偏了…", Color("86efac") if good else Color("f87171"))
+	_log("  moment %s %s at %.2f (t %.2f ± %.2f) → %s %s" % [key, "good" if good else "bad", play_t, m["t"], m["window"], play["result"], play["desc"]])
+	return true
+
+
+## 打擊方：外野安打時領先的跑者還來得及決定要不要多衝一個壘。
+func _send_option() -> Dictionary:
+	if role != Role.BAT or state != State.IN_PLAY or play.is_empty() or moment_used.has("send"):
+		return {}
+	var o: Dictionary = play.get("send_option", {})
+	if o.is_empty() or play_t > float(o["deadline"]):
+		return {}
+	return o
+
+
+## 多衝一個壘的按鈕文字。職業難度不提示風險，要自己看球判斷。
+func _send_label(o: Dictionary) -> String:
+	if o.is_empty():
+		return ""
+	var text := "衝%s" % BASE_NAMES[int(o["to"])]
+	if difficulty >= 2:
+		return text
+	var gap: float = o["gap"]
+	return text + ("・有機會" if gap > -0.05 else ("・冒險" if gap > -0.25 else "・很冒險"))
+
+
+func _send_runner() -> void:
+	var o := _send_option()
+	if o.is_empty():
+		return
+	moment_used["send"] = true
+	play_force["send"] = true
+	play = _resimulate.call()
+	hud.popup("衝%s！" % BASE_NAMES[int(o["to"])], Color("fde68a"))
+	_log("  moment send %d→%d → %s %s" % [o["from"], o["to"], play["result"], play.get("sub", "")])
+
+
+func _steal_or_send() -> void:
+	if _send_option().is_empty():
+		_call_steal()
+	else:
+		_send_runner()
+
+
+func _update_moments() -> void:
+	var m := _pending_moment()
+	if _moment_showing(m) or not _send_option().is_empty():
+		play_speed = 1.0
+	var slow: bool = not m.is_empty() and m["key"] == "catch" and play_t > float(m["t"]) - DIVE_SLOW_TIME and play_t < float(m["t"])
+	if slow != moment_slow:
+		moment_slow = slow
+		_set_time_scale(DIVE_SLOW_SCALE if slow else 1.0)
+	if moments_auto == "":
+		return
+	if not _send_option().is_empty() and moments_auto == "good":
+		_send_runner()
+	elif not m.is_empty() and play_t >= float(m["t"]) - (0.0 if moments_auto == "good" else 0.5):
+		_moment_press()
 
 
 ## 跑者被觸殺／封殺、跑回本壘的瞬間跳出提示。被第三個出局取消的分數不提示。
@@ -1978,6 +2097,7 @@ func _enter(s: int) -> void:
 			replay_pending = false
 			hud.set_replay(false)
 			play_speed = 1.0
+			moment_slow = false
 			ball_active = false
 			made_contact = false
 			swung = false
@@ -2075,7 +2195,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		if tap:
 			_end_replay()
 		return
-	if state == State.IN_PLAY and made_contact and tap and play_t > 0.8 and play["result"] != "hr":
+	if state == State.IN_PLAY and made_contact:
+		if tap and _moment_press():
+			return
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G and not _send_option().is_empty():
+			_send_runner()
+			return
+	if state == State.IN_PLAY and made_contact and tap and play_t > 0.8 and play["result"] != "hr" \
+			and _pending_moment().is_empty() and _send_option().is_empty():
 		if play_speed == 1.0:
 			play_speed = 3.0
 			hud.popup("▶▶ 快轉", Color("e5e7eb"))
@@ -2488,7 +2615,15 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	hud.sync_chart()
 	hud.set_pickoff(_can_pickoff())
 	hud.set_bullpen(_can_change_pitcher() and _fatigue(GameState.HOME) > 0.0, BULLPEN + 1 - pitchers_used[GameState.HOME])
-	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT)
+	var send := _send_option()
+	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT, _send_label(send))
+	var moment := _pending_moment()
+	if _moment_showing(moment):
+		var at := squad.fielder(int(moment["fielder"])).global_position + Vector3(0, 1.0, 0)
+		var left := float(moment["t"]) - play_t
+		hud.set_moment(true, cam.unproject_position(at), left / MOMENT_LEAD, absf(left) <= float(moment["window"]), "接！" if moment["key"] == "catch" else "傳！")
+	else:
+		hud.set_moment(false)
 	var r := hud.reticle
 	r.zone_visible = false
 	if role == Role.PITCH:
