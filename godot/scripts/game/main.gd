@@ -37,6 +37,8 @@ const ZONE_TOP := 1.07
 const CATCHER_Z := 0.95
 const WAIT_TIME := 1.2          # 新打者上場到投手開始動作
 const WAIT_TIME_NEXT_PITCH := 0.7
+## 觸控時瞄準點在手指上方多遠（畫面高度的比例），手指才不會擋住球和瞄準框。
+const TOUCH_AIM_LIFT := 0.12
 const HINT_ALLOWED := [true, true, false]
 const ASSIST_PER_STRIKEOUT := 0.34
 const ASSIST_PER_HIT := 0.5
@@ -2391,8 +2393,11 @@ func _update_aim() -> void:
 		return
 	if bat.active or bat.finished:
 		return    # 揮棒後瞄準點鎖定
-	var o := cam.project_ray_origin(mouse_pos)
-	var d := cam.project_ray_normal(mouse_pos)
+	var at := mouse_pos
+	if touch_ui:
+		at.y -= get_viewport().get_visible_rect().size.y * TOUCH_AIM_LIFT
+	var o := cam.project_ray_origin(at)
+	var d := cam.project_ray_normal(at)
 	if absf(d.z) < 0.0001:
 		return
 	var pz := _aim_plane_z()
