@@ -1,0 +1,247 @@
+extends SceneTree
+## 守備、跑壘與比賽規則的自動測試。執行：godot --headless --path godot -s res://tests/test_play_sim.gd
+
+const PlaySim := preload("res://scripts/sim/play_sim.gd")
+const GameState := preload("res://scripts/sim/game_state.gd")
+
+var failures := 0
+var verbose := "--verbose" in OS.get_cmdline_user_args()
+
+
+func _init() -> void:
+	_test_routine_plays()
+	_test_runners()
+	_test_distribution()
+	_test_steals()
+	_test_game_state()
+	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
+	quit(1 if failures > 0 else 0)
+
+
+## 盜二壘大約七到八成會成功，盜三壘比較難；捕手接到偏掉的球時比較容易成功。
+func _test_steals() -> void:
+	print("\n[steals]")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var rates := []
+	for setup in [[1, false], [2, false], [1, true]]:
+		var from: int = setup[0]
+		var safe := 0
+		var bases: Array[int] = [-1, -1, -1]
+		bases[from - 1] = 4
+		for i in 400:
+			var start := PlaySim.steal_jump(rng) - 0.45
+			var p := PlaySim.steal_play(bases, from, start, 1, Vector3(0, 0.8, 1.0), setup[1], rng)
+			if p["result"] == "sb":
+				safe += 1
+				expect_quiet(p["bases_after"][from] == 4 and p["bases_after"][from - 1] == -1, "safe runner moves up")
+			else:
+				expect_quiet(p["outs"] == 1 and p["bases_after"] == [-1, -1, -1], "caught runner is removed")
+		rates.append(safe / 400.0)
+	print("  steal 2B %.2f, steal 3B %.2f, steal 2B on a wild pitch %.2f" % rates)
+	expect(rates[0] > 0.6 and rates[0] < 0.9, "stealing second succeeds most of the time")
+	expect(rates[1] < rates[0] - 0.15, "stealing third is harder")
+	expect(rates[2] > rates[0], "a pitch in the dirt helps the runner")
+	var p2 := _play(95, -8, -20, [4, -1, -1], 0, 3)
+	var bases: Array[int] = [4, -1, -1]
+	var rng2 := RandomNumberGenerator.new()
+	rng2.seed = 3
+	var v := 95.0 / 2.23694
+	var dir := Vector3(sin(deg_to_rad(-20.0)) * cos(deg_to_rad(-8.0)), sin(deg_to_rad(-8.0)), -cos(deg_to_rad(-20.0)) * cos(deg_to_rad(-8.0)))
+	var running := PlaySim.simulate(Vector3(0.3, 0.9, -0.2), dir * v, Vector3.ZERO, bases, 9, 0, 1, rng2, {"from": 1, "start": -1.3})
+	expect(p2["result"] == "dp" and running["result"] != "dp", "a running start breaks up the double play (%s → %s)" % [p2["result"], running["result"]])
+	var picks := {}
+	var prng := RandomNumberGenerator.new()
+	prng.seed = 5
+	var pb: Array[int] = [4, -1, -1]
+	for i in 500:
+		var po := PlaySim.pickoff_play(pb, 1, 1, prng)
+		picks[po["result"]] = int(picks.get(po["result"], 0)) + 1
+		if po["result"] == "pickoff_out":
+			expect_quiet(po["outs"] == 1 and po["bases_after"] == [-1, -1, -1], "pickoff out removes the runner")
+		elif po["result"] == "pickoff_error":
+			expect_quiet(po["bases_after"] == [-1, 4, -1], "wild pickoff moves the runner up")
+		else:
+			expect_quiet(po["bases_after"] == [4, -1, -1], "safe pickoff keeps the runner")
+	print("  pickoffs %s" % picks)
+	expect(int(picks.get("pickoff_out", 0)) > 10 and int(picks.get("pickoff_out", 0)) < 75, "pickoffs catch a runner now and then")
+	var sac := 0
+	var bunt_hits := 0
+	var brng := RandomNumberGenerator.new()
+	brng.seed = 11
+	for i in 200:
+		var la := deg_to_rad(brng.randf_range(-25.0, 0.0))
+		var sp := deg_to_rad(brng.randf_range(-30.0, 30.0))
+		var bdir := Vector3(sin(sp) * cos(la), sin(la), -cos(sp) * cos(la))
+		var bb: Array[int] = [4, -1, -1]
+		var bp := PlaySim.simulate(Vector3(0, 0.8, -0.35), bdir * brng.randf_range(7.0, 12.0), Vector3(bdir.z, 0, -bdir.x).normalized() * 80.0,
+			bb, 5, 0, 1, brng, {}, true, true)
+		if bp["result"] == "out" and bp["bases_after"] == [-1, 4, -1]:
+			sac += 1
+		elif bp["hit"]:
+			bunt_hits += 1
+		expect_quiet(bp["field_time"] > 0.4, "nobody fields a bunt before reacting")
+	print("  bunts with a runner on first: %d sacrifices, %d hits of 200" % [sac, bunt_hits])
+	expect(sac > 140, "a fair bunt with the corners in usually moves the runner up")
+	expect(bunt_hits < 40, "bunting for a hit against a charging infield rarely works")
+	var fly := _steal_hit(95, 20, 25, 1)
+	var back_ok: bool = fly["result"] == "out" and fly["bases_after"] == [4, -1, -1]
+	for r in fly["runners"]:
+		if r["id"] == 4:
+			back_ok = back_ok and r.has("back") and not r["out"]
+	expect(back_ok, "fly ball caught with the runner going → he gets back to first (%s %s)" % [fly["result"], fly["bases_after"]])
+	var foul := _steal_hit(85, 30, 60, 1)
+	expect(foul["result"] == "foul" and foul["runners"].size() == 1 and foul["runners"][0].has("back"), "foul ball sends the stealing runner back")
+
+
+func _steal_hit(mph: float, la: float, spray: float, from: int) -> Dictionary:
+	var bases: Array[int] = [-1, -1, -1]
+	bases[from - 1] = 4
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	var v := mph / 2.23694
+	var dir := Vector3(sin(deg_to_rad(spray)) * cos(deg_to_rad(la)), sin(deg_to_rad(la)), -cos(deg_to_rad(spray)) * cos(deg_to_rad(la)))
+	return PlaySim.simulate(Vector3(0.3, 0.9, -0.2), dir * v, Vector3.ZERO, bases, 9, 0, 1, rng, {"from": from, "start": -1.3})
+
+
+var _quiet_failed := {}
+
+
+func expect_quiet(cond: bool, msg: String) -> void:
+	if not cond and not _quiet_failed.has(msg):
+		_quiet_failed[msg] = true
+		expect(false, msg)
+
+
+func expect(cond: bool, msg: String) -> void:
+	print(("  ok   " if cond else "  FAIL ") + msg)
+	if not cond:
+		failures += 1
+
+
+## 依擊球初速（mph）、仰角、方向（度，正 = 右外野）產生擊球，回傳模擬結果。
+func _play(mph: float, la: float, spray: float, bases: Array[int] = [-1, -1, -1], outs := 0, seed := 1, backspin := 220.0) -> Dictionary:
+	var v := mph / 2.23694
+	var dir := Vector3(sin(deg_to_rad(spray)) * cos(deg_to_rad(la)), sin(deg_to_rad(la)), -cos(deg_to_rad(spray)) * cos(deg_to_rad(la)))
+	var vel := dir * v
+	# 逆旋軸：垂直於水平飛行方向
+	var spin := Vector3(dir.z, 0.0, -dir.x).normalized() * -backspin if la > 0.0 else Vector3(dir.z, 0.0, -dir.x).normalized() * 120.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var p := PlaySim.simulate(Vector3(0.3, 0.9, -0.2), vel, spin, bases, 9, outs, 1, rng)
+	if verbose:
+		print("    %.0f mph %.0f° %+.0f° → %s %s %s outs %d runs %d after %s" % [mph, la, spray, p["result"], p["desc"], p.get("sub", ""), p["outs"], p["runs"], p["bases_after"]])
+	return p
+
+
+func _test_routine_plays() -> void:
+	print("單純的擊球")
+	var gb := _play(85, -6, -14)
+	expect(gb["result"] == "out" and gb["fielder"] == PlaySim.SS, "正面的游擊滾地球 → 游擊傳一壘出局 (%s %s)" % [gb["desc"], gb["notation"]])
+	var popup := _play(80, 62, 8)
+	expect(popup["result"] == "out" and int(popup["fielder"]) <= PlaySim.SS, "內野高飛 → 內野手接殺 (%s)" % popup["desc"])
+	var fly := _play(92, 32, 2)
+	expect(fly["result"] == "out" and fly["fielder"] == PlaySim.CF, "中外野正面高飛球 → 中外野手接殺 (%s)" % fly["desc"])
+	var hr := _play(108, 28, -10)
+	expect(hr["result"] == "hr" and hr["runs"] == 1, "108 mph 28° → 全壘打 (%s)" % hr["desc"])
+	var gap := _play(102, 16, -22)
+	expect(gap["hit"] and gap["result"] in ["double", "triple"], "左中外野強勁平飛 → 長打 (%s)" % gap["desc"])
+	var liner := _play(98, 6, 22)
+	expect(liner["hit"], "穿過一二壘間的平飛球 → 安打 (%s)" % liner["desc"])
+	var foul := _play(85, 20, 70)
+	expect(foul["result"] == "foul", "往一壘邊線外的球 → 界外 (%s)" % foul["desc"])
+	var back := _play(70, 40, 160)
+	expect(back["result"] in ["foul", "out"], "往後飛的球 → 界外或被捕手接殺 (%s)" % back["desc"])
+	expect(float(gb["end_time"]) > 2.0 and float(gb["end_time"]) < 8.0, "滾地球的 play 長度合理 (%.1f s)" % gb["end_time"])
+
+
+func _test_runners() -> void:
+	print("壘上有人")
+	var dp := _play(100, -8, -12, [5, -1, -1], 0)
+	expect(dp["result"] == "dp" and dp["outs"] == 2, "一壘有人、游擊正面強勁滾地球 → 雙殺 (%s %s)" % [dp["desc"], dp.get("sub", "")])
+	var sac := _play(93, 34, -25, [-1, -1, 5], 0)
+	expect(sac["outs"] == 1 and sac["runs"] == 1, "三壘有人、外野深遠飛球 → 高飛犧牲打 (%s)" % sac["desc"])
+	var two_out := _play(93, 34, -25, [-1, -1, 5], 2)
+	expect(two_out["outs"] == 1 and two_out["runs"] == 0, "兩出局的飛球 → 三出局，不能觸壘回來")
+	var double := _play(102, 16, -22, [5, -1, -1], 2)
+	expect(double["runs"] >= 1, "兩出局一壘有人、左中外野長打 → 跑者回來得分 (%s runs %d)" % [double["desc"], double["runs"]])
+	var gr_force := _play(100, -8, -12, [5, 6, 7], 2)
+	expect(gr_force["outs"] == 1 and gr_force["runs"] == 0, "兩出局滿壘、游擊滾地球封殺 → 三出局，不得分")
+	var single := _play(95, 8, 30, [-1, 6, -1], 0)
+	var scored := false
+	for r in single["runners"]:
+		if r["id"] == 6:
+			scored = r["to"] >= 3
+	expect(single["hit"] and scored, "二壘有人、一二壘間安打 → 跑者至少上三壘 (%s %s)" % [single["desc"], single.get("sub", "")])
+	# 跑者紀錄要一致：出局的人有出局時間、到達時間不早於出發時間
+	var ok := true
+	for p in [dp, sac, double, gr_force, single]:
+		for r in p["runners"]:
+			if float(r["arrive"]) < float(r["start"]) - 0.001 or (r["out"] and float(r["out_time"]) < 0.0):
+				ok = false
+		for th in p["throws"]:
+			if float(th["t1"]) <= float(th["t0"]):
+				ok = false
+	expect(ok, "跑者與傳球的時間順序合理")
+
+
+## 大量隨機擊球，結果的比例要接近真實比賽（大聯盟：打進場內的球打擊率約 .290–.330）。
+func _test_distribution() -> void:
+	print("隨機擊球的結果分布")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var counts := {}
+	var hits := 0
+	var n := 0
+	for k in 300:
+		var mph := clampf(rng.randfn(88.0, 13.0), 40.0, 115.0)
+		var la := clampf(rng.randfn(12.0, 26.0), -60.0, 80.0)
+		var spray := rng.randf_range(-48.0, 48.0)
+		var p := _play(mph, la, spray, [-1, -1, -1], 0, k)
+		if p["result"] == "foul":
+			continue
+		n += 1
+		counts[p["result"]] = int(counts.get(p["result"], 0)) + 1
+		if p["hit"]:
+			hits += 1
+	var babip := float(hits) / maxf(1.0, n)
+	print("    %s  BABIP %.3f" % [counts, babip])
+	expect(babip > 0.22 and babip < 0.45, "場內球打擊率在合理範圍 (%.3f)" % babip)
+	expect(int(counts.get("out", 0)) > n * 0.4, "出局佔多數")
+	expect(int(counts.get("double", 0)) > 0 and int(counts.get("hr", 0)) > 0, "有二壘安打也有全壘打")
+
+
+func _test_game_state() -> void:
+	print("比賽流程")
+	var g := GameState.new(3)
+	expect(g.batting_team() == GameState.AWAY and not g.player_batting(), "一局上：客隊（電腦）先攻")
+	g.walk()
+	g.next_batter()
+	g.walk()
+	g.next_batter()
+	g.walk()
+	g.next_batter()
+	expect(g.bases == ([2, 1, 0] as Array[int]) and g.score[0] == 0, "連續三個保送 → 滿壘")
+	g.walk()
+	expect(g.score[0] == 1, "滿壘保送 → 擠回一分")
+	g.apply_play(3, 0, [-1, -1, -1], false, false)
+	expect(g.half_over(), "三出局 → 半局結束")
+	expect(g.end_half() and not g.top and g.player_batting(), "換主隊（玩家）打擊")
+	g.outs = 3
+	g.end_half()
+	expect(g.inning == 2 and g.top, "二局上")
+	g.inning = 3
+	g.outs = 3
+	g.score = [1, 2]
+	expect(not g.end_half() and g.game_over, "最後一局上半結束主隊領先 → 比賽結束，不打下半")
+	var w := GameState.new(3)
+	w.inning = 3
+	w.top = false
+	w.score = [2, 2]
+	w.add_runs(1)
+	expect(w.walkoff() and w.half_over(), "最後一局下半超前 → 再見")
+	var tie := GameState.new(1)
+	tie.outs = 3
+	tie.end_half()
+	tie.outs = 3
+	expect(tie.end_half() and tie.inning == 2, "平手 → 延長賽")

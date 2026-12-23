@@ -31,6 +31,23 @@ void fragment() {
 
 
 ## 某個方向（度，0 = 中外野，負 = 左外野）的全壘打牆距離。
+## 觀眾：每個人用自己的相位上下跳，excitement（0–1）決定跳多高；main 依歡呼聲大小調整。
+const CROWD_SHADER := """
+shader_type spatial;
+uniform float excitement = 0.0;
+varying vec3 tint;
+void vertex() {
+	float phase = float(INSTANCE_ID) * 1.73;
+	float hop = max(0.0, sin(TIME * (8.0 + mod(float(INSTANCE_ID), 5.0)) + phase));
+	VERTEX.y += excitement * hop * 0.45;
+	VERTEX.x *= 1.0 + excitement * 0.15 * hop;
+	tint = COLOR.rgb;
+}
+void fragment() {
+	ALBEDO = tint;
+	ROUGHNESS = 0.9;
+}
+"""
 static func wall_radius(spray_deg: float) -> float:
 	var a := clampf(absf(spray_deg) / 45.0, 0.0, 1.0)
 	return LINE_DISTANCE + (CENTER_DISTANCE - LINE_DISTANCE) * (1.0 - a * a)
@@ -282,9 +299,11 @@ static func _wall_and_stands(root: Node3D) -> void:
 	for i in seats.size():
 		mm.set_instance_transform(i, seats[i])
 		mm.set_instance_color(i, colors[i])
-	var crowd_mat := StandardMaterial3D.new()
-	crowd_mat.vertex_color_use_as_albedo = true
-	crowd_mat.roughness = 0.9
+	var crowd_mat := ShaderMaterial.new()
+	var crowd_shader := Shader.new()
+	crowd_shader.code = CROWD_SHADER
+	crowd_mat.shader = crowd_shader
+	root.set_meta("crowd_material", crowd_mat)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = crowd_mat

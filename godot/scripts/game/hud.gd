@@ -8,6 +8,7 @@ class Reticle:
 	var hint_visible := false
 	var reticle_visible := true
 	var locked := false
+	var power := false
 	var zone_visible := false
 	var zone_rect := Rect2()
 
@@ -26,7 +27,7 @@ class Reticle:
 			draw_arc(hint_pos, 9.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.2, 0.85), 2.0, true)
 		if not reticle_visible:
 			return
-		var c := Color(1.0, 0.35, 0.25, 0.95) if locked else Color(1.0, 1.0, 1.0, 0.85)
+		var c := Color(1.0, 0.35, 0.25, 0.95) if locked else (Color(1.0, 0.72, 0.2, 0.95) if power else Color(1.0, 1.0, 1.0, 0.85))
 		var center := rect.get_center()
 		var rx := rect.size.x * 0.5
 		var ry := rect.size.y * 0.5
@@ -37,6 +38,39 @@ class Reticle:
 		draw_polyline(pts, c, 2.0, true)
 		draw_line(center - Vector2(6, 0), center + Vector2(6, 0), c, 2.0, true)
 		draw_line(center - Vector2(0, 6), center + Vector2(0, 6), c, 2.0, true)
+
+
+## 本打席的配球圖：從捕手後方看的好球帶，每一球標上順序，顏色代表結果。
+class PitchChart:
+	extends Control
+	const KIND_COLORS := {"ball": Color("60a5fa"), "strike": Color("ef4444"), "swing": Color("f97316"), "foul": Color("facc15"), "play": Color("4ade80")}
+	## 每一球：{"pos": Vector2（公尺，x 從捕手看出去往右為正）, "kind": KIND_COLORS 的 key}
+	var pitches: Array = []
+	var plate_half := 0.216
+	var zone := Vector2(0.48, 1.07)
+
+	func _map(p: Vector2) -> Vector2:
+		var r := Rect2(Vector2(8, 8), size - Vector2(16, 16))
+		return Vector2(r.position.x + (p.x + 0.6) / 1.2 * r.size.x, r.position.y + (1.5 - p.y) / 1.35 * r.size.y)
+
+	func _draw() -> void:
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.04, 0.07, 0.12, 0.72)
+		bg.set_corner_radius_all(10)
+		draw_style_box(bg, Rect2(Vector2.ZERO, size))
+		var a := _map(Vector2(-plate_half, zone.y))
+		var b := _map(Vector2(plate_half, zone.x))
+		draw_rect(Rect2(a, b - a), Color(1, 1, 1, 0.7), false, 1.5)
+		var font := get_theme_default_font()
+		for i in pitches.size():
+			var p: Dictionary = pitches[i]
+			var c: Color = KIND_COLORS.get(p["kind"], Color.WHITE)
+			var at := _map(p["pos"])
+			draw_circle(at, 9.0, c)
+			draw_arc(at, 9.0, 0.0, TAU, 20, Color(0, 0, 0, 0.5), 1.0, true)
+			var label := str(i + 1)
+			var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x
+			draw_string(font, at + Vector2(-w * 0.5, 5), label, HORIZONTAL_ALIGNMENT_CENTER, -1, 13, Color(0.05, 0.05, 0.08))
 
 
 ## 投球模式的出手時機條：指針由左往右跑，停在綠色區最好。
@@ -62,13 +96,76 @@ class Meter:
 		draw_string(get_theme_default_font(), Vector2(0, y - 14), "出手時機", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
 
 
+## 比賽模式左上角的記分板：兩隊比分、局數、壘包、球數與出局數。
+class Scorebug:
+	extends Control
+	var data := {}
+
+	func _draw() -> void:
+		if data.is_empty():
+			return
+		var font := get_theme_default_font()
+		var w := size.x
+		var h := size.y
+		draw_rect(Rect2(0, 0, w, h), Color(0.03, 0.05, 0.1, 0.82))
+		draw_rect(Rect2(0, 0, w, h), Color(1, 1, 1, 0.12), false, 1.5)
+		var batting: int = data["batting"]
+		for t in 2:
+			var y := 8.0 + t * 40.0
+			var col: Color = data["colors"][t]
+			draw_rect(Rect2(10, y, 44, 34), col)
+			draw_string(font, Vector2(10, y + 26), data["short"][t], HORIZONTAL_ALIGNMENT_CENTER, 44, 22, Color.WHITE)
+			if t == batting:
+				draw_colored_polygon(PackedVector2Array([Vector2(58, y + 11), Vector2(66, y + 17), Vector2(58, y + 23)]), Color("fbbf24"))
+			draw_string(font, Vector2(68, y + 28), str(data["score"][t]), HORIZONTAL_ALIGNMENT_RIGHT, 46, 30, Color.WHITE)
+		draw_line(Vector2(126, 8), Vector2(126, h - 8), Color(1, 1, 1, 0.18), 1.0)
+		var arrow := "▲" if data["top"] else "▼"
+		draw_string(font, Vector2(132, h * 0.5 + 10), "%s%d" % [arrow, data["inning"]], HORIZONTAL_ALIGNMENT_CENTER, 52, 26, Color.WHITE)
+		var c := Vector2(214, h * 0.5 + 2)
+		var r := 15.0
+		var spots := [c + Vector2(r, 0), c + Vector2(0, -r), c + Vector2(-r, 0)]
+		for b in 3:
+			var p: Vector2 = spots[b]
+			var sq := PackedVector2Array([p + Vector2(0, -8), p + Vector2(8, 0), p + Vector2(0, 8), p + Vector2(-8, 0)])
+			if data["bases"][b]:
+				draw_colored_polygon(sq, Color("fbbf24"))
+			else:
+				sq.append(sq[0])
+				draw_polyline(sq, Color(1, 1, 1, 0.55), 2.0, true)
+		var x := 252.0
+		var rows := [["B", data["balls"], 3, Color("4ade80")], ["S", data["strikes"], 2, Color("facc15")], ["O", data["outs"], 2, Color("f87171")]]
+		for i in 3:
+			var y := 26.0 + i * 26.0
+			draw_string(font, Vector2(x, y), rows[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.75))
+			for k in int(rows[i][2]):
+				var on: bool = k < int(rows[i][1])
+				var pc := Vector2(x + 28 + k * 20, y - 6)
+				if on:
+					draw_circle(pc, 7.0, rows[i][3])
+				else:
+					draw_arc(pc, 7.0, 0.0, TAU, 20, Color(1, 1, 1, 0.4), 1.5, true)
+
+
+const UiFont := preload("res://scripts/game/ui_font.gd")
+
 signal pause_pressed
+signal steal_pressed
+signal power_pressed
+signal bullpen_pressed
+signal pickoff_pressed
+signal bunt_pressed
 signal pitch_selected(index: int)
 
 var reticle: Reticle
 var _meter: Meter
 var _top_left: PanelContainer
 var _pause_button: Button
+var _steal_button: Button
+var _power_button: Button
+var _bullpen_button: Button
+var _pickoff_button: Button
+var _bunt_button: Button
+var _chart: PitchChart
 var _portrait := false
 var _touch := false
 var _pitch_items: Array = []
@@ -87,14 +184,18 @@ var _sub_banner: Label
 var _flash: ColorRect
 var _settings_label: Label
 var _banner_tween: Tween
+var _scorebug: Scorebug
+var _matchup_label: Label
+var _line_holder: Control
+var _line_tween: Tween
+var _game := false
+var _root: Control
+var _popup_y := 0.0
+var _replay_label: Label
 
 
 func _ready() -> void:
-	var font := SystemFont.new()
-	font.font_names = PackedStringArray(["PingFang TC", "Heiti TC", "Noto Sans CJK TC", "Noto Sans TC", "Microsoft JhengHei", "Noto Sans CJK JP", "sans-serif"])
-	font.font_weight = 600
-	# The web build has no system fonts: fall back to the bundled Chinese subset.
-	font.fallbacks = [load("res://fonts/NotoSansTC-subset.ttf")]
+	var font := UiFont.make(600)
 	var theme := Theme.new()
 	theme.default_font = font
 	theme.default_font_size = 22
@@ -104,6 +205,7 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = theme
 	add_child(root)
+	_root = root
 
 	reticle = Reticle.new()
 	reticle.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -129,6 +231,24 @@ func _ready() -> void:
 	_stats_label.add_theme_font_size_override("font_size", 18)
 	_stats_label.modulate = Color(0.85, 0.9, 0.95)
 	vb.add_child(_stats_label)
+
+	_scorebug = Scorebug.new()
+	_scorebug.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scorebug.size = Vector2(330, 92)
+	_scorebug.visible = false
+	root.add_child(_scorebug)
+	_matchup_label = Label.new()
+	_matchup_label.add_theme_font_size_override("font_size", 17)
+	_matchup_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_matchup_label.add_theme_constant_override("outline_size", 6)
+	_matchup_label.visible = false
+	root.add_child(_matchup_label)
+	_line_holder = CenterContainer.new()
+	_line_holder.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_line_holder.offset_top = 120
+	_line_holder.offset_bottom = 300
+	_line_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_line_holder)
 
 	# 右上：設定
 	_settings_label = Label.new()
@@ -240,6 +360,75 @@ func _ready() -> void:
 	_pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_pause_button.pressed.connect(func() -> void: pause_pressed.emit())
 	root.add_child(_pause_button)
+
+	_steal_button = Button.new()
+	_steal_button.focus_mode = Control.FOCUS_NONE
+	_steal_button.add_theme_font_size_override("font_size", 22)
+	for st: String in ["normal", "hover", "pressed", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.72, 0.45, 0.04, 0.9) if st != "disabled" else Color(0.2, 0.5, 0.25, 0.85)
+		if st == "hover":
+			sb.bg_color = sb.bg_color.lightened(0.15)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 18
+		sb.content_margin_right = 18
+		_steal_button.add_theme_stylebox_override(st, sb)
+	_steal_button.add_theme_color_override("font_disabled_color", Color.WHITE)
+	_steal_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_steal_button.pressed.connect(func() -> void: steal_pressed.emit())
+	_steal_button.visible = false
+	root.add_child(_steal_button)
+
+	_power_button = Button.new()
+	_power_button.focus_mode = Control.FOCUS_NONE
+	_power_button.add_theme_font_size_override("font_size", 20)
+	_power_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_power_button.pressed.connect(func() -> void: power_pressed.emit())
+	_power_button.visible = false
+	root.add_child(_power_button)
+	set_power(false, false)
+
+	_bullpen_button = Button.new()
+	_bullpen_button.focus_mode = Control.FOCUS_NONE
+	_bullpen_button.add_theme_font_size_override("font_size", 20)
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.12, 0.3, 0.6, 0.9) if st != "hover" else Color(0.18, 0.4, 0.75, 0.92)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		_bullpen_button.add_theme_stylebox_override(st, sb)
+	_bullpen_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_bullpen_button.pressed.connect(func() -> void: bullpen_pressed.emit())
+	_bullpen_button.visible = false
+	root.add_child(_bullpen_button)
+
+	_bunt_button = Button.new()
+	_bunt_button.focus_mode = Control.FOCUS_NONE
+	_bunt_button.add_theme_font_size_override("font_size", 20)
+	_bunt_button.pressed.connect(func() -> void: bunt_pressed.emit())
+	_bunt_button.visible = false
+	root.add_child(_bunt_button)
+
+	_pickoff_button = Button.new()
+	_pickoff_button.focus_mode = Control.FOCUS_NONE
+	_pickoff_button.add_theme_font_size_override("font_size", 20)
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.04, 0.07, 0.12, 0.78) if st != "hover" else Color(0.1, 0.14, 0.22, 0.85)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		_pickoff_button.add_theme_stylebox_override(st, sb)
+	_pickoff_button.pressed.connect(func() -> void: pickoff_pressed.emit())
+	_pickoff_button.visible = false
+	root.add_child(_pickoff_button)
+
+	_chart = PitchChart.new()
+	_chart.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chart.visible = false
+	root.add_child(_chart)
 	apply_layout(false, false)
 
 
@@ -249,10 +438,64 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_touch = touch
 	var m := 16.0 if portrait else 24.0
 	_top_left.position = Vector2(m, m if portrait else 20.0)
+	_scorebug.position = Vector2(m, m if portrait else 20.0)
+	_matchup_label.position = _scorebug.position + Vector2(2, 98)
+	_line_holder.offset_top = 260.0 if portrait else 130.0
 	_count_label.add_theme_font_size_override("font_size", 28 if portrait else 30)
 	_stats_label.add_theme_font_size_override("font_size", 16 if portrait else 18)
 
 	_pause_button.visible = touch or portrait
+	_sync_settings_visible()
+	if portrait:
+		# 直式：好球帶外側就在按鈕旁邊，點外角球會誤觸，改放到畫面下方的地面上
+		_steal_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_steal_button.offset_left = m
+		_steal_button.offset_right = m + 130.0
+		_steal_button.offset_top = -200.0
+		_steal_button.offset_bottom = -144.0
+		# 左下是球種清單
+		_pickoff_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_pickoff_button.offset_left = -m - 130.0
+		_pickoff_button.offset_right = -m
+		_pickoff_button.offset_top = -262.0
+		_pickoff_button.offset_bottom = -206.0
+		for b: Button in [_power_button, _bullpen_button]:
+			b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+			b.offset_left = -m - 130.0
+			b.offset_right = -m
+			b.offset_top = -200.0
+			b.offset_bottom = -144.0
+		_bunt_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_bunt_button.offset_left = -m - 130.0
+		_bunt_button.offset_right = -m
+		_bunt_button.offset_top = -262.0
+		_bunt_button.offset_bottom = -206.0
+	else:
+		_steal_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+		_steal_button.offset_left = -m - (130.0 if touch else 170.0)
+		_steal_button.offset_right = -m
+		_steal_button.offset_top = 40.0
+		_steal_button.offset_bottom = 96.0
+		_pickoff_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+		_pickoff_button.offset_left = _steal_button.offset_left
+		_pickoff_button.offset_right = -m
+		_pickoff_button.offset_top = 40.0
+		_pickoff_button.offset_bottom = 96.0
+		for b: Button in [_power_button, _bullpen_button]:
+			b.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+			b.offset_left = _steal_button.offset_left
+			b.offset_right = -m
+			b.offset_top = -30.0
+			b.offset_bottom = 22.0
+		_bunt_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+		_bunt_button.offset_left = _steal_button.offset_left
+		_bunt_button.offset_right = -m
+		_bunt_button.offset_top = -92.0
+		_bunt_button.offset_bottom = -40.0
+	_chart.offset_left = -m - 140.0
+	_chart.offset_right = -m
+	_chart.offset_top = 110.0
+	_chart.offset_bottom = 110.0 + 160.0
 	_pause_button.offset_left = -m - (84.0 if portrait else 96.0)
 	_pause_button.offset_right = -m
 	_pause_button.offset_top = m
@@ -358,7 +601,9 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	set_role(_pitching)
 
 
-const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
+const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
+const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　E / 右鍵 觸擊　G 盜壘　WASD 移動站位\n守備時點一下快轉　1 / 2 / 3 難度　H 進壘點提示　Z 好球帶　Esc 暫停"
+const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時點一下快轉　Z 好球帶　Esc 暫停"
 const HELP_BAT_TOUCH := "點一下畫面＝往點的位置揮棒，點的那一刻就是揮棒時機\n右上「暫停」可以換難度、左右打與投手"
 const HELP_PITCH_TOUCH := "點左下選球種　點畫面瞄準進壘點並開始投球\n時機條跑到綠色區再點一下出手　右上「暫停」可換設定"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
@@ -369,7 +614,10 @@ func set_role(pitching: bool) -> void:
 	if _touch:
 		_help_label.text = HELP_PITCH_TOUCH if pitching else HELP_BAT_TOUCH
 	else:
-		_help_label.text = HELP_PITCH if pitching else HELP_BAT
+		if _game:
+			_help_label.text = HELP_GAME_PITCH if pitching else HELP_GAME_BAT
+		else:
+			_help_label.text = HELP_PITCH if pitching else HELP_BAT
 	if not pitching:
 		_meter.visible = false
 		_pitch_menu.visible = false
@@ -462,6 +710,103 @@ func set_stats(st: Dictionary, pitching := false) -> void:
 	_stats_label.text = "打席 %d　打擊率 %s　安打 %d　全壘打 %d\n三振 %d　保送 %d　平均擊球初速 %s mph" % [st["pa"], avg, st["hits"], st["hr"], st["k"], st["bb"], ev]
 
 
+## 全壘打大賽：左上角改顯示全壘打數與剩下的出局數。
+func set_derby(hr: int, outs: int, max_outs: int, longest: float, best: int) -> void:
+	_count_label.text = "全壘打 %d　　出局 %d / %d" % [hr, outs, max_outs]
+	_stats_label.text = "最遠 %s　最佳紀錄 %d 支" % ["--" if longest <= 0.0 else "%d ft" % roundi(longest), best]
+
+
+## 強力揮棒開關：visible = 現在是玩家打擊，on = 已經開啟。
+func set_power(visible: bool, on: bool) -> void:
+	_power_button.visible = visible
+	reticle.power = on
+	var keys := "" if _touch or _portrait else "（Q）"
+	_power_button.text = ("強打：開" if on else "強打：關") + keys
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.85, 0.42, 0.05, 0.92) if on else Color(0.04, 0.07, 0.12, 0.72)
+		if st == "hover":
+			sb.bg_color = sb.bg_color.lightened(0.12)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		_power_button.add_theme_stylebox_override(st, sb)
+
+
+## 配球圖：pitches 見 PitchChart；直式畫面沒有空間就不顯示。
+func set_pitch_chart(pitches: Array, plate_half: float, zone: Vector2) -> void:
+	_chart.pitches = pitches
+	_chart.plate_half = plate_half
+	_chart.zone = zone
+	_chart.queue_redraw()
+
+
+## 每幀呼叫：擊球數據面板出現時讓位（矮的畫面兩個會疊在一起）。
+func sync_chart() -> void:
+	_chart.visible = not _chart.pitches.is_empty() and not _portrait and not _hit_panel.visible
+
+
+var _bunt_style := -1
+
+
+func set_bunt(visible: bool, on: bool) -> void:
+	_bunt_button.visible = visible
+	if _bunt_style == int(on):
+		_bunt_button.text = ("觸擊中" if on else "觸擊") + ("" if _touch or _portrait else "（E）")
+		return
+	_bunt_style = int(on)
+	_bunt_button.text = ("觸擊中" if on else "觸擊") + ("" if _touch or _portrait else "（E）")
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.05, 0.45, 0.55, 0.92) if on else Color(0.04, 0.07, 0.12, 0.72)
+		if st == "hover":
+			sb.bg_color = sb.bg_color.lightened(0.12)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		_bunt_button.add_theme_stylebox_override(st, sb)
+
+
+func set_pickoff(visible: bool) -> void:
+	_pickoff_button.visible = visible
+	_pickoff_button.text = "牽制" if _touch or _portrait else "牽制（F）"
+
+
+## 換投鍵：投手開始累了、而且牛棚還有 left 位投手時顯示。
+func set_bullpen(visible: bool, left: int) -> void:
+	_bullpen_button.visible = visible
+	_bullpen_button.text = "換投（剩 %d）%s" % [left, "" if _touch or _portrait else " C"]
+
+
+## 盜壘鍵：can = 現在可以喊盜壘，running = 這一球已經要跑了。
+func set_steal(can: bool, running: bool) -> void:
+	_steal_button.visible = can or running
+	_steal_button.disabled = running
+	_steal_button.text = "跑者起跑！" if running else ("盜壘" if _touch or _portrait else "盜壘（G）")
+
+
+## 精彩重播時在右上角顯示 REPLAY，並提示可以跳過。
+func set_replay(on: bool) -> void:
+	if _replay_label == null and not on:
+		return
+	if _replay_label == null:
+		_replay_label = Label.new()
+		_replay_label.text = "● REPLAY　精彩重播（點一下跳過）"
+		_replay_label.add_theme_font_size_override("font_size", 26)
+		_replay_label.add_theme_color_override("font_color", Color("f87171"))
+		_replay_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_replay_label.add_theme_constant_override("outline_size", 8)
+		_replay_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_replay_label.offset_left = -300
+		_replay_label.offset_right = 300
+		_replay_label.offset_top = -170
+		_replay_label.offset_bottom = -130
+		_replay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_root.add_child(_replay_label)
+	_replay_label.visible = on
+	_hit_panel.visible = _hit_panel.visible and not on
+
+
 func set_settings(text: String) -> void:
 	_settings_label.text = text
 
@@ -498,6 +843,111 @@ func show_banner(text: String, color: Color, sub := "", big := false) -> void:
 	_banner_tween.chain().tween_interval(1.6 if big else 1.0)
 	_banner_tween.chain().tween_property(_banner, "modulate:a", 0.0, 0.35)
 	_banner_tween.parallel().tween_property(_sub_banner, "modulate:a", 0.0, 0.35)
+
+
+## 比賽模式：用記分板取代練習模式的球數與統計面板。
+func set_game_mode(on: bool) -> void:
+	_game = on
+	_scorebug.visible = on
+	_matchup_label.visible = on
+	_top_left.visible = not on
+	_sync_settings_visible()
+	set_role(_pitching)
+
+
+## 直式比賽時上方已經有記分板跟對戰資訊，放不下設定，改到暫停選單看。
+func _sync_settings_visible() -> void:
+	_settings_label.visible = not (_game and _portrait)
+
+
+## data：short、colors、score、inning、top、batting、bases（三個 bool）、balls、strikes、outs。
+func set_scoreboard(data: Dictionary, matchup: String) -> void:
+	_scorebug.data = data
+	_scorebug.queue_redraw()
+	_matchup_label.text = matchup
+
+
+## 畫面上方跳出一行短提示（出局、得分），往上飄後消失。同時跳好幾個會往下排。
+func popup(text: String, color: Color) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 40 if not _portrait else 32)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l.add_theme_constant_override("outline_size", 10)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	l.offset_left = -200
+	l.offset_right = 200
+	var y := (300.0 if _portrait else 150.0) + _popup_y
+	_popup_y = fmod(_popup_y + 48.0, 144.0)
+	l.offset_top = y
+	l.offset_bottom = y + 56
+	l.pivot_offset = Vector2(200, 28)
+	l.scale = Vector2.ONE * 1.5
+	_root.add_child(l)
+	var tw := l.create_tween().set_ignore_time_scale()
+	tw.tween_property(l, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.7)
+	tw.tween_property(l, "modulate:a", 0.0, 0.4)
+	tw.parallel().tween_property(l, "position:y", l.position.y - 30.0, 0.4)
+	tw.tween_callback(l.queue_free)
+
+
+## 逐局比分表，顯示 duration 秒後淡出。
+func show_line_score(data: Dictionary, duration: float) -> void:
+	for c in _line_holder.get_children():
+		c.queue_free()
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.05, 0.1, 0.85)
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(14)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(line_score_grid(data, 20 if not _portrait else 15))
+	_line_holder.add_child(panel)
+	_line_holder.modulate.a = 1.0
+	if _line_tween:
+		_line_tween.kill()
+	_line_tween = create_tween().set_ignore_time_scale()
+	_line_tween.tween_interval(duration)
+	_line_tween.tween_property(_line_holder, "modulate:a", 0.0, 0.5)
+
+
+## 逐局比分的表格（選單的比賽結束畫面也用這個）。
+static func line_score_grid(data: Dictionary, font_size: int) -> GridContainer:
+	var n: int = data["innings"]
+	var grid := GridContainer.new()
+	grid.columns = n + 4
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 6)
+	var cell := func(text: String, color := Color.WHITE, bold := false) -> void:
+		var l := Label.new()
+		l.text = text
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.custom_minimum_size = Vector2(font_size * 1.3, 0)
+		l.add_theme_font_size_override("font_size", font_size + (4 if bold else 0))
+		l.add_theme_color_override("font_color", color)
+		grid.add_child(l)
+	cell.call("", Color.WHITE)
+	for i in n:
+		cell.call(str(i + 1), Color(1, 1, 1, 0.6))
+	cell.call("R", Color("fbbf24"))
+	cell.call("H", Color(1, 1, 1, 0.6))
+	cell.call("E", Color(1, 1, 1, 0.6))
+	for t in 2:
+		cell.call(data["names"][t], (data["colors"][t] as Color).lightened(0.35))
+		var line: Array = data["line"][t]
+		for i in n:
+			var text := str(line[i]) if i < line.size() else ""
+			if text == "" and t == 1 and i == n - 1 and data.get("final", false):
+				text = "X"   # 主隊領先，最後半局不用打
+			cell.call(text, Color.WHITE)
+		cell.call(str(data["score"][t]), Color("fbbf24"), true)
+		cell.call(str(data["hits"][t]))
+		cell.call(str(data["errors"][t]))
+	return grid
 
 
 func flash(strength := 0.6) -> void:

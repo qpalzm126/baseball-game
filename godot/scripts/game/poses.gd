@@ -127,3 +127,140 @@ static func batter(side: float, load: float, swing: float, follow: float, grip_b
 	pose["elbow_" + lead] = pelvis + Vector3(p * 0.6, 0.2, -0.3)
 	pose["elbow_" + back] = pelvis + Vector3(-p * 0.6, -0.1, 0.1)
 	return pose
+
+
+# ---------------------------------------------------------------- 守備與跑壘
+# 以下姿勢的座標都是角色本地座標（-Z 朝前、+X 是右手邊），手套戴在左手。
+
+## 野手的準備姿勢。crouch：0 站直 – 1 壓低；sway：原地小幅晃動的相位。
+static func ready(crouch: float, sway: float) -> Dictionary:
+	var bob := sin(sway) * 0.01
+	var y := lerpf(0.95, 0.78, crouch) + bob
+	return {
+		"pelvis": Vector3(0.0, y, 0.04 * crouch),
+		"chest_tilt": lerpf(0.08, 0.5, crouch),
+		"head_pitch": -lerpf(0.0, 0.35, crouch),
+		"foot_l": Vector3(-0.24 - 0.08 * crouch, 0.0, -0.04),
+		"foot_r": Vector3(0.24 + 0.08 * crouch, 0.0, 0.04),
+		"toe_l": Vector3(-0.2, 0, -1),
+		"toe_r": Vector3(0.2, 0, -1),
+		"hand_l": Vector3(-0.14, lerpf(0.95, 0.62, crouch), -0.32),
+		"hand_r": Vector3(0.12, lerpf(0.95, 0.64, crouch), -0.3),
+		"elbow_l": Vector3(-0.5, 0.9, 0.0),
+		"elbow_r": Vector3(0.5, 0.9, 0.0),
+		"glove_hand": "l",
+	}
+
+
+## 跑步。phase 每 1.0 是一個完整的步伐週期（左右腳各一步），amount 0–1 是跑多快（影響步幅與前傾）。
+static func run(phase: float, amount: float, glove := true) -> Dictionary:
+	var a := TAU * phase
+	var f := cos(a)
+	var stride := 0.5 * amount
+	var lift := 0.28 * amount
+	var arm := 0.3 * amount
+	var y := 0.9 - 0.05 * amount + absf(sin(a)) * 0.04 * amount
+	var pose := {
+		"pelvis": Vector3(0.0, y, -0.04 * amount),
+		"pelvis_yaw": 0.12 * f * amount,
+		"chest_yaw": -0.18 * f * amount,
+		"chest_tilt": 0.12 + 0.2 * amount,
+		"head_pitch": -0.1 * amount,
+		"foot_l": Vector3(-0.11, maxf(0.0, -sin(a)) * lift, -f * stride),
+		"foot_r": Vector3(0.11, maxf(0.0, sin(a)) * lift, f * stride),
+		"heel_l": maxf(0.0, f) * 0.06 * amount,
+		"heel_r": maxf(0.0, -f) * 0.06 * amount,
+		"hand_l": Vector3(-0.22, 1.0 + 0.08 * maxf(0.0, -f), f * arm - 0.08),
+		"hand_r": Vector3(0.22, 1.0 + 0.08 * maxf(0.0, f), -f * arm - 0.08),
+		"elbow_l": Vector3(-0.35, 1.1, 0.45),
+		"elbow_r": Vector3(0.35, 1.1, 0.45),
+	}
+	if glove:
+		pose["glove_hand"] = "l"
+	return pose
+
+
+## 接球：手套伸向 glove（本地座標）。低於膝蓋就蹲下去接滾地球，高過頭就跳起來。
+static func catch_ball(glove: Vector3, amount: float) -> Dictionary:
+	var low := clampf((0.7 - glove.y) / 0.6, 0.0, 1.0)
+	var high := clampf((glove.y - 1.9) / 0.6, 0.0, 1.0)
+	var base := ready(low, 0.0)
+	var p: Dictionary = base.duplicate()
+	p["pelvis"] = (base["pelvis"] as Vector3) + Vector3(clampf(glove.x * 0.4, -0.25, 0.25), -0.18 * low * amount + 0.25 * high * amount, -0.08 * low)
+	p["chest_tilt"] = lerpf(float(base["chest_tilt"]), 0.85 * low + 0.05, amount)
+	p["head_pitch"] = lerpf(0.0, -0.6 * low + 0.4 * high, amount)
+	var lifted := 0.22 * high * amount
+	p["foot_l"] = (base["foot_l"] as Vector3) + Vector3(0, lifted, 0)
+	p["foot_r"] = (base["foot_r"] as Vector3) + Vector3(0, lifted, 0)
+	p["hand_l"] = (base["hand_l"] as Vector3).lerp(glove, amount)
+	p["hand_r"] = (base["hand_r"] as Vector3).lerp(glove + Vector3(0.12, 0.05, 0.05), amount * 0.8)
+	p["elbow_l"] = Vector3(-0.6, glove.y - 0.2, 0.2)
+	return p
+
+
+## 傳球：u 從 0（手往後拉）到 1（出手後收尾）。面向傳球方向。
+static func throw_ball(u: float) -> Dictionary:
+	var k := clampf(u, 0.0, 1.0)
+	var back := Vector3(0.42, 1.55, 0.35)
+	var rel := Vector3(0.18, 1.6, -0.45)
+	var finish := Vector3(-0.2, 0.95, -0.55)
+	var hand: Vector3 = back.lerp(rel, smoothstep(0.0, 0.55, k)).lerp(finish, smoothstep(0.55, 1.0, k))
+	var twist := lerpf(0.9, -0.5, smoothstep(0.1, 0.8, k))
+	return {
+		"pelvis": Vector3(0.0, 0.9 - 0.06 * k, -0.15 * k),
+		"pelvis_yaw": twist * 0.6,
+		"chest_yaw": twist,
+		"chest_tilt": 0.1 + 0.35 * k,
+		"foot_l": Vector3(-0.15, 0.0, -0.45),
+		"foot_r": Vector3(0.2, 0.06 * k, 0.25),
+		"heel_r": 0.1 * k,
+		"toe_l": Vector3(-0.1, 0, -1),
+		"toe_r": Vector3(0.6, 0, -1),
+		"hand_r": hand,
+		"hand_l": Vector3(-0.32, 1.2 - 0.3 * k, -0.35 + 0.4 * k),
+		"elbow_r": Vector3(0.75, 1.5, 0.2),
+		"elbow_l": Vector3(-0.6, 1.0, 0.0),
+		"glove_hand": "l",
+	}
+
+
+## 捕手蹲捕，手套對準 glove（本地座標）。
+static func squat(glove: Vector3) -> Dictionary:
+	return {
+		"pelvis": Vector3(0.0, 0.52, 0.08),
+		"chest_tilt": 0.32,
+		"head_pitch": 0.15,
+		"foot_l": Vector3(-0.34, 0.0, 0.05),
+		"foot_r": Vector3(0.34, 0.0, 0.05),
+		"heel_l": 0.06,
+		"heel_r": 0.06,
+		"toe_l": Vector3(-0.35, 0, -1),
+		"toe_r": Vector3(0.35, 0, -1),
+		"hand_l": glove,
+		"hand_r": Vector3(0.22, 0.55, -0.1),
+		"elbow_l": Vector3(-0.6, 0.6, -0.2),
+		"elbow_r": Vector3(0.5, 0.5, 0.2),
+		"glove_hand": "l",
+	}
+
+
+## 兩個姿勢之間內插（位置用 lerp、角度用線性內插），w = 0 是 a、1 是 b。
+static func blend(a: Dictionary, b: Dictionary, w: float) -> Dictionary:
+	if w <= 0.0:
+		return a
+	if w >= 1.0:
+		return b
+	var out := a.duplicate()
+	for k in b:
+		var vb: Variant = b[k]
+		if not a.has(k):
+			out[k] = vb
+			continue
+		var va: Variant = a[k]
+		if va is Vector3 and vb is Vector3:
+			out[k] = (va as Vector3).lerp(vb, w)
+		elif (va is float or va is int) and (vb is float or vb is int):
+			out[k] = lerpf(float(va), float(vb), w)
+		else:
+			out[k] = vb if w > 0.5 else va
+	return out
