@@ -35,7 +35,11 @@ const PLATE_HALF := 0.216
 const ZONE_BOTTOM := 0.48
 const ZONE_TOP := 1.07
 const CATCHER_Z := 0.95
-const WAIT_TIME := 1.2
+const WAIT_TIME := 1.2          # 新打者上場到投手開始動作
+const WAIT_TIME_NEXT_PITCH := 0.7
+const TAKE_HOLD := 0.75
+const SWING_MISS_HOLD := 1.1   # 比沒揮棒久：留時間看揮空的原因
+const FOUL_HOLD := 1.0
 const RELEASE_TIME := 1.0
 const BAT_CAM_POS := Vector3(0.32, 1.78, 4.1)
 const BAT_CAM_LOOK := Vector3(0.12, 0.92, RUBBER_Z)
@@ -785,7 +789,7 @@ func _process(delta: float) -> void:
 		State.WAIT:
 			if autoplay and state_time >= 0.3 and state_time - delta < 0.3 and _can_call_steal() and (force_steal or randf() < 0.3):
 				_call_steal()
-			if role == Role.BAT and state_time > (0.7 if kind == GameKind.DERBY else WAIT_TIME):
+			if role == Role.BAT and state_time > _wait_time():
 				if not _cpu_pickoff():
 					_enter(State.WINDUP)
 		State.WINDUP:
@@ -1028,6 +1032,12 @@ func _show_cross_marker() -> void:
 	cross_marker.visible = true
 
 
+func _wait_time() -> float:
+	if kind == GameKind.DERBY:
+		return 0.7
+	return WAIT_TIME if balls + strikes == 0 else WAIT_TIME_NEXT_PITCH
+
+
 ## 球通過擊球平面時記錄揮棒時機，揮空時告訴玩家差在哪裡。
 func _note_miss_timing() -> void:
 	if made_contact or bunting:
@@ -1035,14 +1045,12 @@ func _note_miss_timing() -> void:
 	if not swung:
 		miss_note = ""
 		return
-	var bat_ms := 0.0
-	if bat.finished:
-		miss_note = "太早出棒"
+	if bat.finished or bat.t < BatModel.BLEND_TIME:
+		miss_note = "太早出棒" if bat.finished else "太晚出棒"
+		_show_swing_timing(-INF if bat.finished else INF)
 		return
-	if bat.t < BatModel.BLEND_TIME:
-		miss_note = "太晚出棒"
-		return
-	bat_ms = bat.theta() / bat.angular_speed * 1000.0
+	var bat_ms := bat.theta() / bat.angular_speed * 1000.0
+	_show_swing_timing(bat_ms)
 	var dy := (aim.y - ball.pos.y) * 100.0
 	var parts: Array[String] = []
 	if absf(bat_ms) > 25.0:
@@ -1050,6 +1058,11 @@ func _note_miss_timing() -> void:
 	if absf(dy) > 3.0:
 		parts.append("揮棒位置偏%s %d cm" % ["高" if dy > 0 else "低", absi(roundi(dy))])
 	miss_note = "、".join(parts)
+
+
+func _show_swing_timing(ms: float) -> void:
+	if role == Role.BAT:
+		hud.show_timing(ms)
 
 
 func _on_catcher() -> void:
@@ -1075,7 +1088,7 @@ func _on_catcher() -> void:
 		balls += 1
 		title = "壞球"
 		color = Color("93c5fd")
-	result_hold = 1.3
+	result_hold = SWING_MISS_HOLD if swung else TAKE_HOLD
 	if title != "壞球":
 		stats["strike_pitches"] += 1
 	var pitch_t := state_time
@@ -1194,6 +1207,8 @@ func _apply_contact(res: Dictionary) -> void:
 	trail.width = 0.07
 	trail.color = Color(1.0, 0.93, 0.55, 0.9)
 	_enter(State.IN_PLAY)
+	if not bunt_play:
+		_show_swing_timing(hit["timing_ms"])
 	_update_hit_panel()
 	_chart_pitch(at_contact, "foul" if play["result"] == "foul" else "play")
 	_log(("bunt " if bunt_play else "") + "contact %s ev %.1f mph la %.1f spray %.1f q %.2f timing %+.0f ms → %s %s" % [pitch_key, ev * MPH, hit["la"], hit["spray"], q, hit["timing_ms"], play["result"], play["desc"]])
@@ -1330,7 +1345,7 @@ func _finish_play() -> void:
 		color = Color("fde68a")
 		if strikes < 2:
 			strikes += 1
-		result_hold = 1.3
+		result_hold = FOUL_HOLD
 	else:
 		var is_hit: bool = play["hit"]
 		var runs: int = play["runs"]
@@ -2263,8 +2278,13 @@ func _pitch_button() -> void:
 		sfx.play_whoosh()
 
 
+## 上一球的結果還在畫面上、鏡頭仍是投手視角時，可以先選球種和瞄準下一球。
+func _can_set_up_pitch() -> bool:
+	return state == State.RESULT and not half_break and not made_contact and not play.get("throw_play", false)
+
+
 func _update_pitch_aim() -> void:
-	if state != State.WAIT or mouse_pos.x < 0.0:
+	if not (state == State.WAIT or _can_set_up_pitch()) or mouse_pos.x < 0.0:
 		return    # 開始投球動作之後瞄準點就固定了
 	var o := cam.project_ray_origin(mouse_pos)
 	var d := cam.project_ray_normal(mouse_pos)
@@ -2410,7 +2430,7 @@ func _update_pitch_overlay(r) -> void:
 	var z0 := cam.unproject_position(Vector3(-PLATE_HALF, ZONE_TOP, 0.0))
 	var z1 := cam.unproject_position(Vector3(PLATE_HALF, ZONE_BOTTOM, 0.0))
 	r.zone_rect = Rect2(z0, z1 - z0).abs()
-	r.reticle_visible = state == State.WAIT or state == State.WINDUP
+	r.reticle_visible = state == State.WAIT or state == State.WINDUP or _can_set_up_pitch()
 	r.locked = state == State.WINDUP
 	# 瞄準圈的大小約等於完美出手時的控球誤差範圍
 	var c := Vector3(pitch_aim.x, pitch_aim.y, 0.0)
@@ -2419,7 +2439,7 @@ func _update_pitch_overlay(r) -> void:
 	r.rect = Rect2(a, b - a).abs()
 	r.queue_redraw()
 	hud.set_meter(state == State.WINDUP, meter_value, meter_locked, METER_SWEET)
-	hud.set_pitch_menu_visible(state == State.WAIT or state == State.WINDUP)
+	hud.set_pitch_menu_visible(state == State.WAIT or state == State.WINDUP or _can_set_up_pitch())
 
 
 # ---------------------------------------------------------------- 畫面更新

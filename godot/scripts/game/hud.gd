@@ -96,6 +96,40 @@ class Meter:
 		draw_string(get_theme_default_font(), Vector2(0, y - 14), "出手時機", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
 
 
+## 揮棒時機條：左邊是太早、右邊是太晚，中間綠色區是 ±SWEET_MS 以內。
+class TimingBar:
+	extends Control
+	const RANGE_MS := 80.0
+	const SWEET_MS := 18.0
+	var ms := 0.0
+
+	func _draw() -> void:
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.04, 0.07, 0.12, 0.78)
+		bg.set_corner_radius_all(10)
+		draw_style_box(bg, Rect2(Vector2(-16, -8), size + Vector2(32, 20)))
+		var w := size.x
+		var h := 16.0
+		var y := size.y - h
+		var font := get_theme_default_font()
+		draw_rect(Rect2(0, y, w, h), Color(0.0, 0.0, 0.0, 0.5))
+		var half := w * 0.5 * SWEET_MS / RANGE_MS
+		draw_rect(Rect2(w * 0.5 - half, y, half * 2.0, h), Color(0.2, 0.75, 0.35, 0.85))
+		draw_rect(Rect2(0, y, w, h), Color(1, 1, 1, 0.5), false, 2.0)
+		var good := absf(ms) <= SWEET_MS
+		var c := Color(0.55, 1.0, 0.55) if good else Color(1.0, 0.85, 0.25)
+		var x := w * (0.5 + 0.5 * clampf(ms / RANGE_MS, -1.0, 1.0))
+		draw_rect(Rect2(x - 3, y - 7, 6, h + 14), c)
+		draw_string(font, Vector2(0, y - 12), "早", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.75))
+		draw_string(font, Vector2(w - 40, y - 12), "晚", HORIZONTAL_ALIGNMENT_RIGHT, 40, 18, Color(1, 1, 1, 0.75))
+		var text := "時機剛好"
+		if absf(ms) > RANGE_MS:
+			text = "太早出棒" if ms < 0.0 else "太晚出棒"
+		elif not good:
+			text = "%s %d ms" % ["早了" if ms < 0.0 else "晚了", absi(roundi(ms))]
+		draw_string(font, Vector2(0, y - 12), text, HORIZONTAL_ALIGNMENT_CENTER, w, 26, c)
+
+
 ## 比賽模式左上角的記分板：兩隊比分、局數、壘包、球數與出局數。
 class Scorebug:
 	extends Control
@@ -158,6 +192,8 @@ signal pitch_selected(index: int)
 
 var reticle: Reticle
 var _meter: Meter
+var _timing: TimingBar
+var _timing_tween: Tween
 var _top_left: PanelContainer
 var _pause_button: Button
 var _steal_button: Button
@@ -320,6 +356,11 @@ func _ready() -> void:
 	_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_meter.visible = false
 	root.add_child(_meter)
+	_timing = TimingBar.new()
+	_timing.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_timing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_timing.modulate.a = 0.0
+	root.add_child(_timing)
 	_pitch_menu = _panel(root)
 	_pitch_menu.anchor_top = 1.0
 	_pitch_menu.anchor_bottom = 1.0
@@ -571,6 +612,10 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_meter.offset_right = mw * 0.5
 	_meter.offset_top = -230.0 if portrait else -190.0
 	_meter.offset_bottom = _meter.offset_top + 60.0
+	_timing.offset_left = -190.0
+	_timing.offset_right = 190.0
+	_timing.offset_top = _meter.offset_top - 20.0
+	_timing.offset_bottom = _timing.offset_top + 58.0
 
 	# 球種選單
 	_pitch_menu.offset_left = m
@@ -629,6 +674,18 @@ func set_meter(show: bool, value: float, locked: float, sweet: float) -> void:
 	_meter.locked = locked
 	_meter.sweet = sweet
 	_meter.queue_redraw()
+
+
+## ms：球棒到擊球點的時間差，負的是太早；超過 TimingBar.RANGE_MS 顯示成完全沒跟上。
+func show_timing(ms: float) -> void:
+	if _timing_tween:
+		_timing_tween.kill()
+	_timing.ms = ms
+	_timing.queue_redraw()
+	_timing.modulate.a = 1.0
+	_timing_tween = create_tween().set_ignore_time_scale()
+	_timing_tween.tween_interval(1.5)
+	_timing_tween.tween_property(_timing, "modulate:a", 0.0, 0.3)
 
 
 func set_pitch_menu_visible(show: bool) -> void:
