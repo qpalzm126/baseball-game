@@ -39,6 +39,9 @@ const WAIT_TIME := 1.2          # 新打者上場到投手開始動作
 const WAIT_TIME_NEXT_PITCH := 0.7
 ## 觸控時瞄準點在手指上方多遠（畫面高度的比例），手指才不會擋住球和瞄準框。
 const TOUCH_AIM_LIFT := 0.12
+## 完美時機：球棒到擊球點的時間差在這麼多毫秒以內，擊球初速乘上 PERFECT_BOOST。
+const PERFECT_MS := 7.0
+const PERFECT_BOOST := 1.05
 const HINT_ALLOWED := [true, true, false]
 const ASSIST_PER_STRIKEOUT := 0.34
 const ASSIST_PER_HIT := 0.5
@@ -1134,7 +1137,7 @@ func _note_miss_timing() -> void:
 
 func _show_swing_timing(ms: float) -> void:
 	if role == Role.BAT:
-		hud.show_timing(ms)
+		hud.show_timing(ms, PERFECT_MS)
 
 
 func _on_catcher() -> void:
@@ -1246,7 +1249,9 @@ func _on_contact(c: Dictionary) -> void:
 		c["rho"] = clampf(float(c["rho"]) * float(d["square"]) + float(d["lift"]), -1.0, 1.0)
 	var res := Contact.resolve(bat, ball.vel, c)
 	if role == Role.BAT:
-		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"])
+		var perfect := absf(float(res["theta"]) / bat.angular_speed) * 1000.0 <= PERFECT_MS
+		res["perfect"] = perfect
+		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (PERFECT_BOOST if perfect else 1.0)
 	_apply_contact(res)
 
 
@@ -1306,11 +1311,17 @@ func _apply_contact(res: Dictionary) -> void:
 	trail.width = 0.07
 	trail.color = Color(1.0, 0.93, 0.55, 0.9)
 	_enter(State.IN_PLAY)
+	if hit.get("perfect", false):
+		hud.popup("完美時機！", Color("fde047"))
+		hud.flash(0.3)
+		shake = 1.0
+		trail.color = Color(1.0, 0.82, 0.2, 1.0)
+		trail.width = 0.11
 	if not bunt_play:
 		_show_swing_timing(hit["timing_ms"])
 	_update_hit_panel()
 	_chart_pitch(at_contact, "foul" if play["result"] == "foul" else "play")
-	_log(("bunt " if bunt_play else "") + "contact %s ev %.1f mph la %.1f spray %.1f q %.2f timing %+.0f ms → %s %s" % [pitch_key, ev * MPH, hit["la"], hit["spray"], q, hit["timing_ms"], play["result"], play["desc"]])
+	_log(("bunt " if bunt_play else "") + ("perfect " if hit.get("perfect", false) else "") + "contact %s ev %.1f mph la %.1f spray %.1f q %.2f timing %+.0f ms → %s %s" % [pitch_key, ev * MPH, hit["la"], hit["spray"], q, hit["timing_ms"], play["result"], play["desc"]])
 	if autoplay:
 		var th := ""
 		for t in play["throws"]:
@@ -1330,7 +1341,8 @@ func _force_contact() -> void:
 	swung = true
 	bat.start(Vector3(0, 0.8, 0), batter_side, _stance())
 	bat.t = BatModel.BLEND_TIME + BatModel.THETA_START / bat.angular_speed
-	var res := {"vel": ball.vel, "spin": ball.spin, "quality": 0.9, "restitution": 0.5, "s": 0.66, "rho": 0.2, "theta": 0.0}
+	var res := {"vel": ball.vel, "spin": ball.spin, "quality": 0.9, "restitution": 0.5, "s": 0.66, "rho": 0.2, "theta": 0.0,
+		"perfect": "--perfect" in OS.get_cmdline_user_args()}
 	_apply_contact(res)
 
 

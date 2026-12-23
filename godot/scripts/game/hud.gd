@@ -119,6 +119,7 @@ class TimingBar:
 	const RANGE_MS := 80.0
 	const SWEET_MS := 18.0
 	var ms := 0.0
+	var perfect_ms := 0.0
 
 	func _draw() -> void:
 		var bg := StyleBoxFlat.new()
@@ -132,14 +133,17 @@ class TimingBar:
 		draw_rect(Rect2(0, y, w, h), Color(0.0, 0.0, 0.0, 0.5))
 		var half := w * 0.5 * SWEET_MS / RANGE_MS
 		draw_rect(Rect2(w * 0.5 - half, y, half * 2.0, h), Color(0.2, 0.75, 0.35, 0.85))
+		var core := w * 0.5 * perfect_ms / RANGE_MS
+		draw_rect(Rect2(w * 0.5 - core, y, core * 2.0, h), Color(1.0, 0.88, 0.25, 0.95))
 		draw_rect(Rect2(0, y, w, h), Color(1, 1, 1, 0.5), false, 2.0)
 		var good := absf(ms) <= SWEET_MS
-		var c := Color(0.55, 1.0, 0.55) if good else Color(1.0, 0.85, 0.25)
+		var perfect := absf(ms) <= perfect_ms
+		var c := Color(1.0, 0.88, 0.25) if perfect else (Color(0.55, 1.0, 0.55) if good else Color(1.0, 0.85, 0.25))
 		var x := w * (0.5 + 0.5 * clampf(ms / RANGE_MS, -1.0, 1.0))
 		draw_rect(Rect2(x - 3, y - 7, 6, h + 14), c)
 		draw_string(font, Vector2(0, y - 12), "早", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.75))
 		draw_string(font, Vector2(w - 40, y - 12), "晚", HORIZONTAL_ALIGNMENT_RIGHT, 40, 18, Color(1, 1, 1, 0.75))
-		var text := "時機剛好"
+		var text := "完美時機！" if perfect else "時機剛好"
 		if absf(ms) > RANGE_MS:
 			text = "太早出棒" if ms < 0.0 else "太晚出棒"
 		elif not good:
@@ -707,10 +711,12 @@ func set_meter(show: bool, value: float, locked: float, sweet: float) -> void:
 
 
 ## ms：球棒到擊球點的時間差，負的是太早；超過 TimingBar.RANGE_MS 顯示成完全沒跟上。
-func show_timing(ms: float) -> void:
+## perfect_ms：完美時機的範圍（前後各這麼多毫秒），在時機條中央畫成金色。
+func show_timing(ms: float, perfect_ms: float) -> void:
 	if _timing_tween:
 		_timing_tween.kill()
 	_timing.ms = ms
+	_timing.perfect_ms = perfect_ms
 	_timing.queue_redraw()
 	_timing.modulate.a = 1.0
 	_timing_tween = create_tween().set_ignore_time_scale()
