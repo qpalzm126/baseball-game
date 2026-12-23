@@ -15,6 +15,7 @@ func _init() -> void:
 	_test_distribution()
 	_test_steals()
 	_test_moments()
+	_test_runner_speed()
 	_test_game_state()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
@@ -185,6 +186,27 @@ func _test_runners() -> void:
 			if float(th["t1"]) <= float(th["t0"]):
 				ok = false
 	expect(ok, "跑者與傳球的時間順序合理")
+
+
+## 腳程：快腿比較早到一壘，盜壘成功率也跟著腳程走（倍率的範圍跟打線資料一樣是 0.96–1.04）。
+func _test_runner_speed() -> void:
+	print("腳程")
+	var first := {}
+	var steals := {}
+	for speed: float in [0.96, 1.04]:
+		PlaySim.runner_speed = {5: speed}
+		first[speed] = float(PlaySim._run(5, 0, 1, PlaySim.BATTER_DELAY, 0.0)["arrive"])
+		steals[speed] = 0
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 3
+		for k in 400:
+			var bases: Array[int] = [5, -1, -1]
+			if PlaySim.steal_play(bases, 1, PlaySim.steal_jump(rng) - 0.45, 1, Vector3(0, 0.8, 1.0), false, rng)["result"] == "sb":
+				steals[speed] += 1
+	PlaySim.runner_speed = {}
+	print("    跑到一壘：慢腿 %.2f 秒、快腿 %.2f 秒；400 次盜二壘成功：慢腿 %d、快腿 %d" % [first[0.96], first[1.04], steals[0.96], steals[1.04]])
+	expect(first[1.04] < first[0.96] - 0.15, "快腿到一壘快 0.15 秒以上")
+	expect(steals[0.96] > 100 and steals[1.04] < 380 and steals[1.04] > steals[0.96] + 100, "腳程明顯影響盜壘，但慢腿不是必死、快腿不是必成")
 
 
 func _forced(k: int, mph: float, la: float, spray: float, bases: Array[int], force: Dictionary) -> Dictionary:

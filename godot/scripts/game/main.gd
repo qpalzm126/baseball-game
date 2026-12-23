@@ -80,7 +80,8 @@ const OPPONENTS := [
 			"hat": Color(0.72, 0.1, 0.13), "gloves": Color(0.72, 0.1, 0.13),
 		},
 		"numbers": [2, 8, 31, 44, 25, 13, 6, 19, 5],
-		"style": "均衡", "mods": {"eye": 1.0, "contact": 1.0, "power": 1.0, "steal": 1.0, "velo": 1.0, "control": 1.0},
+		"names": ["高嘉佑", "方子軒", "石磊", "羅一鳴", "葉承恩", "蘇威", "白宇", "簡廷", "曾立"],
+		"style": "均衡", "mods": {"eye": 1.0, "contact": 1.0, "power": 1.0, "steal": 1.0, "velo": 1.0, "control": 1.0, "speed": 1.0},
 	},
 	{
 		"name": "黑熊", "short": "熊", "color": Color("a16207"),
@@ -90,7 +91,8 @@ const OPPONENTS := [
 			"hat": Color(0.12, 0.12, 0.13), "gloves": Color(0.12, 0.12, 0.13),
 		},
 		"numbers": [34, 12, 50, 27, 3, 22, 17, 41, 11],
-		"style": "強打", "mods": {"eye": 0.9, "contact": 0.94, "power": 1.07, "steal": 0.5, "velo": 0.99, "control": 1.1},
+		"names": ["江河", "雷鎮東", "莊厚德", "郭鐵山", "馬大維", "范剛", "杜漢", "邱石", "戴勇"],
+		"style": "強打", "mods": {"eye": 0.9, "contact": 0.94, "power": 1.07, "steal": 0.5, "velo": 0.99, "control": 1.1, "speed": 0.985},
 	},
 	{
 		"name": "綠隼", "short": "隼", "color": Color("16a34a"),
@@ -100,7 +102,8 @@ const OPPONENTS := [
 			"hat": Color(0.06, 0.45, 0.22), "gloves": Color(0.06, 0.45, 0.22),
 		},
 		"numbers": [7, 1, 4, 18, 26, 9, 14, 21, 3],
-		"style": "速度", "mods": {"eye": 1.1, "contact": 1.06, "power": 0.93, "steal": 2.6, "velo": 0.98, "control": 1.0},
+		"names": ["柳迅", "燕青", "沈飛", "凌雲", "池遠", "祁風", "穆安", "童捷", "夏羽"],
+		"style": "速度", "mods": {"eye": 1.1, "contact": 1.06, "power": 0.93, "steal": 2.6, "velo": 0.98, "control": 1.0, "speed": 1.02},
 	},
 	{
 		"name": "紫龍", "short": "龍", "color": Color("7c3aed"),
@@ -110,7 +113,8 @@ const OPPONENTS := [
 			"hat": Color(0.36, 0.2, 0.55), "gloves": Color(0.95, 0.75, 0.2),
 		},
 		"numbers": [18, 5, 30, 55, 8, 16, 2, 24, 6],
-		"style": "王牌投手", "mods": {"eye": 1.0, "contact": 0.98, "power": 0.98, "steal": 0.8, "velo": 1.04, "control": 0.7},
+		"names": ["段雲", "慕容楓", "歐陽烈", "上官青", "鍾離", "華岳", "秦川", "韓墨", "顏朔"],
+		"style": "王牌投手", "mods": {"eye": 1.0, "contact": 0.98, "power": 0.98, "steal": 0.8, "velo": 1.04, "control": 0.7, "speed": 1.0},
 	},
 ]
 const HOME_TEAM := {
@@ -121,23 +125,44 @@ const HOME_TEAM := {
 			"hat": Color(0.07, 0.13, 0.32), "gloves": Color(0.85, 0.85, 0.88),
 		},
 		"numbers": [1, 7, 27, 10, 33, 23, 9, 15, 4],
+		"names": ["林翔", "陳以安", "張浩然", "王震", "黃柏鈞", "李哲", "吳冠宇", "周岳", "許小飛"],
 	}
 ## 比賽中的兩隊：[客隊（電腦對手）, 主隊（玩家）]。
 var teams_def: Array = [OPPONENTS[0], HOME_TEAM]
 var opponent := 0
 var _built_opponent := 0
-## 電腦打線：左右打、選球眼（越高越不追壞球）、擊球準度、力量（乘在揮棒速度上）。
+## 電腦打線：左右打、選球眼（越高越不追壞球）、擊球準度、力量（乘在揮棒速度上）、腳程（乘在跑壘極速上）。
 const CPU_LINEUP := [
-	{"side": -1, "eye": 1.25, "contact": 1.15, "power": 0.93},
-	{"side": 1, "eye": 1.1, "contact": 1.08, "power": 0.97},
-	{"side": -1, "eye": 1.15, "contact": 1.12, "power": 1.05},
-	{"side": 1, "eye": 0.95, "contact": 1.0, "power": 1.1},
-	{"side": 1, "eye": 0.9, "contact": 0.98, "power": 1.07},
-	{"side": -1, "eye": 1.0, "contact": 0.95, "power": 1.0},
-	{"side": 1, "eye": 0.9, "contact": 0.92, "power": 0.98},
-	{"side": 1, "eye": 0.85, "contact": 0.9, "power": 0.95},
-	{"side": -1, "eye": 0.85, "contact": 0.88, "power": 0.92},
+	{"side": -1, "eye": 1.25, "contact": 1.15, "power": 0.93, "speed": 1.034},
+	{"side": 1, "eye": 1.1, "contact": 1.08, "power": 0.97, "speed": 1.017},
+	{"side": -1, "eye": 1.15, "contact": 1.12, "power": 1.05, "speed": 1.0},
+	{"side": 1, "eye": 0.95, "contact": 1.0, "power": 1.1, "speed": 0.972},
+	{"side": 1, "eye": 0.9, "contact": 0.98, "power": 1.07, "speed": 0.977},
+	{"side": -1, "eye": 1.0, "contact": 0.95, "power": 1.0, "speed": 1.0},
+	{"side": 1, "eye": 0.9, "contact": 0.92, "power": 0.98, "speed": 1.006},
+	{"side": 1, "eye": 0.85, "contact": 0.9, "power": 0.95, "speed": 0.966},
+	{"side": -1, "eye": 0.85, "contact": 0.88, "power": 0.92, "speed": 1.028},
 ]
+## 玩家的打線。power 乘在擊球初速上，contact 乘在擊球判定的寬度上，speed 乘在跑壘極速上。
+## 平均值都接近 1.0：整隊的強度不變，只是每一棒的打法不一樣。
+## 腳程的範圍比較窄：盜壘成功率對它很敏感（0.96 約四成、1.04 約九成）。
+const HOME_LINEUP := [
+	{"power": 0.94, "contact": 1.12, "speed": 1.04},
+	{"power": 0.97, "contact": 1.08, "speed": 1.017},
+	{"power": 1.04, "contact": 1.06, "speed": 1.0},
+	{"power": 1.09, "contact": 0.92, "speed": 0.972},
+	{"power": 1.06, "contact": 0.95, "speed": 0.977},
+	{"power": 1.0, "contact": 1.0, "speed": 1.0},
+	{"power": 0.98, "contact": 0.98, "speed": 1.011},
+	{"power": 0.98, "contact": 0.94, "speed": 0.96},
+	{"power": 0.94, "contact": 0.95, "speed": 1.034},
+]
+## 腳程倍率換算成跟力量、接觸同一把尺再評等級。
+const SPEED_GRADE_SCALE := 1.75
+## 電腦跑者盜壘的意願 ∝ 腳程的這個次方：1.04 的快腿約 1.6 倍，0.96 的慢腿約 0.6 倍。
+const CPU_STEAL_SPEED_POWER := 12.0
+## 能力倍率對應的等級：倍率 ≥ 門檻就是那一級，由高到低比對。
+const GRADES := [[1.07, "S"], [1.03, "A"], [0.99, "B"], [0.95, "C"], [0.0, "D"]]
 
 ## 打者在打擊區內可以移動的範圍（公尺，相對預設站位）。
 ## x：負 = 靠近本壘板，正 = 站遠；y：負 = 往投手方向（站前面），正 = 往捕手方向（站後面）。
@@ -521,6 +546,10 @@ func _setup_plate_appearance() -> void:
 		if balls + strikes == 0:
 			_log("up: team %d slot %d — %s" % [game.batting_team(), game.current_batter(), _today_text(game.batting_team(), game.current_batter())])
 	var slot := _batter_slot()
+	PlaySim.runner_speed = {}
+	if game:
+		for s in 9:
+			PlaySim.runner_speed[s] = _hitter(game.batting_team(), s)["speed"]
 	if role == Role.PITCH:
 		pitcher_hand = pref_pitcher_hand
 		batter_side = int(CPU_LINEUP[slot]["side"]) if game else pref_batter_side
@@ -1178,7 +1207,10 @@ func _try_swing() -> void:
 
 
 func _on_contact(c: Dictionary) -> void:
-	_apply_contact(Contact.resolve(bat, ball.vel, c))
+	var res := Contact.resolve(bat, ball.vel, c)
+	if role == Role.BAT:
+		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"])
+	_apply_contact(res)
 
 
 func _apply_contact(res: Dictionary) -> void:
@@ -1675,8 +1707,11 @@ func _can_call_steal() -> bool:
 	return state == State.WAIT or (state == State.RESULT and not half_break) or (state == State.WINDUP and state_time < 0.15)
 
 
+## 玩家擊球判定寬度的倍率：強力揮棒比較難碰到球，接觸型的打者比較容易。
 func _power_forgive() -> float:
-	return POWER_FORGIVE if power_swing and role == Role.BAT else 1.0
+	if role != Role.BAT:
+		return 1.0
+	return (POWER_FORGIVE if power_swing else 1.0) * float(_my_hitter()["contact"])
 
 
 func _can_bunt() -> bool:
@@ -1806,7 +1841,8 @@ func _cpu_steal() -> void:
 	var b := _steal_candidate()
 	if b < 0 or game.outs >= 2 or (balls == 3 and strikes == 2):
 		return
-	if rng.randf() < (0.11 if b == 1 else 0.035) * float(teams_def[0]["mods"]["steal"]) * pow(0.5, pickoffs_pa):
+	var legs := pow(float(_hitter(GameState.AWAY, game.bases[b - 1])["speed"]), CPU_STEAL_SPEED_POWER)
+	if rng.randf() < (0.11 if b == 1 else 0.035) * float(teams_def[0]["mods"]["steal"]) * legs * pow(0.5, pickoffs_pa):
 		steal_from = b
 		steal_jump = PlaySim.steal_jump(rng) + 0.1 * mini(pickoffs_pa, 2)
 		hud.popup("跑者起跑了！", Color("fbbf24"))
@@ -2165,8 +2201,8 @@ func _refresh_hud() -> void:
 			"colors": [teams_def[0]["color"], teams_def[1]["color"]],
 			"score": game.score, "inning": game.inning, "top": game.top, "batting": bt,
 			"bases": occupied, "balls": balls, "strikes": strikes, "outs": mini(game.outs, 2),
-		}, "%s 第 %d 棒　#%s　%s\n%s\n%s投手　用球數 %d%s" % [teams_def[bt]["name"], slot + 1, squad.number_of(bt, slot), "右打" if batter_side > 0 else "左打",
-			_today_text(bt, slot), teams_def[1 - bt]["short"], pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
+		}, "%s 第 %d 棒　#%s %s　%s\n%s\n%s\n%s投手　用球數 %d%s" % [teams_def[bt]["name"], slot + 1, squad.number_of(bt, slot), teams_def[bt]["names"][slot], "右打" if batter_side > 0 else "左打",
+			_ratings_text(bt, slot), _today_text(bt, slot), teams_def[1 - bt]["short"], pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
 	if menu:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
@@ -2460,6 +2496,35 @@ func _finalize_player_pitch() -> void:
 
 ## AI 打者在出手瞬間「看」這一球：決定要不要揮、揮的時機和位置。
 ## 它以為每一球都是速球的軌跡和上一球的速度，所以變化球的位移和速差會騙到它。
+## 某一隊某一棒的能力倍率：{"power", "contact", "speed"}。電腦隊已經乘上球隊風格。
+func _hitter(team: int, slot: int) -> Dictionary:
+	if team == GameState.HOME:
+		return HOME_LINEUP[slot]
+	var base: Dictionary = CPU_LINEUP[slot]
+	var mods: Dictionary = teams_def[0]["mods"]
+	return {"power": float(base["power"]) * float(mods["power"]), "contact": float(base["contact"]) * float(mods["contact"]),
+		"speed": float(base["speed"]) * float(mods["speed"])}
+
+
+## 玩家這一棒的能力（練習模式與全壘打大賽是平均值，每一球條件都一樣）。
+func _my_hitter() -> Dictionary:
+	if game == null:
+		return {"power": 1.0, "contact": 1.0, "speed": 1.0}
+	return HOME_LINEUP[_batter_slot()]
+
+
+static func _grade(mult: float) -> String:
+	for g in GRADES:
+		if mult >= float(g[0]):
+			return g[1]
+	return "D"
+
+
+func _ratings_text(team: int, slot: int) -> String:
+	var h := _hitter(team, slot)
+	return "力量 %s　接觸 %s　腳程 %s" % [_grade(h["power"]), _grade(h["contact"]), _grade(1.0 + (float(h["speed"]) - 1.0) * SPEED_GRADE_SCALE)]
+
+
 ## 目前 AI 打者的能力（練習模式是平均值）。
 func _ai_rating() -> Dictionary:
 	if game == null:

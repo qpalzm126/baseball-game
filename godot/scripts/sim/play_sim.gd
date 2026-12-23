@@ -522,7 +522,7 @@ static func _back_run(id: int, base: int, steal: Dictionary, turn: float) -> Dic
 
 ## 跑者在 start 從離壘 lead 公尺的地方往下一個壘跑，turn 秒時停下來折返原壘。
 static func _retreat(id: int, base: int, start: float, lead: float, turn: float) -> Dictionary:
-	var d0 := minf(BASE_DIST, lead + run_dist(maxf(0.0, turn - start), RUN_VMAX, RUN_ACC))
+	var d0 := minf(BASE_DIST, lead + run_dist(maxf(0.0, turn - start), _vmax(id), RUN_ACC))
 	return {"id": id, "from": base, "to": base, "start": start, "arrive": turn + 0.25 + d0 / 7.0,
 		"out": false, "out_time": -1.0, "scored": false, "lead": lead, "back": d0, "turn": turn}
 
@@ -605,20 +605,27 @@ static func _ground_rule(play: Dictionary, bases: Array[int], batter: int, path:
 	play["ball_end"] = int(path["stop_index"])
 
 
+## 每個跑者（id）的腳程倍率，乘在極速上；沒列的是 1.0。由呼叫端在模擬之前設好。
+static var runner_speed := {}
+
+
+static func _vmax(id: int) -> float:
+	return RUN_VMAX * float(runner_speed.get(id, 1.0))
+
+
 ## 跑者紀錄。lead：出發時已經離壘多遠；speed 只用在全壘打繞壘。
 static func _run(id: int, from: int, to: int, start: float, lead: float) -> Dictionary:
-	var d := maxf(0.0, (to - from) * BASE_DIST - lead)
-	var arrive := start + run_time(d, RUN_VMAX, RUN_ACC) + maxi(0, to - from - 1) * TURN_PENALTY
+	var arrive := _arrive(from, to, start, lead, id)
 	return {"id": id, "from": from, "to": to, "start": start, "arrive": arrive, "out": false,
 		"out_time": -1.0, "scored": to == 4, "lead": lead}
 
 
-## 跑者從 from 出發，跑到 to 壘的時間。
-static func _arrive(from: int, to: int, start: float, lead: float) -> float:
+## 跑者 id 從 from 出發，跑到 to 壘的時間。
+static func _arrive(from: int, to: int, start: float, lead: float, id: int) -> float:
 	if to <= from:
 		return start
 	var d := maxf(0.0, (to - from) * BASE_DIST - lead)
-	return start + run_time(d, RUN_VMAX, RUN_ACC) + maxi(0, to - from - 1) * TURN_PENALTY
+	return start + run_time(d, _vmax(id), RUN_ACC) + maxi(0, to - from - 1) * TURN_PENALTY
 
 
 static func _last_arrival(runners: Array) -> float:
@@ -702,7 +709,7 @@ static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 				blocked = b + 1
 				continue
 			var next: int = b + 2   # 壘號：一壘上的跑者下一個是二壘
-			var r_t := _arrive(b + 1, next, t, 0.0)
+			var r_t := _arrive(b + 1, next, t, 0.0, bases[b])
 			var b_t := t + float(k["transfer"]) + throw_time(q, base_pos(next), k["throw"])
 			if next < blocked and r_t + SAFE_MARGIN < b_t and f >= LF and not dive:
 				runners.append(_run(bases[b], b + 1, next, t, 0.0))
@@ -814,8 +821,8 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		return release + throw_time(q, base_pos(base), throw_speed)
 	var runner_at := func(from: int, to: int) -> float:
 		if from == 0:
-			return _arrive(0, to, batter_delay, 0.0)
-		return _arrive(from, to, starts[from - 1], leads[from - 1])
+			return _arrive(0, to, batter_delay, 0.0, batter)
+		return _arrive(from, to, starts[from - 1], leads[from - 1], bases[from - 1])
 
 	# 守備方決定第一個傳球：能封殺的最前面的跑者（含打者）；都來不及就不傳（或傳了也來不及）
 	var target := -1      # 傳向的壘號
@@ -898,7 +905,7 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 				continue
 			# 打者與被傳的跑者停在原本要去的壘，其他人看傳球去哪決定要不要多跑
 			var greedy := from != 0 and from != target_from
-			while greedy and to + 1 < limit and to + 1 <= 4 and _arrive(from, to + 1, start, lead) + SAFE_MARGIN < threat_at.call(to + 1):
+			while greedy and to + 1 < limit and to + 1 <= 4 and _arrive(from, to + 1, start, lead, id) + SAFE_MARGIN < threat_at.call(to + 1):
 				to += 1
 			runners.append(_run(id, from, to, start, lead) if to != from else _hold(id, from))
 			limit = 5 if to >= 4 else to
@@ -946,17 +953,17 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 			var start: float = batter_delay if from == 0 else starts[b]
 			var lead: float = 0.0 if from == 0 else leads[b]
 			var to: int = from + 1
-			while to + 1 < limit and to + 1 <= 4 and _arrive(from, to + 1, start, lead) + SAFE_MARGIN < ball_at.call(to + 1):
+			while to + 1 < limit and to + 1 <= 4 and _arrive(from, to + 1, start, lead, id) + SAFE_MARGIN < ball_at.call(to + 1):
 				to += 1
 			if to >= limit and limit <= 4:
 				to = limit - 1
 			to = maxi(to, from + (1 if from == 0 or forced[b] else 0))
 			if risky < 0 and not offered and to + 1 < limit and to + 1 <= 4 and to + 1 >= 3:
-				var gap: float = ball_at.call(to + 1) - _arrive(from, to + 1, start, lead)
+				var gap: float = ball_at.call(to + 1) - _arrive(from, to + 1, start, lead, id)
 				var go := gap > -0.25 and rng.randf() < 0.35
 				if force.has("send"):
 					go = false
-					var deadline := minf(release, _arrive(from, to, start, lead) - 0.25)
+					var deadline := minf(release, _arrive(from, to, start, lead, id) - 0.25)
 					if gap > SEND_MAX_LATE and deadline > SEND_MIN_NOTICE:
 						offered = true
 						play["send_option"] = {"from": from, "to": to + 1, "deadline": deadline, "gap": gap}
