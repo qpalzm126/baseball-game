@@ -2296,10 +2296,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		mouse_pos = event.position
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		# 觸控：按住拖曳是瞄準，手指放開才揮棒（點一下就是在放開的瞬間揮）。滑鼠本來就能先移動瞄準，按下去就揮。
 		mouse_pos = event.position
 		_update_aim()
-		if not bunting:
+		if event.pressed != touch_ui and not bunting:
 			_try_swing()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G and _can_call_steal():
 		_call_steal()

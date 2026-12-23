@@ -679,7 +679,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
 const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　E / 右鍵 觸擊　G 盜壘　WASD 移動站位\n守備時點一下快轉　1 / 2 / 3 難度　H 進壘點提示　Z 好球帶　Esc 暫停"
 const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時點一下快轉　Z 好球帶　Esc 暫停"
-const HELP_BAT_TOUCH := "點一下畫面＝往點的位置揮棒，點的那一刻就是揮棒時機\n右上「暫停」可以換難度、左右打與投手"
+const HELP_BAT_TOUCH := "按住畫面拖曳瞄準，手指放開的瞬間揮棒（點一下也可以）\n右上「暫停」可以換難度、左右打與投手"
 const HELP_PITCH_TOUCH := "點左下選球種　點畫面瞄準進壘點並開始投球\n時機條跑到綠色區再點一下出手　右上「暫停」可換設定"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
 
