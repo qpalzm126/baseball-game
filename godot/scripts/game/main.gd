@@ -1205,7 +1205,7 @@ func _apply_contact(res: Dictionary) -> void:
 		steal = {"from": steal_from, "start": steal_jump - state_time}
 		steal_from = -1
 	var human := not autoplay or moments_auto != ""
-	play_force = {"send": false} if role == Role.BAT and human else {}
+	play_force = {"send": false} if game != null and role == Role.BAT and human else {}
 	moment_used = {}
 	var rng_state := rng.state
 	var p0 := ball.pos
@@ -1219,6 +1219,7 @@ func _apply_contact(res: Dictionary) -> void:
 		rng.state = rng_state
 		return PlaySim.simulate(p0, v0, s0, bases0, slot, outs0, batter_side, rng, steal, bunt_play, bunt_shown, fielders0, play_force)
 	play = _resimulate.call()
+	squad.allow_catch_up()
 	play_t = 0.0
 	_events = {}
 	var q: float = res["quality"]
@@ -1330,6 +1331,7 @@ func _moment_press() -> bool:
 	moment_used[key] = true
 	play_force[key] = good
 	play = _resimulate.call()
+	squad.allow_catch_up()
 	if key == "catch":
 		hud.popup("美技！" if good else "沒撲到…", Color("86efac") if good else Color("f87171"))
 	else:
@@ -1366,6 +1368,7 @@ func _send_runner() -> void:
 	moment_used["send"] = true
 	play_force["send"] = true
 	play = _resimulate.call()
+	squad.allow_catch_up()
 	hud.popup("衝%s！" % BASE_NAMES[int(o["to"])], Color("fde68a"))
 	_log("  moment send %d→%d → %s %s" % [o["from"], o["to"], play["result"], play.get("sub", "")])
 
@@ -2647,7 +2650,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 ## 野手與跑者：播放 play 的時候照 play 擺，其他時候待機。
 func _update_squad(delta: float) -> void:
 	if not play.is_empty() and (state == State.IN_PLAY or state == State.RESULT or state == State.REPLAY):
-		squad.animate_play(play, play_t, delta)
+		squad.animate_play(play, play_t, delta, play_speed)
 		if made_contact or play.get("throw_play", false):
 			ball.pos = squad.ball_pos(play, play_t)
 		return

@@ -1,6 +1,7 @@
 extends SceneTree
 ## 守備、跑壘與比賽規則的自動測試。執行：godot --headless --path godot -s res://tests/test_play_sim.gd
 
+const Squad := preload("res://scripts/game/squad.gd")
 const PlaySim := preload("res://scripts/sim/play_sim.gd")
 const GameState := preload("res://scripts/sim/game_state.gd")
 
@@ -208,6 +209,7 @@ func _test_moments() -> void:
 	var send_safe := 0
 	var ok := true
 	var example := ""
+	var worst_gap := 0.0
 	for k in 1500:
 		var mph := clampf(rng.randfn(88.0, 13.0), 40.0, 115.0)
 		var la := clampf(rng.randfn(12.0, 26.0), -60.0, 80.0)
@@ -227,6 +229,16 @@ func _test_moments() -> void:
 				ok = false
 			if not is_equal_approx(float(made["catch_moment"]["t"]), float(missed["catch_moment"]["t"])):
 				ok = false
+			# 接球之前跑者的位置：接到跟沒接到的版本要對得上，畫面換過去才不會瞬移
+			var before := float(base["catch_moment"]["t"]) - 0.2
+			for r in made["runners"]:
+				if not r.has("back"):
+					continue
+				for m in missed["runners"]:
+					if m["id"] == r["id"] and m["from"] == r["from"]:
+						var total := (int(m["to"]) - int(m["from"])) * PlaySim.BASE_DIST
+						var apart := absf(Squad._back_dist(r, before) - Squad._runner_dist(m, before, total, m["lead"]))
+						worst_gap = maxf(worst_gap, apart)
 			if example == "" and int(base["catch_moment"]["fielder"]) >= PlaySim.LF:
 				example = "%.0f,%.0f,%.0f seed %d t %.2f" % [mph, la, spray, k, base["catch_moment"]["t"]]
 		if _forced(k, mph, la, spray, bases, {}).has("throw_moment"):
@@ -237,6 +249,8 @@ func _test_moments() -> void:
 				ok = false
 			if strong["outs"] > weak["outs"]:
 				throw_matters += 1
+			if weak["hit"] and not strong["hit"] and weak["result"] != "single":
+				ok = false
 		if base.has("send_option"):
 			sends += 1
 			var go := _forced(k, mph, la, spray, bases, {"send": true})
@@ -255,8 +269,9 @@ func _test_moments() -> void:
 	print("    %d 球：飛撲 %d、驚險傳球 %d（其中 %d 次傳球品質改變結果）、可以多衝 %d（衝了安全 %d）" % [n, dives, throws, throw_matters, sends, send_safe])
 	print("    外野飛撲範例 %s" % example)
 	expect(ok, "force 決定關鍵時刻的結果，時刻之前不變")
+	expect(worst_gap < 1.5, "飛撲接到與沒接到，接球前跑者的位置一致（最多差 %.1f m）" % worst_gap)
 	expect(dives > n * 0.03 and throws > n * 0.03 and sends > n * 0.03, "關鍵時刻出現得夠頻繁")
-	expect(throw_matters > throws * 0.6, "驚險傳球大多由傳球品質決定")
+	expect(throw_matters == throws, "驚險傳球都由傳球品質決定 (%d / %d)" % [throw_matters, throws])
 	expect(send_safe > sends * 0.25 and send_safe < sends * 0.75, "多衝一個壘是有賭注的選擇 (%d / %d)" % [send_safe, sends])
 
 
