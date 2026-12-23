@@ -477,7 +477,10 @@ func _refresh_values() -> void:
 		row.visible = m == 0
 	_set_value("batter_side", "右打" if int(settings["batter_side"]) > 0 else "左打")
 	_set_value("pitcher_hand", "右投" if int(settings["pitcher_hand"]) > 0 else "左投")
-	_set_value("hint", "開" if bool(settings["hint"]) else "關")
+	if int(settings["difficulty"]) >= 2:
+		_set_value("hint", "職業難度不提供")
+	else:
+		_set_value("hint", "開" if bool(settings["hint"]) else "關")
 
 
 ## beaten：依 OPPONENT_NAMES 順序，擊敗過的對手在選單上打勾。
