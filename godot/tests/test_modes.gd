@@ -8,6 +8,7 @@ const Progress := preload("res://scripts/modes/progress.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const DerbyTargets := preload("res://scripts/game/derby_targets.gd")
 const StarTeam := preload("res://scripts/modes/star_team.gd")
+const Season := preload("res://scripts/modes/season.gd")
 const Perks := preload("res://scripts/modes/perks.gd")
 const Tour := preload("res://scripts/modes/tour.gd")
 const TourSession := preload("res://scripts/modes/tour_session.gd")
@@ -27,6 +28,7 @@ func _init() -> void:
 	_test_parks()
 	_test_career()
 	_test_guest()
+	_test_season()
 	await process_frame    # 目標要真的在場景裡才有位置
 	_test_derby_targets()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
@@ -282,3 +284,43 @@ func _test_guest() -> void:
 	var out := StarTeam.with_guest(team, base, "judge")
 	expect(out["names"][3] == "雅輪假雞" and out["numbers"][3] == 99 and out["lineup"][3]["power"] > 1.05 and out["names"][2] == "2", "只換第四棒")
 	expect(team["names"][3] == "3" and base[3]["power"] == 3, "原本的隊伍資料沒被改到")
+
+
+func _test_season() -> void:
+	print("球季模式")
+	var path := "user://test_season_unit.cfg"
+	DirAccess.remove_absolute(path)
+	var p := Progress.new()
+	p.load_from(path)
+	var s := Season.new(p)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	s.start(rng, ["judge", "ohtani", "soto", "witt"])
+	var met := [0, 0, 0, 0]
+	var rep := {}
+	var games := 0
+	while games < 8:
+		met[s.opponent()] += 1
+		games += 1
+		if games == 4:               # 中途存檔讀回來接著打
+			var q := Progress.new()
+			q.load_from(path)
+			s = Season.new(q)
+		rep = s.report([1, 3], [["judge", {"ab": 2, "hits": 1, "hr": 1}]], rng)
+	expect(met == [2, 2, 2, 2], "每個對手各打兩場")
+	expect(rep["clinched"] and s.run["phase"] == "final" and rep["rank"] == 1, "全勝就是第一名，進總冠軍賽")
+	expect(s.run["table"].all(func(r: Array) -> bool: return int(r[0]) + int(r[1]) + int(r[2]) == 8), "五隊都打 8 場")
+	expect(s.run["table"].reduce(func(a: int, r: Array) -> int: return a + int(r[3]) - int(r[4]), 0) == 0, "得失分總和對得上")
+	expect(s.run["stats"]["judge"]["hr"] == 8 and Season.leaders(s.run["stats"])[0]["id"] == "judge", "個人成績整季累積")
+	expect(s.guest() != "" and s.opponent() < 4, "總冠軍賽對上另一支前兩名的隊伍")
+	s.report([2, 2], [], rng)
+	expect(s.run["final"] == [0, 0], "總冠軍賽平手重打")
+	s.report([1, 0], [], rng)
+	s.report([0, 1], [], rng)
+	rep = s.report([0, 1], [], rng)
+	expect(rep["over"] and rep["champion"] and not s.active() and s.titles() == 1, "先拿兩勝奪冠")
+	s.start(rng, ["judge", "ohtani", "soto", "witt"])
+	for _i in 8:
+		rep = s.report([5, 0], [], rng)
+	expect(rep["over"] and not rep["champion"] and rep["winner"] in [0, 1, 2, 3] and rep["rank"] == 5, "全敗就是最後一名，球季結束")
+	DirAccess.remove_absolute(path)

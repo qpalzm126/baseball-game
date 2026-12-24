@@ -34,13 +34,16 @@ const Tour := preload("res://scripts/modes/tour.gd")
 const TourSession := preload("res://scripts/modes/tour_session.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const CareerScreen := preload("res://scripts/game/career_screen.gd")
+const Season := preload("res://scripts/modes/season.gd")
+const SeasonSession := preload("res://scripts/modes/season_session.gd")
+const SeasonScreen := preload("res://scripts/game/season_screen.gd")
 const TourScreen := preload("res://scripts/game/tour_screen.gd")
 const ChallengeScreen := preload("res://scripts/game/challenge_screen.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT, REPLAY }
 enum Mode { MENU, PLAY, PAUSED }
-## 主選單的模式。CHALLENGE 和 TOUR 只用在選單：真正開打時 kind 是 GAME，差別放在 session。
-enum GameKind { GAME, BAT_PRACTICE, PITCH_PRACTICE, DERBY, CHALLENGE, TOUR }
+## 主選單的模式。CHALLENGE、TOUR、SEASON 只用在選單：真正開打時 kind 是 GAME，差別放在 session。
+enum GameKind { GAME, BAT_PRACTICE, PITCH_PRACTICE, DERBY, CHALLENGE, TOUR, SEASON }
 ## 全壘打大賽：沒打成全壘打的揮棒都算出局，幾個出局結束。
 const DERBY_OUTS := 10
 const DERBY_GOLD_EVERY := 5      # 每幾球來一顆黃金球
@@ -54,6 +57,8 @@ const LOSS_COINS := 30
 const STAGE_COINS := 50
 const BOSS_COINS := 200
 const STAR_COINS := 25
+const SEASON_COINS := 400         # 球季總冠軍
+const SEASON_END_COINS := 120     # 打完一季但沒奪冠
 const GUEST_K_COINS := 15         # 三振對手請來的明星
 const DERBY_COINS := 4            # 全壘打大賽每分
 const SAVED_SETTINGS := ["difficulty", "innings", "opponent", "park"]   # 下次打開還記得的選單設定
@@ -236,6 +241,8 @@ var career: Career
 var career_screen: CareerScreen
 var tour: Tour
 var tour_screen: TourScreen
+var season: Season
+var season_screen: SeasonScreen
 ## 選單設定的左右打、左右投：0 = 依球員卡（練習模式當成右邊），1 / -1 = 固定右 / 左。
 var pref_batter_side := 0      # 自己的打者（投球練習時是 AI 打者）
 var pref_pitcher_hand := 0     # 自己的投手（打擊練習時是電腦投手）
@@ -480,6 +487,13 @@ func _ready() -> void:
 			session = Challenge.new(Challenge.Data.LIST[Challenge.Data.find(arg.get_slice("=", 1))])
 		elif arg.begins_with("--opponent="):
 			opponent = int(arg.trim_prefix("--opponent="))
+		elif arg.begins_with("--season"):   # 測試用：打一場球季比賽，--season=final 直接打總冠軍賽
+			progress.path = "user://test_season.cfg"
+			season = Season.new(progress)
+			season.start(rng, ["judge", "ohtani", "soto", "witt"])
+			if arg.ends_with("final"):
+				season.run.merge({"phase": "final", "foe": 1, "day": Season.ROUNDS}, true)
+			session = SeasonSession.new(season)
 		elif arg.begins_with("--guest="):
 			force_guest = arg.trim_prefix("--guest=")
 		elif arg.begins_with("--park="):
@@ -572,6 +586,23 @@ func _ready() -> void:
 		_after_card = tour_screen.resume
 		tour_screen.visible = false
 		team_screen.show_reward(ids, "闖關獎勵：挑一張球員卡"))
+	if season == null:
+		season = Season.new(progress)
+	season_screen = SeasonScreen.new()
+	season_screen.setup(season, OPPONENTS.map(func(o: Dictionary) -> String: return o["name"]) + [HOME_TEAM["name"]],
+		OPPONENTS.map(func(o: Dictionary) -> Color: return o["color"]) + [HOME_TEAM["color"]])
+	add_child(season_screen)
+	season_screen.opened.connect(menu.set_covered.bind(true))
+	season_screen.closed.connect(_open_main_menu)
+	season_screen.start_requested.connect(func() -> void: season.start(rng, _season_guests()))
+	season_screen.play_requested.connect(func() -> void: _start_session(SeasonSession.new(season)))
+	season_screen.card_requested.connect(func() -> void:
+		var ids := roster.offers("first", rng)
+		if ids.is_empty():
+			return
+		_after_card = season_screen.resume
+		season_screen.visible = false
+		team_screen.show_reward(ids, "冠軍獎勵：挑一張球員卡"))
 	menu.set_team(roster)
 	hud.reliever_chosen.connect(_bring_in)
 	hud.pause_pressed.connect(func() -> void:
@@ -605,6 +636,10 @@ func _ready() -> void:
 		if "--pick" in OS.get_cmdline_user_args():   # 跟 --tour= 一起用：停在挑強化
 			tour.run["offers"] = ["power", "ghost", "two"]
 		tour_screen.open()
+	if "--screen=season" in OS.get_cmdline_user_args():
+		kind = GameKind.SEASON
+		_refresh_hud()
+		season_screen.open()
 	if "--screen=challenge" in OS.get_cmdline_user_args():   # 截圖用：直接打開挑戰模式
 		kind = GameKind.CHALLENGE
 		_refresh_hud()
@@ -632,6 +667,7 @@ func _apply_layout() -> void:
 	team_screen.apply_layout(portrait)
 	challenge_screen.apply_layout(portrait)
 	tour_screen.apply_layout(portrait)
+	season_screen.apply_layout(portrait)
 	career_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
@@ -667,6 +703,9 @@ func _start_game() -> void:
 	if kind == GameKind.TOUR:
 		tour_screen.open()
 		return
+	if kind == GameKind.SEASON:
+		season_screen.open()
+		return
 	if kind == GameKind.GAME and roster.problem() != "":
 		team_screen.open("先把球隊組好才能比賽：" + roster.problem())
 		return
@@ -692,6 +731,45 @@ func _start_session(s: Session) -> void:
 func _hide_mode_screens() -> void:
 	challenge_screen.visible = false
 	tour_screen.visible = false
+	season_screen.visible = false
+
+
+## 四支對手後半季各補強一位不同的明星。
+func _season_guests() -> Array:
+	var out := []
+	for _i in OPPONENTS.size():
+		out.append(StarTeam.pick_guest(roster.owned, roster.slots.values() + out, rng))
+	return out
+
+
+## 球季的一場打完：記成績，球季結束就發獎勵。
+func _season_over(done: SeasonSession) -> void:
+	var lines := []
+	for s in 9:
+		lines.append([my_hitters[s]["card"]["id"], today.get(GameState.HOME * 9 + s, {})])
+	var before: Dictionary = season.run.duplicate(true)
+	var score := [game.score[GameState.AWAY], game.score[GameState.HOME]]
+	var rep := season.report(score, lines, rng)
+	var coins := WIN_COINS if done.success else LOSS_COINS
+	if done.success:
+		_career("win")
+	var ended := {}
+	if rep["over"]:
+		coins += SEASON_COINS if rep["champion"] else SEASON_END_COINS
+		_career("title", int(rep["champion"]))
+		var stats: Dictionary = before["stats"]
+		for l: Array in lines:
+			var total: Dictionary = stats.get(l[0], {})
+			for k: String in l[1]:
+				total[k] = int(total.get(k, 0)) + int(l[1][k])
+			stats[l[0]] = total
+		var mvp: String = Season.leaders(stats)[0]["id"]
+		ended = {"champion": rep["champion"], "winner": rep["winner"], "rank": int(rep["rank"]), "stats": stats, "mvp": mvp, "coins": coins,
+			"trained": rep["champion"] and roster.train(mvp)}
+		if ended["trained"]:
+			roster.save()
+	career.earn(coins)
+	season_screen.show_result(done.result, rep, ended)
 
 
 ## 特殊比賽分出結果：記錄進度，換成那個模式的結果畫面。
@@ -723,6 +801,8 @@ func _session_over() -> void:
 				_career("clear")
 			career.earn(BOSS_COINS if tour.is_boss() else STAGE_COINS)
 		tour_screen.show_result(done.result, tour.report(done.result, rng), before)
+	elif done is SeasonSession:
+		_season_over(done)
 
 
 ## 記一筆生涯統計，剛好完成每日任務就跳提示。
@@ -737,6 +817,8 @@ func _leave_session() -> void:
 		kind = GameKind.CHALLENGE
 	elif session is TourSession:
 		kind = GameKind.TOUR
+	elif session is SeasonSession:
+		kind = GameKind.SEASON
 	session = null
 	_refresh_hud()
 
@@ -795,6 +877,9 @@ func _new_game() -> void:
 		var star := session.team()
 		if not star.is_empty():
 			teams_def[0] = star
+			opp = -1
+		elif session.guest() != "":
+			teams_def[0] = StarTeam.with_guest(teams_def[0], CPU_LINEUP, session.guest())
 			opp = -1
 		var mods: Dictionary = teams_def[0]["mods"].duplicate()
 		var extra := session.cpu_mods()
@@ -1017,9 +1102,9 @@ func _apply_rig() -> void:
 	cam.fov = rig.fov
 
 
-## 闖關落後時重來或離開，算輸掉這一場（不然命就沒有意義了）。
+## 闖關和球季落後時重來或離開，算輸掉這一場（不然命就沒有意義了）。
 func _forfeit() -> bool:
-	if not (session is TourSession) or game == null or mode != Mode.PAUSED or game.result() >= 0:
+	if not (session is TourSession or session is SeasonSession) or game == null or mode != Mode.PAUSED or game.result() >= 0:
 		return false
 	session.finish(game)
 	_session_over()
@@ -1043,7 +1128,7 @@ func _resume() -> void:
 func _pause() -> void:
 	mode = Mode.PAUSED
 	menu.show_pause()
-	menu.set_restart_text("重新開始（落後時算輸）" if session is TourSession else "")
+	menu.set_restart_text("重新開始（落後時算輸）" if session is TourSession or session is SeasonSession else "")
 
 
 func _open_main_menu() -> void:

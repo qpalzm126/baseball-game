@@ -40,6 +40,11 @@ func team() -> Dictionary:
 	return {}
 
 
+## 對手請來打第四棒的明星卡 id，空字串 = 沒有。
+func guest() -> String:
+	return ""
+
+
 ## 再乘在對手能力上的倍率。
 func cpu_mods() -> Dictionary:
 	return {}

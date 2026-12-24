@@ -11,7 +11,7 @@ signal setting_changed(key: String, value: Variant)
 
 const ACCENT := Color("f59e0b")
 const DIFFICULTY_NAMES := ["輕鬆", "標準", "職業"]
-const MODE_NAMES := ["比賽", "打擊練習", "投球練習", "全壘打大賽", "挑戰模式", "闖關模式"]
+const MODE_NAMES := ["比賽", "打擊練習", "投球練習", "全壘打大賽", "挑戰模式", "闖關模式", "球季模式"]
 const INNINGS := [3, 6, 9]
 ## 跟 main.gd 的 OPPONENTS 同順序。
 const OPPONENT_NAMES := ["赤狐 均衡", "黑熊 強打", "綠隼 速度", "紫龍 王牌"]
@@ -56,6 +56,7 @@ const HELP_GAME := "比賽模式\n\n你是藍鯨隊（主隊），先到「我�
 const HELP_GAME_TOUCH := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：按住畫面拖曳瞄準，手指放開就揮棒，\n　　　有跑者時點「盜壘」\n　　　球打到外野、出現「衝三壘／衝本壘」按鈕時點它多搶一個壘\n　　　右邊「強打」切換強力揮棒\n投球：左下選球種、點畫面瞄準並開始投球，\n　　　時機條跑到綠色區再點一下，\n　　　氣勢集滿時點右邊的「必殺」\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n\n三出局換局，局數打完分數高的贏。"
 const HELP_DERBY := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能拿幾分？\n不揮棒不算出局，挑好球再打！\n\n全壘打 1 分，連續三支以上每支再加 1 分\n黃金球（每五球一顆）轟出去算 3 分\n打中熱氣球 +2，打下飛碟 +4\n\n滑鼠　瞄準擊球點\n左鍵／空白鍵　揮棒\nWASD／方向鍵　移動站位\nM　背景音效開關\nEsc　暫停\n\n小技巧：稍微提早出棒拉打，\n打到球心略下的位置最容易飛出去。"
 const HELP_DERBY_TOUCH := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能拿幾分？\n不揮棒不算出局，挑好球再打！\n\n全壘打 1 分，連續三支以上每支再加 1 分\n黃金球（每五球一顆）轟出去算 3 分\n打中熱氣球 +2，打下飛碟 +4\n\n按住畫面拖曳　瞄準\n手指放開　揮棒"
+const HELP_SEASON := "球季模式\n\n五隊爭冠，自己打 8 場三局的例行賽，前兩名進總冠軍賽（三戰兩勝）。\n後半季到對手的主場比賽，每隊還會補一位明星。\n奪冠送一張球員卡，球季 MVP 免費特訓一級，下一季對手更強。\n中途離開可以之後接著打，落後時離開算輸。\n\n"
 const HELP_TOUR := "闖關模式\n\n六關短比賽、兩條命，球場和對手的花招每次都不一樣。\n每贏一關挑一個強化，會一直疊到這趟結束。\n贏了第三關和魔王各送一張球員卡，通關後開放更高難度。\n平手重打、不扣命。中途離開可以之後接著打。\n\n"
 const HELP_CHALLENGE := "挑戰模式\n\n每一關是一個關鍵時刻，達成目標就過關，\n再完成兩個額外條件可以拿滿三顆星（可以分次拿）。\n星星累積到一定數量，就能挑一張新的球員卡。\n\n"
 const HELP_PITCH := "投球模式\n\n1–5／滾輪　選球種\n滑鼠移動　瞄準進壘點\n左鍵／空白鍵　開始投球\n再按一次　在時機條的綠色區出手\nM　背景音效開關\nEsc　暫停\n\n出手越準，球越快、控球越精準。\n小技巧：AI 打者會用速球的軌跡和上一球的速度去等球，\n速球之後接變速球、把變化球投到好球帶邊緣最容易騙到揮空。"
@@ -371,9 +372,10 @@ func _build_title_page() -> Control:
 
 
 const FEATURED := [
+	[6, "球季模式", "八場例行賽、前兩名爭總冠軍", Color("1d4ed8")],
 	[5, "闖關模式", "六關、兩條命，每關挑一個強化", Color("7c3aed")],
 	[4, "挑戰模式", "一分鐘一關的關鍵時刻", Color("b91c1c")],
-	[3, "全壘打大賽", "10 個出局前能轟幾支？", Color("b45309")],
+	[3, "全壘打大賽", "打中熱氣球和飛碟加分", Color("b45309")],
 	[-1, "任務與成就", "", Color("0f766e")],
 ]
 var _career_button: Button
@@ -409,7 +411,7 @@ func _build_featured(page: Control, col: VBoxContainer) -> void:
 		b.text = str(f[1]).trim_suffix("模式").trim_prefix("全壘打") if _portrait else "%s\n%s" % [f[1], f[2]]
 		b.name = "Mode%d" % int(f[0])
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER if _portrait else HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(0, 56) if _portrait else Vector2(400, 96)
+		b.custom_minimum_size = Vector2(0, 56) if _portrait else Vector2(400, 88)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 20 if _portrait else 24)
 		for st: Array in [["normal", 0.0], ["hover", 0.12], ["pressed", 0.25], ["focus", 0.12]]:
@@ -561,7 +563,7 @@ func _cycle(key: String, dir: int) -> void:
 		"park":
 			settings[key] = wrapi(int(settings[key]) + dir, 0, Parks.LIST.size() + 1)
 		"batter_side", "pitcher_hand":
-			if int(settings["mode"]) in [0, 4, 5]:
+			if int(settings["mode"]) in [0, 4, 5, 6]:
 				settings[key] = wrapi(int(settings[key]) + dir + 1, 0, 3) - 1
 			else:
 				settings[key] = 1 if int(settings[key]) < 0 else -1    # 練習模式沒有球員卡，只有左右兩種
@@ -588,8 +590,8 @@ func _refresh_values() -> void:
 	var p := int(settings["park"])
 	_set_value("park", Parks.LIST[p]["name"] if p < Parks.LIST.size() else "隨機")
 	_set_value("difficulty", DIFFICULTY_NAMES[int(settings["difficulty"])])
-	_start_button.text = ["▶  開始比賽", "▶  開始打擊", "▶  開始投球", "▶  開始大賽", "▶  選擇關卡", "▶  開始闖關"][m]
-	_kicker.text = ["BASEBALL  ·  一場比賽", "BASEBALL  ·  打擊練習", "BASEBALL  ·  投球對決", "BASEBALL  ·  全壘打大賽", "BASEBALL  ·  挑戰模式", "BASEBALL  ·  闖關模式"][m]
+	_start_button.text = ["▶  開始比賽", "▶  開始打擊", "▶  開始投球", "▶  開始大賽", "▶  選擇關卡", "▶  開始闖關", "▶  進入球季"][m]
+	_kicker.text = ["BASEBALL  ·  一場比賽", "BASEBALL  ·  打擊練習", "BASEBALL  ·  投球對決", "BASEBALL  ·  全壘打大賽", "BASEBALL  ·  挑戰模式", "BASEBALL  ·  闖關模式", "BASEBALL  ·  球季模式"][m]
 	_sub.text = [
 		"用球員卡組你的藍鯨隊：上半局投球、下半局打擊！",
 		"真實物理的打擊手感：抓準時機，把球轟出全壘打牆！",
@@ -597,19 +599,20 @@ func _refresh_values() -> void:
 		"10 個出局之前，能把幾顆球轟出全壘打牆？",
 		"一分鐘一關：再見打點、滿壘危機、三振秀，收集星星換球員卡！",
 		"連闖六關、兩條命，每過一關挑一個強化，最後挑戰全明星魔王隊！",
+		"五隊爭冠：八場例行賽，前兩名打總冠軍賽，選手成績整季累積。",
 	][m]
 	if _touch:
-		_help_text.text = [HELP_GAME_TOUCH, HELP_BAT_TOUCH, HELP_PITCH_TOUCH, HELP_DERBY_TOUCH, HELP_CHALLENGE + HELP_GAME_TOUCH.get_slice("\n\n", 2), HELP_TOUR + HELP_GAME_TOUCH.get_slice("\n\n", 2)][m]
+		_help_text.text = [HELP_GAME_TOUCH, HELP_BAT_TOUCH, HELP_PITCH_TOUCH, HELP_DERBY_TOUCH, HELP_CHALLENGE + HELP_GAME_TOUCH.get_slice("\n\n", 2), HELP_TOUR + HELP_GAME_TOUCH.get_slice("\n\n", 2), HELP_SEASON + HELP_GAME_TOUCH.get_slice("\n\n", 2)][m]
 	else:
-		_help_text.text = [HELP_GAME, HELP_BAT, HELP_PITCH, HELP_DERBY, HELP_CHALLENGE + HELP_GAME.get_slice("\n\n", 2), HELP_TOUR + HELP_GAME.get_slice("\n\n", 2)][m]
+		_help_text.text = [HELP_GAME, HELP_BAT, HELP_PITCH, HELP_DERBY, HELP_CHALLENGE + HELP_GAME.get_slice("\n\n", 2), HELP_TOUR + HELP_GAME.get_slice("\n\n", 2), HELP_SEASON + HELP_GAME.get_slice("\n\n", 2)][m]
 	for b in _sound_buttons:
 		b.text = "背景音效：%s" % ("開" if bool(settings["background_sound"]) else "關")
 	for row in _hint_rows:
 		row.visible = not pitching   # 進壘點提示只用在打擊
 	for row in _innings_rows:
 		row.visible = m == 0 or (m >= 4 and row == _team_button)
-	_set_value("batter_side", ["左打", "依球員" if m in [0, 4, 5] else "右打", "右打"][int(settings["batter_side"]) + 1])
-	_set_value("pitcher_hand", ["左投", "依球員" if m in [0, 4, 5] else "右投", "右投"][int(settings["pitcher_hand"]) + 1])
+	_set_value("batter_side", ["左打", "依球員" if m in [0, 4, 5, 6] else "右打", "右打"][int(settings["batter_side"]) + 1])
+	_set_value("pitcher_hand", ["左投", "依球員" if m in [0, 4, 5, 6] else "右投", "右投"][int(settings["pitcher_hand"]) + 1])
 	if int(settings["difficulty"]) >= 2:
 		_set_value("hint", "職業難度不提供")
 	else:

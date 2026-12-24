@@ -4,7 +4,7 @@ extends RefCounted
 const Progress := preload("res://scripts/modes/progress.gd")
 
 ## 任務和成就用到的統計：
-## hits、hr、xbh、perfect、sb、runs、walks（打擊）；k、dp、special（投球守備）；win、games、stars、tour、derby（模式）。
+## hits、hr、xbh、perfect、sb、runs、walks（打擊）；k、dp、special（投球守備）；win、games、stars、tour、derby、title（模式）。
 const DAILY := [
 	{"stat": "hits", "need": 6, "text": "打出 6 支安打"},
 	{"stat": "hr", "need": 2, "text": "轟出 2 支全壘打"},
@@ -36,6 +36,7 @@ const ACHIEVEMENTS := [
 	{"id": "stars", "stat": "stars", "name": "挑戰者", "text": "挑戰模式的星星", "tiers": [10, 30, 54]},
 	{"id": "tour", "stat": "tour", "name": "闖關好手", "text": "闖關模式打贏的關卡", "tiers": [5, 20, 60]},
 	{"id": "clear", "stat": "clear", "name": "擊敗銀河", "text": "闖關模式通關", "tiers": [1, 5, 15]},
+	{"id": "title", "stat": "title", "name": "王朝", "text": "球季總冠軍", "tiers": [1, 3, 10]},
 	{"id": "grand", "stat": "grand", "name": "滿貫砲", "text": "打出滿貫全壘打", "tiers": [1, 5]},
 	{"id": "far", "stat": "far", "name": "消失在夜空", "text": "最遠的全壘打（英尺）", "tiers": [420, 460, 500]},
 ]
