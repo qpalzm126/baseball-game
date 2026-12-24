@@ -21,6 +21,7 @@ func _init() -> void:
 	_test_focus()
 	_test_guess()
 	_test_coach()
+	_test_heat()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -140,3 +141,14 @@ func _test_coach() -> void:
 	expect(Coach.advice(0.0, 0.1, true, false, false).contains("瞄低") and Coach.advice(0.0, 0.1, false, false, false) == "", "只有自己瞄準才談高低")
 	expect(Coach.advice(-60.0, 0.0, false, true, false).contains("壞球"), "追打壞球先提醒選球")
 	expect(Coach.advice(-60.0, 0.0, false, false, true) == "", "打得好就不囉唆")
+
+
+func _test_heat() -> void:
+	print("\n[heat]")
+	var x := Extras.new()
+	expect(not x.warm(false) and x.heat == 0, "冷的時候三振不會變負的")
+	for i in 5:
+		x.warm(true)
+	expect(x.heat == Extras.HEAT_MAX and x.heat_power() > 1.05, "安打升溫，有上限")
+	x.warm(false)
+	expect(x.heat == Extras.HEAT_MAX - 1, "三振只降一級")

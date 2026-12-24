@@ -1351,6 +1351,8 @@ func _toggle_focus() -> void:
 func _gain_focus(what: String) -> void:
 	if role == Role.BAT and extras.gain(what):
 		hud.popup("專注力滿了！", Color("93c5fd"))
+	if role == Role.BAT and kind != GameKind.DERBY and what in ["hit", "hr", "k"] and extras.warm(what != "k"):
+		hud.popup(BattingExtras.HEAT_NAMES[extras.heat] if what != "k" else "手感降溫", Color("fb923c") if what != "k" else Color("9ca3af"))
 
 
 func _in_zone(p: Vector3) -> bool:
@@ -1613,8 +1615,10 @@ func _aids() -> int:
 
 
 func _set_aids(v: int) -> void:
+	if not HINT_ALLOWED[difficulty]:
+		return    # 職業沒有提示，留著原本的選擇，換回來時還在
 	show_ring = v & 1 != 0
-	show_hint = v & 2 != 0 and HINT_ALLOWED[difficulty]
+	show_hint = v & 2 != 0
 
 
 ## 換難度時進壘點提示跟著回到該難度的預設：輕鬆開、標準關（都可以再自己切換），職業不提供。
@@ -1632,7 +1636,7 @@ func _on_contact(c: Dictionary) -> void:
 		var perfect := absf(float(res["theta"]) / bat.angular_speed) * 1000.0 <= PERFECT_MS
 		res["perfect"] = perfect
 		var boost := PERFECT_BOOST_TRAIT if _my_trait() == "perfect" else PERFECT_BOOST
-		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (boost if perfect else 1.0) * extras.power
+		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (boost if perfect else 1.0) * extras.power * extras.heat_power()
 	elif game:
 		res["vel"] = (res["vel"] as Vector3) * float(_my_pitcher_mults()["ev"])
 	_apply_contact(res)
@@ -1692,7 +1696,8 @@ func _apply_contact(res: Dictionary) -> void:
 	slowmo_used = false
 	trail.clear()
 	trail.width = 0.07
-	trail.color = Color(1.0, 0.93, 0.55, 0.9)
+	trail.color = BattingExtras.HEAT_COLORS[extras.heat if role == Role.BAT else 0]
+	trail.width *= 1.0 + 0.3 * (extras.heat if role == Role.BAT else 0)
 	_enter(State.IN_PLAY)
 	if hit.get("perfect", false):
 		hud.popup("完美時機！", Color("fde047"))
@@ -2708,7 +2713,7 @@ func _refresh_hud() -> void:
 			items.append(_my_pitch(k))
 		hud.set_pitch_menu(items, sel_pitch)
 	else:
-		hud.set_settings("難度：%s　%s　對 %s\n站位：%s\n打擊方式：%s" % [DIFFICULTIES[difficulty]["name"] + ("　球速等級 %d / %d" % [coach.level, BattingCoach.LEVELS] if _coaching() else ""), "右打" if batter_side > 0 else "左打", "右投" if pitcher_hand > 0 else "左投", _stance_text(), BattingAssist.STYLE_NAMES[bat_style]])
+		hud.set_settings("難度：%s　%s　對 %s\n站位：%s\n打擊方式：%s" % [DIFFICULTIES[difficulty]["name"] + ("　球速等級 %d / %d" % [coach.level, BattingCoach.LEVELS] if _coaching() else ""), "右打" if batter_side > 0 else "左打", "右投" if pitcher_hand > 0 else "左投", _stance_text(), BattingAssist.STYLE_NAMES[bat_style] + ("　手感 %d / %d" % [extras.heat, BattingExtras.HEAT_MAX] if extras.heat > 0 else "")])
 
 
 # ---------------------------------------------------------------- 輸入
