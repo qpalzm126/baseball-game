@@ -28,4 +28,9 @@ static func of(team: String, number: int) -> Dictionary:
 		"long_pants": rng.randf() < 0.45,
 		"leather": LEATHERS[rng.randi() % LEATHERS.size()],
 		"blink": rng.randf(),
+		# 打擊姿勢：前腳開多少、蹲多低、前腳抬多高；投球抬腿高度
+		"open": rng.randf_range(-0.05, 0.16),
+		"crouch": rng.randf_range(0.0, 0.08),
+		"kick": [0.04, 0.12, 0.12, 0.2, 0.32][rng.randi() % 5],
+		"windup": [0.8, 1.0, 1.0, 1.25, 1.55][rng.randi() % 5],
 	}

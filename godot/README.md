@@ -121,11 +121,13 @@ scripts/game/      遊戲層
   skinned_character.gd  有骨架的球員模型與 IK
   player_parts.gd    頭（臉、頭髮、球帽、頭盔、面罩）與手套的網格
   player_look.gd     每個背號的膚色、髮型、鬍子、體型
-  poses.gd           打者、投手、野手、跑者的程序動作
+  poses.gd           打者、投手、野手、跑者的程序動作（換動作時由 skinned_character 自動銜接）
+  dust.gd            滑壘、飛撲揚起的紅土
 tests/test_physics.gd    物理測試
 tests/test_play_sim.gd   守備與跑壘測試
 tests/test_cards.gd      球員卡與組隊規則測試
 tests/test_camera.gd     追球鏡頭測試
+tests/test_poses.gd      球員動作測試
 ```
 
 ## 測試
@@ -135,6 +137,7 @@ godot --headless --path godot -s res://tests/test_physics.gd
 godot --headless --path godot -s res://tests/test_play_sim.gd
 godot --headless --path godot -s res://tests/test_cards.gd
 godot --headless --path godot -s res://tests/test_camera.gd
+godot --headless --path godot -s res://tests/test_poses.gd
 ```
 
 `test_physics` 檢查各球種能投進目標位置、飛行時間與位移、擊球飛行距離，以及「早拉晚推、打上半部是滾地球」等擊球行為。

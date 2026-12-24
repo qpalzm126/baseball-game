@@ -26,59 +26,71 @@ static func sample(keys: Array, t: float) -> Variant:
 	return 0.5 * ((2.0 * p1) + (-p0 + p2) * u + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * u3)
 
 
-## 投手。s = 1 右投、-1 左投；本地 +X*s 是慣用手那側，-Z 朝本壘。
+## 投手。s = 1 右投、-1 左投；本地 +X*s 是慣用手那側，-Z 朝本壘。t = RELEASE_TIME 出手。
 ## release_local 是出手點（本地座標），讓手剛好在物理模擬的出手位置。
-static func pitcher(t: float, s: float, release_local: Vector3) -> Dictionary:
+## kick：抬腿高度，0 是滑步、1 是一般、1.4 以上膝蓋抬到胸口。
+static func pitcher(t: float, s: float, release_local: Vector3, kick := 1.0) -> Dictionary:
 	var X := Vector3(s, 1, 1)
 	var closed := -PI * 0.5 * s
 	var pelvis: Vector3 = sample([
-		[0.0, Vector3(0.0, 0.98, 0.05)], [0.5, Vector3(0.02, 1.02, 0.12)], [0.75, Vector3(0.0, 0.9, -0.35)],
-		[RELEASE_TIME, Vector3(0.0, 0.8, -1.05)], [1.25, Vector3(0.0, 0.76, -1.2)], [2.0, Vector3(0.0, 0.94, -1.0)],
+		[0.0, Vector3(0.0, 0.95, 0.04)], [0.3, Vector3(-0.02, 0.95, 0.08)], [0.55, Vector3(-0.02, 0.96, 0.06)], [0.75, Vector3(0.0, 0.86, -0.32)],
+		[0.9, Vector3(0.02, 0.79, -0.86)], [RELEASE_TIME, Vector3(0.08, 0.82, -1.20)], [1.25, Vector3(0.03, 0.84, -1.34)],
+		[1.6, Vector3(0.04, 0.86, -1.3)], [2.0, Vector3(0.1, 0.84, -1.25)],
 	], t)
 	var pelvis_yaw: float = sample([
-		[0.0, closed * 0.9], [0.55, closed * 1.05], [0.85, closed * 0.8], [RELEASE_TIME, closed * 0.15], [1.25, -closed * 0.25], [2.0, 0.0],
+		[0.0, closed * 0.92], [0.5, closed * (1.05 + 0.1 * kick)], [0.75, closed * 0.95], [0.9, closed * 0.42], [RELEASE_TIME, closed * 0.05],
+		[1.25, -closed * 0.35], [1.6, -closed * 0.2], [2.0, 0.0],
 	], t)
+	# 肩膀比髖部晚轉開，出手前一刻才甩出去
 	var chest_yaw: float = sample([
-		[0.0, closed * 0.9], [0.55, closed * 1.1], [0.88, closed * 0.95], [RELEASE_TIME, -closed * 0.15], [1.25, -closed * 0.45], [2.0, 0.0],
+		[0.0, closed * 0.92], [0.5, closed * (1.08 + 0.12 * kick)], [0.88, closed * 1.02], [0.95, closed * 0.55], [RELEASE_TIME, -closed * 0.12],
+		[1.12, -closed * 0.55], [1.3, -closed * 0.75], [1.65, -closed * 0.35], [2.0, 0.0],
 	], t)
-	var tilt: float = sample([[0.0, 0.05], [0.5, 0.0], [0.85, 0.1], [RELEASE_TIME, 0.5], [1.25, 0.75], [2.0, 0.15]], t)
-	var roll: float = sample([[0.0, 0.0], [0.85, 0.15 * s], [RELEASE_TIME, -0.25 * s], [1.3, -0.1 * s], [2.0, 0.0]], t)
+	var tilt: float = sample([[0.0, 0.06], [0.5, -0.02], [0.82, -0.04], [0.92, 0.12], [RELEASE_TIME, 0.52], [1.2, 1.05], [1.45, 0.85], [2.0, 0.45]], t)
+	var roll: float = sample([[0.0, 0.0], [0.55, 0.05 * s], [0.85, 0.16 * s], [RELEASE_TIME, -0.28 * s], [1.3, -0.1 * s], [2.0, 0.0]], t)
 	var lead := "l" if s > 0 else "r"
 	var trail := "r" if s > 0 else "l"
+	# 抬腿：膝蓋往身體前面抬（側身時是 +X），小腿垂在膝蓋下面
+	var up := 0.18 + 0.42 * kick
 	var lead_foot: Vector3 = sample([
-		[0.0, Vector3(0.0, 0.0, -0.32)], [0.25, Vector3(-0.05, 0.12, -0.15)], [0.55, Vector3(-0.12, 0.55, 0.0)],
-		[0.8, Vector3(-0.05, 0.15, -0.9)], [0.9, Vector3(0.05, 0.0, -1.45)], [2.0, Vector3(0.05, 0.0, -1.45)],
+		[0.0, Vector3(0.0, 0.0, -0.30)], [0.18, Vector3(0.02, 0.05, -0.24)], [0.5, Vector3(0.10 + 0.20 * kick, up, -0.06)],
+		[0.62, Vector3(0.12 + 0.12 * kick, up * 0.8, -0.18)], [0.78, Vector3(0.04, 0.16, -0.92)], [0.89, Vector3(0.05, 0.0, -1.42)], [2.0, Vector3(0.05, 0.0, -1.42)],
 	], t) * X
+	# 收尾：後腳被身體帶著甩起來，跨到前面落地
 	var trail_foot: Vector3 = sample([
-		[0.0, Vector3(0.0, 0.0, 0.12)], [0.95, Vector3(0.0, 0.0, 0.12)], [1.15, Vector3(0.0, 0.18, -0.4)],
-		[1.4, Vector3(0.1, 0.05, -1.0)], [1.7, Vector3(0.35, 0.0, -1.05)], [2.0, Vector3(0.35, 0.0, -1.05)],
+		[0.0, Vector3(0.0, 0.0, 0.12)], [0.94, Vector3(0.0, 0.0, 0.10)], [1.06, Vector3(0.02, 0.22, -0.25)],
+		[1.22, Vector3(0.10, 0.52, -0.62)], [1.42, Vector3(0.36, 0.30, -1.15)], [1.6, Vector3(0.46, 0.0, -1.38)], [2.0, Vector3(0.46, 0.0, -1.38)],
 	], t) * X
-	var trail_heel: float = sample([[0.0, 0.0], [0.85, 0.0], [RELEASE_TIME, 0.12], [1.2, 0.2], [1.5, 0.0]], t)
+	var trail_heel: float = sample([[0.0, 0.0], [0.82, 0.0], [0.95, 0.14], [1.2, 0.2], [1.55, 0.0]], t)
 	var throw_hand: Vector3 = sample([
-		[0.0, Vector3(-0.02, 1.28, -0.28)], [0.5, Vector3(-0.04, 1.32, -0.2)], [0.65, Vector3(0.3, 1.0, 0.35)],
-		[0.85, Vector3(0.5, 1.72, 0.45)], [0.94, Vector3(0.5, 1.95, -0.3)], [RELEASE_TIME, release_local * X],  # 關鍵影格都用右投座標，最後再乘 X 鏡像
-		[1.12, Vector3(-0.25, 1.0, -1.75)], [1.3, Vector3(-0.45, 0.62, -1.3)], [2.0, Vector3(0.3, 0.98, -1.0)],
+		[0.0, Vector3(0.16, 1.16, -0.05)], [0.3, Vector3(0.2, 1.32, -0.06)], [0.52, Vector3(0.22, 1.34, -0.04)], [0.66, Vector3(0.24, 0.95, 0.28)],
+		[0.78, Vector3(0.12, 1.12, 0.55)], [0.88, Vector3(0.2, 1.72, 0.12)], [0.945, Vector3(0.52, 1.72, -0.42)],
+		[RELEASE_TIME, release_local * X],  # 關鍵影格都用右投座標，最後再乘 X 鏡像
+		[1.08, Vector3(0.05, 1.05, -1.95)], [1.2, Vector3(-0.38, 0.55, -1.62)], [1.4, Vector3(-0.42, 0.62, -1.4)], [2.0, Vector3(0.2, 0.78, -1.6)],
 	], t) * X
 	var glove_hand: Vector3 = sample([
-		[0.0, Vector3(-0.02, 1.25, -0.3)], [0.5, Vector3(-0.04, 1.3, -0.24)], [0.68, Vector3(-0.35, 1.45, -0.65)],
-		[0.9, Vector3(-0.35, 1.45, -1.25)], [RELEASE_TIME, Vector3(-0.32, 1.15, -1.05)], [1.3, Vector3(-0.32, 0.95, -1.0)],
-		[2.0, Vector3(-0.3, 1.05, -1.15)],
+		[0.0, Vector3(0.17, 1.14, -0.10)], [0.3, Vector3(0.21, 1.30, -0.12)], [0.52, Vector3(0.23, 1.32, -0.10)], [0.68, Vector3(0.12, 1.28, -0.75)],
+		[0.84, Vector3(0.05, 1.38, -1.36)], [0.93, Vector3(-0.2, 1.22, -1.22)], [RELEASE_TIME, Vector3(-0.27, 1.12, -1.2)], [1.3, Vector3(-0.36, 0.95, -1.2)],
+		[2.0, Vector3(-0.16, 0.82, -1.62)],
 	], t) * X
 	var pose := {
+		"tag": "pitch",
 		"pelvis": pelvis * X,
 		"pelvis_yaw": pelvis_yaw,
 		"chest_yaw": chest_yaw,
 		"chest_tilt": tilt,
 		"chest_roll": roll,
 		"head_yaw": chest_yaw * 0.08,
-		"head_pitch": -tilt * 0.4,
+		"head_pitch": -0.05 - maxf(0.0, tilt - 0.5) * 0.35,
 		"glove_hand": lead,
 	}
 	pose["foot_" + lead] = lead_foot
 	pose["foot_" + trail] = trail_foot
 	pose["heel_" + trail] = trail_heel
-	pose["toe_" + trail] = Basis(Vector3.UP, closed * 0.95) * Vector3(0, 0, -1) if t < 0.95 else Vector3(0, 0, -1)
-	pose["toe_" + lead] = Basis(Vector3.UP, closed * 0.6) * Vector3(0, 0, -1) if t < 0.85 else Vector3(-0.2 * s, 0, -1)
+	var trail_toe: float = sample([[0.0, closed * 0.95], [0.86, closed * 0.95], [1.05, closed * 0.3], [1.3, 0.0], [2.0, -closed * 0.1]], t)
+	var lead_toe: float = sample([[0.0, closed * 0.8], [0.6, closed * 0.95], [0.86, closed * 0.15], [2.0, closed * 0.08]], t)
+	pose["toe_" + trail] = Vector3(0, 0, -1).rotated(Vector3.UP, trail_toe)
+	pose["toe_" + lead] = Vector3(0, 0, -1).rotated(Vector3.UP, lead_toe)
 	pose["hand_" + trail] = throw_hand
 	pose["hand_" + lead] = glove_hand
 	var shoulder_side := Vector3(s, 0, 0)
@@ -87,46 +99,91 @@ static func pitcher(t: float, s: float, release_local: Vector3) -> Dictionary:
 	return pose
 
 
+## 投手踩在投手板上等：先彎腰看暗號，再站直把手收到胸前。sign：1 正在看暗號 – 0 準備好了。
+static func pitcher_set(clock: float, s: float, release_local: Vector3, sign: float) -> Dictionary:
+	var pose := pitcher(0.0, s, release_local)
+	pose["tag"] = "set"
+	pose["mix"] = 0.45
+	var breathe := sin(clock * 1.9)
+	pose["pelvis"] += Vector3(0.0, 0.004 * breathe - 0.05 * sign, 0.0)
+	pose["chest_tilt"] += 0.012 * breathe
+	pose["chest_yaw"] *= lerpf(1.0, 0.55, sign)
+	pose["pelvis_yaw"] *= lerpf(1.0, 0.7, sign)
+	pose["chest_tilt"] += 0.42 * sign
+	pose["head_pitch"] = lerpf(-0.05, 0.05, sign)
+	var lead := "l" if s > 0 else "r"
+	var trail := "r" if s > 0 else "l"
+	pose["hand_" + lead] += Vector3(-0.1 * s, 0.006 * breathe - 0.14, -0.12) * Vector3(sign, 1.0, sign)
+	pose["hand_" + trail] = (pose["hand_" + trail] as Vector3).lerp(Vector3(0.3 * s, 0.82, 0.12), sign) + Vector3(0, 0.006 * breathe - 0.14 * (1.0 - sign), 0)
+	return pose
+
+
 ## 打者。side = 1 右打、-1 左打。本地座標中投手在 x = -side 方向。
-## load: 0–1 預備動作（跟著投手抬腿），swing: 0–1 揮棒進度，follow: 0–1 收棒。
+## load: 0–1 預備動作（跟著投手抬腿），relax: 0–1 沒揮棒之後放鬆回原位，swing: 0–1 揮棒進度，follow: 0–1 收棒。
 ## grip_bottom / grip_top：雙手在本地座標的位置（由球棒模型決定）。
-static func batter(side: float, load: float, swing: float, follow: float, grip_bottom: Vector3, grip_top: Vector3, clock: float) -> Dictionary:
+## style：打擊姿勢 {open: 前腳往後開多少公尺, crouch: 蹲多低, kick: 前腳抬多高}。
+static func batter(side: float, load: float, swing: float, follow: float, grip_bottom: Vector3, grip_top: Vector3, clock: float, style := {}, relax := 0.0) -> Dictionary:
 	var p := -side      # 朝投手的 X 方向
 	var turn := side    # 轉向投手的旋轉方向
-	var breathe := sin(clock * 1.7) * 0.006
-	var pelvis := Vector3(0.0, 0.9 + breathe, 0.05)
-	pelvis.x += p * (-0.06 * load + 0.14 * swing)
-	pelvis.y -= 0.04 * swing
-	var pelvis_yaw := turn * (-0.12 - 0.1 * load + 1.15 * swing + 0.25 * follow)
-	var chest_yaw := turn * (-0.15 - 0.3 * load + 1.35 * swing + 0.55 * follow)
-	var tilt := 0.32 - 0.08 * swing
-	var front_foot := Vector3(p * 0.42, 0.0, 0.0)
-	var lift := sin(clampf(load, 0.0, 1.0) * PI) * (1.0 - swing)
-	front_foot += Vector3(-p * 0.08 * load * (1.0 - swing), 0.06 * lift, 0.0)
-	front_foot.x += p * 0.08 * swing
+	var open: float = style.get("open", 0.0)
+	var crouch: float = style.get("crouch", 0.03)
+	var kick: float = style.get("kick", 0.12)
+	var lift := sin(clampf(load, 0.0, 1.0) * PI) * (1.0 - swing)   # 抬腳只有在預備的時候，放鬆時不再抬一次
+	load *= 1.0 - relax
+	var still := (1.0 - load) * (1.0 - swing)
+	var sway := sin(clock * 1.9) * still                       # 等球時重心前後搖
+	var hips := sin(clampf(swing * 1.35, 0.0, 1.0) * PI * 0.5)  # 髖部先轉
+	var pelvis := Vector3(0.0, 0.92 - crouch + sin(clock * 3.8) * 0.004 * still, 0.06)
+	pelvis.x += p * (0.018 * sway - 0.10 * load * (1.0 - hips) + 0.13 * hips)
+	pelvis.y += -0.03 * load * (1.0 - swing) - 0.03 * sin(swing * PI) + 0.02 * follow
+	var pelvis_yaw := turn * (-0.08 + 1.2 * open - 0.22 * load * (1.0 - hips) + 1.3 * hips + 0.15 * follow)
+	var chest_yaw := turn * (-0.15 + 0.6 * open - 0.34 * load * (1.0 - swing) + 1.4 * swing + 0.65 * follow)
+	var tilt := 0.30 + crouch * 1.5 - 0.06 * swing - 0.16 * follow
+	var front_foot := Vector3(p * 0.40, 0.0, open)
+	front_foot += Vector3(-p * (0.10 + 0.5 * kick) * lift, kick * lift, -0.04 * lift)
+	front_foot.x += p * 0.12 * maxf(smoothstep(0.55, 1.0, load), swing)
+	front_foot.z = lerpf(front_foot.z, 0.02, maxf(smoothstep(0.5, 1.0, load), swing))   # 跨步踩回正面
 	var back_foot := Vector3(-p * 0.36, 0.0, 0.02)
+	back_foot.x += p * 0.10 * follow
 	var lead := "l" if side > 0 else "r"
 	var back := "r" if side > 0 else "l"
+	# 頭：看投手 → 揮棒時盯著擊球點 → 收棒後抬頭看球飛去哪
+	var down := smoothstep(0.1, 0.7, swing) * (1.0 - smoothstep(0.35, 0.95, follow))
 	var pose := {
+		"tag": "bat",
 		"pelvis": pelvis,
 		"pelvis_yaw": pelvis_yaw,
 		"chest_yaw": chest_yaw,
 		"chest_tilt": tilt,
-		"chest_roll": -turn * 0.1 * swing,
-		"head_yaw": turn * 1.35,
-		"head_pitch": -0.1,
+		"chest_roll": -turn * (0.16 * swing - 0.05 * load * (1.0 - swing)),
+		"head_yaw": turn * lerpf(1.35, 0.75, down),
+		"head_pitch": lerpf(-0.08, -0.42, down) + 0.22 * follow,
 	}
 	pose["foot_" + lead] = front_foot
 	pose["foot_" + back] = back_foot
-	pose["heel_" + back] = 0.09 * swing
-	pose["toe_" + back] = Vector3(0, 0, -1).rotated(Vector3.UP, turn * 1.1 * swing)
-	pose["toe_" + lead] = Vector3(0, 0, -1).rotated(Vector3.UP, turn * 0.35)
+	pose["heel_" + back] = 0.13 * hips + 0.04 * follow
+	pose["heel_" + lead] = 0.05 * lift + 0.025 * maxf(0.0, sway)
+	pose["toe_" + back] = Vector3(0, 0, -1).rotated(Vector3.UP, turn * 1.35 * hips)
+	pose["toe_" + lead] = Vector3(0, 0, -1).rotated(Vector3.UP, turn * (0.35 + 0.35 * swing))
 	pose["hand_" + lead] = grip_bottom
 	pose["hand_" + back] = grip_top
 	# 手肘往下、往外
 	pose["elbow_" + lead] = pelvis + Vector3(p * 0.6, 0.2, -0.3)
-	pose["elbow_" + back] = pelvis + Vector3(-p * 0.6, -0.1, 0.1)
+	pose["elbow_" + back] = pelvis + Vector3(-p * 0.6, -0.1 + 0.55 * (1.0 - swing), 0.1)
 	return pose
+
+
+## 三振：放下球棒、低頭、肩膀垮下來。把打擊姿勢往這個姿勢帶。
+static func dejected(pose: Dictionary, side: float, w: float) -> void:
+	pose["pelvis"] = (pose["pelvis"] as Vector3).lerp(Vector3(0.0, 0.95, 0.05), w)
+	pose["pelvis_yaw"] = lerpf(pose["pelvis_yaw"], side * 0.35, w)
+	pose["chest_yaw"] = lerpf(pose["chest_yaw"], side * 0.3, w)
+	pose["chest_tilt"] = lerpf(pose["chest_tilt"], 0.26, w)
+	pose["chest_roll"] = lerpf(pose["chest_roll"], 0.0, w)
+	pose["head_yaw"] = lerpf(pose["head_yaw"], side * 0.25, w)
+	pose["head_pitch"] = lerpf(pose["head_pitch"], -0.62, w)
+	for s: String in ["l", "r"]:
+		pose["heel_" + s] = float(pose.get("heel_" + s, 0.0)) * (1.0 - w)
 
 
 ## 被球打到：身體往後縮、轉開。amount：0 沒動 – 1 縮到底。
@@ -143,48 +200,188 @@ static func flinch(pose: Dictionary, side: float, amount: float) -> void:
 ## 野手的準備姿勢。crouch：0 站直 – 1 壓低；sway：原地小幅晃動的相位。
 static func ready(crouch: float, sway: float) -> Dictionary:
 	var bob := sin(sway) * 0.01
-	var y := lerpf(0.95, 0.78, crouch) + bob
+	var y := lerpf(0.95, 0.76, crouch) + bob
+	var shift := sin(sway * 0.5) * 0.02
 	return {
-		"pelvis": Vector3(0.0, y, 0.04 * crouch),
-		"chest_tilt": lerpf(0.08, 0.5, crouch),
-		"head_pitch": -lerpf(0.0, 0.35, crouch),
-		"foot_l": Vector3(-0.24 - 0.08 * crouch, 0.0, -0.04),
-		"foot_r": Vector3(0.24 + 0.08 * crouch, 0.0, 0.04),
-		"toe_l": Vector3(-0.2, 0, -1),
-		"toe_r": Vector3(0.2, 0, -1),
-		"hand_l": Vector3(-0.14, lerpf(0.95, 0.62, crouch), -0.32),
-		"hand_r": Vector3(0.12, lerpf(0.95, 0.64, crouch), -0.3),
-		"elbow_l": Vector3(-0.5, 0.9, 0.0),
-		"elbow_r": Vector3(0.5, 0.9, 0.0),
+		"tag": "ready",
+		"pelvis": Vector3(shift, y, 0.10 * crouch),
+		"chest_tilt": lerpf(0.08, 0.62, crouch),
+		"head_pitch": -lerpf(0.0, 0.08, crouch),
+		"foot_l": Vector3(-0.22 - 0.13 * crouch, 0.0, -0.04),
+		"foot_r": Vector3(0.22 + 0.13 * crouch, 0.0, 0.04),
+		"heel_l": 0.02 * crouch,
+		"heel_r": 0.02 * crouch,
+		"toe_l": Vector3(-0.25, 0, -1),
+		"toe_r": Vector3(0.25, 0, -1),
+		"hand_l": Vector3(-0.17, lerpf(0.98, 0.56, crouch) + bob, lerpf(-0.28, -0.42, crouch)),
+		"hand_r": Vector3(0.15, lerpf(0.96, 0.58, crouch) + bob, lerpf(-0.26, -0.38, crouch)),
+		"elbow_l": Vector3(-0.6, 0.85, 0.05),
+		"elbow_r": Vector3(0.6, 0.85, 0.05),
 		"glove_hand": "l",
 	}
+
+
+## 投手還沒動作時野手的站法。style：0 手撐膝蓋、1 手叉腰、2 垂手站著，其他是半蹲。
+static func waiting(style: int, sway: float) -> Dictionary:
+	var pose := ready(0.2, sway)
+	match style:
+		0:
+			pose["pelvis"] = Vector3(0.0, 0.86, 0.14)
+			pose["chest_tilt"] = 0.82 + sin(sway) * 0.015
+			pose["hand_l"] = Vector3(-0.25, 0.60, -0.20)
+			pose["hand_r"] = Vector3(0.25, 0.60, -0.20)
+			pose["elbow_l"] = Vector3(-0.7, 0.95, 0.0)
+			pose["elbow_r"] = Vector3(0.7, 0.95, 0.0)
+		1:
+			pose["pelvis"] = Vector3(0.03, 0.965, 0.0)
+			pose["chest_tilt"] = 0.02
+			pose["foot_l"] = Vector3(-0.2, 0.0, -0.08)
+			pose["foot_r"] = Vector3(0.2, 0.0, 0.03)
+			pose["hand_l"] = Vector3(-0.22, 1.02, -0.07)
+			pose["hand_r"] = Vector3(0.22, 1.02, -0.07)
+			pose["elbow_l"] = Vector3(-0.7, 1.15, 0.35)
+			pose["elbow_r"] = Vector3(0.7, 1.15, 0.35)
+		2:
+			pose["pelvis"] = Vector3(-0.02, 0.965, 0.0)
+			pose["chest_tilt"] = 0.06
+			pose["hand_l"] = Vector3(-0.3, 0.84, -0.08)
+			pose["hand_r"] = Vector3(0.29, 0.83, -0.05)
+	return pose
 
 
 ## 跑步。phase 每 1.0 是一個完整的步伐週期（左右腳各一步），amount 0–1 是跑多快（影響步幅與前傾）。
 static func run(phase: float, amount: float, glove := true) -> Dictionary:
 	var a := TAU * phase
 	var f := cos(a)
-	var stride := 0.5 * amount
-	var lift := 0.28 * amount
-	var arm := 0.3 * amount
-	var y := 0.9 - 0.05 * amount + absf(sin(a)) * 0.04 * amount
+	var arm := 0.36 * amount
+	# 兩腳交替時身體最高（騰空），單腳支撐時最低
+	var y := 0.89 - 0.03 * amount + absf(f) * 0.045 * amount
 	var pose := {
-		"pelvis": Vector3(0.0, y, -0.04 * amount),
-		"pelvis_yaw": 0.12 * f * amount,
-		"chest_yaw": -0.18 * f * amount,
-		"chest_tilt": 0.12 + 0.2 * amount,
-		"head_pitch": -0.1 * amount,
-		"foot_l": Vector3(-0.11, maxf(0.0, -sin(a)) * lift, -f * stride),
-		"foot_r": Vector3(0.11, maxf(0.0, sin(a)) * lift, f * stride),
-		"heel_l": maxf(0.0, f) * 0.06 * amount,
-		"heel_r": maxf(0.0, -f) * 0.06 * amount,
-		"hand_l": Vector3(-0.22, 1.0 + 0.08 * maxf(0.0, -f), f * arm - 0.08),
-		"hand_r": Vector3(0.22, 1.0 + 0.08 * maxf(0.0, f), -f * arm - 0.08),
-		"elbow_l": Vector3(-0.35, 1.1, 0.45),
-		"elbow_r": Vector3(0.35, 1.1, 0.45),
+		"tag": "run",
+		"pelvis": Vector3(0.0, y, -0.02 * amount),
+		"pelvis_yaw": 0.16 * f * amount,
+		"chest_yaw": -0.24 * f * amount,
+		"chest_tilt": 0.10 + 0.22 * amount,
+		"chest_roll": 0.03 * sin(a) * amount,
+		"head_pitch": -0.04 * amount,
+		"hand_l": Vector3(-0.24 + 0.10 * maxf(0.0, -f), 1.02 + 0.24 * maxf(0.0, -f) * amount - 0.04 * maxf(0.0, f), f * arm - 0.10),
+		"hand_r": Vector3(0.24 - 0.10 * maxf(0.0, f), 1.02 + 0.24 * maxf(0.0, f) * amount - 0.04 * maxf(0.0, -f), -f * arm - 0.10),
+		"elbow_l": Vector3(-0.42, 1.0, 0.5),
+		"elbow_r": Vector3(0.42, 1.0, 0.5),
 	}
+	_stride(pose, "l", a, amount, -0.10)
+	_stride(pose, "r", a + PI, amount, 0.10)
 	if glove:
 		pose["glove_hand"] = "l"
+	return pose
+
+
+## 一條腿的步伐：a = 0 腳在最前面落地，0–PI 踩地往後推，PI–TAU 收腿往前擺（腳跟先往臀部踢，再抬膝）。
+static func _stride(pose: Dictionary, s: String, a: float, amount: float, x: float) -> void:
+	var f := cos(a)
+	var swing := maxf(0.0, -sin(a))
+	var behind := maxf(0.0, -f)
+	var air := smoothstep(0.75, 1.0, absf(f)) * 0.05
+	pose["foot_" + s] = Vector3(x, (0.30 * swing + 0.30 * swing * behind + air) * amount, (-f * 0.5 - 0.05 * swing) * amount)
+	pose["heel_" + s] = (behind * 0.13 + swing * behind * 0.08) * amount
+
+
+## 滑壘：腳往前伸直、另一條腿勾在下面，上半身往後躺。u：0 開始往下坐 – 1 貼地。
+static func slide(u: float) -> Dictionary:
+	var k := smoothstep(0.0, 1.0, u)
+	return {
+		"tag": "slide",
+		"mix": 0.12,
+		"pelvis": Vector3(0.0, lerpf(0.75, 0.17, k), 0.05),
+		"pelvis_pitch": lerpf(0.0, -0.75, k),
+		"chest_tilt": lerpf(0.1, -0.78, k),
+		"chest_roll": 0.08,
+		"head_pitch": lerpf(0.0, -0.05, k),
+		"foot_r": Vector3(0.10, lerpf(0.25, 0.10, k), lerpf(-0.6, -0.9, k)),
+		"foot_l": Vector3(-0.24, 0.03, lerpf(0.0, -0.28, k)),
+		"toe_r": Vector3(0, 0, -1),
+		"toe_l": Vector3(1.0, 0, -0.4),
+		"hand_l": Vector3(-0.5, lerpf(1.1, 0.42, k), 0.35),
+		"hand_r": Vector3(0.45, lerpf(1.2, 0.95, k), 0.15),
+		"elbow_l": Vector3(-0.9, 0.7, 0.5),
+		"elbow_r": Vector3(0.9, 0.7, 0.4),
+	}
+
+
+## 飛撲：整個人往手套的方向騰空伸直，落地後趴著。glove 是接球點（本地座標），
+## u：0 起跳 – 1 手套碰到球；down：0 還在空中 – 1 完全趴在地上。
+static func dive(glove: Vector3, u: float, down: float) -> Dictionary:
+	var flat := Vector3(glove.x, 0.0, glove.z)
+	var dir := flat.normalized() if flat.length() > 0.25 else Vector3(0, 0, -1)
+	var yaw := atan2(-dir.x, -dir.z)
+	var k := smoothstep(0.0, 1.0, u)
+	var reach := glove.lerp(Vector3(glove.x, 0.10, glove.z) + dir * 0.25, down)
+	var body := flat - dir * 0.98 + dir * 0.25 * down
+	var y := lerpf(0.62, clampf(glove.y * 0.75, 0.22, 0.85), k) + 0.10 * sin(k * PI)
+	y = lerpf(y, 0.15, down)
+	var pelvis := Vector3(0, 0.8, 0).lerp(body, k)
+	pelvis.y = y
+	var side := dir.cross(Vector3.UP)
+	return {
+		"tag": "dive",
+		"mix": 0.14,
+		"pelvis": pelvis,
+		"pelvis_yaw": yaw,
+		"pelvis_pitch": lerpf(0.5, 1.42, k) + 0.1 * down,
+		"chest_yaw": yaw,
+		"chest_tilt": lerpf(0.7, 1.22, k),
+		"head_yaw": yaw,
+		"head_pitch": lerpf(0.0, 0.25, k) - 0.15 * down,
+		"foot_l": pelvis - dir * 0.80 - side * 0.12 + Vector3(0, lerpf(0.05, 0.0, down) - 0.02, 0),
+		"foot_r": pelvis - dir * lerpf(0.72, 0.62, k) + side * 0.16 + Vector3(0, lerpf(0.22, 0.28, down) * k, 0),
+		"toe_l": -dir,
+		"toe_r": -dir,
+		"hand_l": Vector3(-0.2, 0.9, -0.4).lerp(reach, k),
+		"hand_r": pelvis + dir * lerpf(0.5, 0.62, k) + side * 0.34 + Vector3(0, lerpf(0.0, -0.08, down), 0),
+		"elbow_l": pelvis + dir * 0.6 - side * 0.7,
+		"elbow_r": pelvis + dir * 0.2 + side * 0.8,
+		"glove_hand": "l",
+	}
+
+
+## 慶祝：style 0 握拳往下拉、1 雙手高舉跳起來、2 單手指天。t 是開始之後的秒數。
+static func cheer(style: int, t: float) -> Dictionary:
+	var pose := ready(0.0, t * 3.0)
+	pose["tag"] = "cheer%d" % style
+	match style:
+		0:
+			var pump := absf(sin(clampf(t, 0.0, 1.5) * PI * 2.0)) * smoothstep(1.6, 1.2, t)
+			pose["hand_r"] = Vector3(0.26, 1.22 - 0.26 * pump, -0.34)
+			pose["elbow_r"] = Vector3(0.5, 0.7, 0.35)
+			pose["chest_tilt"] = 0.05 + 0.22 * pump
+			pose["pelvis"] = Vector3(0, 0.95 - 0.07 * pump, 0)
+		1:
+			var hop := absf(sin(t * 5.2))
+			pose["pelvis"] = Vector3(0, 0.88 + 0.30 * hop, 0)
+			pose["foot_l"] = Vector3(-0.18, 0.27 * hop, 0.05 * hop)
+			pose["foot_r"] = Vector3(0.18, 0.27 * hop, 0.12 * hop)
+			pose["hand_l"] = Vector3(-0.34, 2.02 + 0.28 * hop, -0.12)
+			pose["hand_r"] = Vector3(0.34, 2.05 + 0.28 * hop, -0.12)
+			pose["elbow_l"] = Vector3(-0.8, 1.6, 0.1)
+			pose["elbow_r"] = Vector3(0.8, 1.6, 0.1)
+			pose["head_pitch"] = 0.25
+			pose["chest_tilt"] = -0.05
+		2:
+			pose["hand_r"] = Vector3(0.24, 2.12 + 0.02 * sin(t * 6.0), -0.2)
+			pose["elbow_r"] = Vector3(0.7, 1.6, 0.0)
+			pose["head_pitch"] = 0.35
+			pose["chest_tilt"] = -0.06
+	return pose
+
+
+## 失望：手叉腰、低頭搖一搖。
+static func slump(t: float) -> Dictionary:
+	var pose := waiting(1, t)
+	pose["tag"] = "slump"
+	pose["mix"] = 0.4
+	pose["chest_tilt"] = 0.16
+	pose["head_pitch"] = -0.45
+	pose["head_yaw"] = sin(t * 2.4) * 0.3 * smoothstep(2.6, 0.6, t)
 	return pose
 
 
@@ -194,6 +391,7 @@ static func catch_ball(glove: Vector3, amount: float) -> Dictionary:
 	var high := clampf((glove.y - 1.9) / 0.6, 0.0, 1.0)
 	var base := ready(low, 0.0)
 	var p: Dictionary = base.duplicate()
+	p["tag"] = "catch"
 	p["pelvis"] = (base["pelvis"] as Vector3) + Vector3(clampf(glove.x * 0.4, -0.25, 0.25), -0.18 * low * amount + 0.25 * high * amount, -0.08 * low)
 	p["chest_tilt"] = lerpf(float(base["chest_tilt"]), 0.85 * low + 0.05, amount)
 	p["head_pitch"] = lerpf(0.0, -0.6 * low + 0.4 * high, amount)
@@ -206,28 +404,36 @@ static func catch_ball(glove: Vector3, amount: float) -> Dictionary:
 	return p
 
 
-## 傳球：u 從 0（手往後拉）到 1（出手後收尾）。面向傳球方向。
+## 傳球：u 從 0（墊步、手往後拉）到 1（出手後收尾）。面向傳球方向，大約 u = 0.6 出手。
 static func throw_ball(u: float) -> Dictionary:
 	var k := clampf(u, 0.0, 1.0)
-	var back := Vector3(0.42, 1.55, 0.35)
-	var rel := Vector3(0.18, 1.6, -0.45)
-	var finish := Vector3(-0.2, 0.95, -0.55)
-	var hand: Vector3 = back.lerp(rel, smoothstep(0.0, 0.55, k)).lerp(finish, smoothstep(0.55, 1.0, k))
-	var twist := lerpf(0.9, -0.5, smoothstep(0.1, 0.8, k))
+	var hand: Vector3 = sample([
+		[0.0, Vector3(0.12, 1.15, -0.2)], [0.22, Vector3(0.45, 1.15, 0.35)], [0.42, Vector3(0.5, 1.66, 0.25)],
+		[0.6, Vector3(0.24, 1.78, -0.62)], [0.76, Vector3(-0.1, 1.1, -0.95)], [1.0, Vector3(-0.3, 0.72, -0.62)],
+	], k)
+	var hips: float = sample([[0.0, -0.9], [0.3, -1.1], [0.5, -0.3], [0.65, 0.15], [1.0, 0.4]], k)
+	var twist: float = sample([[0.0, -0.9], [0.35, -1.25], [0.5, -0.8], [0.62, 0.25], [0.8, 0.7], [1.0, 0.75]], k)
+	var step := smoothstep(0.15, 0.5, k)
+	var pull := smoothstep(0.62, 1.0, k)
 	return {
-		"pelvis": Vector3(0.0, 0.9 - 0.06 * k, -0.15 * k),
-		"pelvis_yaw": twist * 0.6,
+		"tag": "throw",
+		"mix": 0.12,
+		"pelvis": Vector3(0.0, 0.92 - 0.10 * step, 0.08 - 0.42 * step - 0.10 * pull),
+		"pelvis_yaw": hips,
 		"chest_yaw": twist,
-		"chest_tilt": 0.1 + 0.35 * k,
-		"foot_l": Vector3(-0.15, 0.0, -0.45),
-		"foot_r": Vector3(0.2, 0.06 * k, 0.25),
-		"heel_r": 0.1 * k,
-		"toe_l": Vector3(-0.1, 0, -1),
-		"toe_r": Vector3(0.6, 0, -1),
+		"chest_tilt": sample([[0.0, 0.05], [0.4, -0.06], [0.6, 0.3], [0.85, 0.72], [1.0, 0.6]], k),
+		"chest_roll": sample([[0.0, 0.0], [0.42, 0.14], [0.6, -0.22], [1.0, -0.05]], k),
+		"head_yaw": 0.0,
+		"head_pitch": -0.05,
+		"foot_l": Vector3(-0.08, 0.16 * sin(step * PI), 0.0).lerp(Vector3(-0.08, 0.0, -0.78), step) + Vector3(0, 0.12 * sin(step * PI), 0),
+		"foot_r": Vector3(0.12, 0.0, 0.22).lerp(Vector3(0.22, 0.10, -0.12), pull) + Vector3(0, 0.16 * sin(pull * PI), 0),
+		"heel_r": 0.12 * smoothstep(0.45, 0.62, k),
+		"toe_l": Vector3(0.1, 0, -1),
+		"toe_r": Vector3(0.9 * (1.0 - pull), 0, -1).normalized(),
 		"hand_r": hand,
-		"hand_l": Vector3(-0.32, 1.2 - 0.3 * k, -0.35 + 0.4 * k),
-		"elbow_r": Vector3(0.75, 1.5, 0.2),
-		"elbow_l": Vector3(-0.6, 1.0, 0.0),
+		"hand_l": sample([[0.0, Vector3(-0.05, 1.18, -0.28)], [0.35, Vector3(-0.12, 1.42, -0.75)], [0.6, Vector3(-0.32, 1.12, -0.55)], [1.0, Vector3(-0.36, 0.95, -0.25)]], k),
+		"elbow_r": Vector3(0.8, 1.4, 0.35),
+		"elbow_l": Vector3(-0.8, 1.0, 0.0),
 		"glove_hand": "l",
 	}
 
@@ -235,6 +441,7 @@ static func throw_ball(u: float) -> Dictionary:
 ## 捕手蹲捕，手套對準 glove（本地座標）。
 static func squat(glove: Vector3) -> Dictionary:
 	return {
+		"tag": "squat",
 		"pelvis": Vector3(0.0, 0.52, 0.08),
 		"chest_tilt": 0.32,
 		"head_pitch": 0.15,

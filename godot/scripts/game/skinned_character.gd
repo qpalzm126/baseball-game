@@ -16,6 +16,7 @@ const ATLAS := preload("res://assets/characters/uniform_atlas.png")
 const FOLDS := preload("res://assets/characters/cloth_folds.png")
 const Parts := preload("res://scripts/game/player_parts.gd")
 const Look := preload("res://scripts/game/player_look.gd")
+const Poses := preload("res://scripts/game/poses.gd")
 const HEAD_SCALE := 1.32
 ## Head 骨頭到頭中心（骨架靜止姿勢，公尺）。
 const HEAD_CENTER := Vector3(0.0, 1.727, -0.0085)
@@ -29,6 +30,11 @@ const MAX_ARM_STRETCH := 1.12
 ## 聳肩：手伸不到時，鎖骨最多把肩膀往目標方向帶多遠（公尺）。
 const MAX_SHRUG := 0.06
 
+## 換動作（pose 的 tag 改變）時，用這麼久從前一個姿勢滑過去；pose 可以用 mix 指定別的秒數。
+const MIX_TIME := 0.17
+## 看著 watch 的時候，頭最多轉離胸口多少（弧度）。
+const NECK_YAW := 1.25
+
 const FINGERS := ["index", "middle", "ring", "pinky"]
 
 var kind := "batter"
@@ -36,6 +42,13 @@ var colors := {}
 var number := ""
 var hand_pos := {"l": Vector3.ZERO, "r": Vector3.ZERO}   # 世界座標，給投手持球用
 
+## 頭和眼睛跟著這個世界座標的點，null 就照 pose 給的方向。
+var watch: Variant = null
+
+var _tag := ""
+var _shown := {}
+var _from := {}
+var _mix := 1.0
 var _sk: Skeleton3D
 var _kb := Basis()          # 骨架空間 → 角色本地空間
 var _kbi := Basis()
@@ -53,6 +66,7 @@ var _head: MeshInstance3D
 var _head_mat: ShaderMaterial
 var _body_mat: ShaderMaterial
 var _look := {}
+var _mood := Mood.SMILE
 var _flap := -1
 var _mitts := {}
 
@@ -81,6 +95,7 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 		for s: String in ["l", "r"]:
 			_mitts[s] = _add_mitt(s)
 	set_number(p_number)
+	set_mood(Mood.FOCUS)
 	_curl_fingers(1.0 if kind == "batter" else 0.55)
 
 
@@ -89,6 +104,7 @@ func set_number(n: String) -> void:
 	if number == n and not _look.is_empty():
 		return
 	number = n
+	cut_pose()
 	_look = Look.of(str(colors.get("word", 0)), int(n))
 	scale = Vector3.ONE * float(_look["height"])
 	var d := int(n)
@@ -103,18 +119,37 @@ func set_number(n: String) -> void:
 	_head_mat.set_shader_parameter("eye_black", 1.0 if _look["eye_black"] else 0.0)
 	_head_mat.set_shader_parameter("brow_weight", _look["brows"])
 	_head_mat.set_shader_parameter("blink_phase", _look["blink"])
+	refresh_dirt()
 	_refresh_head()
 	for s: String in _mitts:
 		(_mitts[s].get_child(0) as MeshInstance3D).mesh = Parts.glove(kind == "catcher", _look["leather"])
 
 
 func set_mood(mood: Mood) -> void:
+	if mood == _mood:
+		return
+	_mood = mood
 	_head_mat.set_shader_parameter("mood", float(mood))
 
 
-## 弄髒球衣：0 乾淨 – 1 滿身紅土。
-func set_dirt(amount: float) -> void:
-	_body_mat.set_shader_parameter("dirt", amount)
+## 這場比賽弄髒的球衣：[隊伍, 背號] → 0–1。換到別的位置還是髒的，新比賽開始時清空。
+static var laundry := {}
+
+
+## 滑壘、飛撲之後球衣沾上紅土，越撲越髒。
+func soil(amount: float) -> void:
+	var key := [colors.get("word", 0), number]
+	laundry[key] = minf(1.0, float(laundry.get(key, 0.0)) + amount)
+	refresh_dirt()
+
+
+func refresh_dirt() -> void:
+	_body_mat.set_shader_parameter("dirt", float(laundry.get([colors.get("word", 0), number], 0.0)))
+
+
+## 打擊姿勢與投球抬腿的個人風格（poses.gd 的 style 與 kick）。
+func style() -> Dictionary:
+	return _look
 
 
 ## 把角色所有看得到的東西放到指定的渲染圖層（鏡頭用 cull_mask 決定要不要畫）。
@@ -239,12 +274,14 @@ func _curl_fingers(amount: float) -> void:
 # ---------------------------------------------------------------- 擺姿勢
 
 ## pose 的欄位（全部是本地座標）：
-## pelvis: Vector3、pelvis_yaw、chest_yaw、chest_tilt、chest_roll、head_yaw、head_pitch: float
+## tag：動作的名字，換動作時會自動銜接；mix：銜接幾秒
+## pelvis: Vector3、pelvis_yaw、pelvis_pitch（往前趴是正的）、chest_yaw、chest_tilt、chest_roll、head_yaw、head_pitch: float
 ## hand_l / hand_r：掌心位置；foot_l / foot_r：腳踝在地面的投影（腳離地時 y > 0）
 ## 可選：heel_l / heel_r（腳跟抬起高度）、toe_l / toe_r（腳尖方向）、elbow_l / elbow_r（手肘大致朝向的點）、glove_hand
-func apply_pose(pose: Dictionary) -> void:
+func apply_pose(wanted: Dictionary) -> void:
+	var pose := _look_around(_blend_in(wanted))
 	_done.fill(0)
-	var pb := Basis(Vector3.UP, float(pose.get("pelvis_yaw", 0.0)))
+	var pb := Basis(Vector3.UP, float(pose.get("pelvis_yaw", 0.0))) * Basis(Vector3.RIGHT, -float(pose.get("pelvis_pitch", 0.0)))
 	var cb := Basis(Vector3.UP, float(pose.get("chest_yaw", 0.0))) * Basis(Vector3.RIGHT, -float(pose.get("chest_tilt", 0.0))) * Basis(Vector3.FORWARD, float(pose.get("chest_roll", 0.0)))
 	var hb := Basis(Vector3.UP, float(pose.get("head_yaw", 0.0))) * Basis(Vector3.RIGHT, float(pose.get("head_pitch", 0.0)))
 	var pbs := _skel_basis(pb)
@@ -337,6 +374,39 @@ func apply_pose(pose: Dictionary) -> void:
 		var glove: String = pose.get("glove_hand", "")
 		for s: String in _mitts:
 			_mitts[s].visible = s == glove
+
+
+func _blend_in(pose: Dictionary) -> Dictionary:
+	var tag: String = pose.get("tag", "")
+	if tag != _tag:
+		_tag = tag
+		_from = _shown
+		_mix = 0.0 if not _shown.is_empty() else 1.0
+	if _mix < 1.0:
+		_mix = minf(1.0, _mix + get_process_delta_time() / float(pose.get("mix", MIX_TIME)))
+		pose = Poses.blend(_from, pose, smoothstep(0.0, 1.0, _mix))
+	_shown = pose
+	return pose
+
+
+## 換人或瞬間移動之後呼叫：下一個姿勢直接擺好，不從舊姿勢滑過去。
+func cut_pose() -> void:
+	_shown = {}
+	_mix = 1.0
+
+
+func _look_around(pose: Dictionary) -> Dictionary:
+	if watch == null:
+		return pose
+	var eye: Vector3 = (pose["pelvis"] as Vector3) + Vector3(0, 0.75, 0)
+	var d: Vector3 = to_local(watch) - eye
+	if Vector2(d.x, d.z).length() < 0.4:
+		return pose
+	var out := pose.duplicate()
+	var chest: float = pose.get("chest_yaw", 0.0)
+	out["head_yaw"] = chest + clampf(angle_difference(chest, atan2(-d.x, -d.z)), -NECK_YAW, NECK_YAW)
+	out["head_pitch"] = clampf(atan2(d.y, Vector2(d.x, d.z).length()), -0.6, 0.7)
+	return out
 
 
 ## 兩段肢體：a 從 root 指向 mid，b 從 mid 指向 tip；突出方向取 mid 偏離 root–tip 連線的方向。

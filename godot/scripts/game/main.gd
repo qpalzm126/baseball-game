@@ -353,6 +353,7 @@ var cross_marker: MeshInstance3D
 var cross_marker_time := 99.0
 var zone_frame: Node3D
 var bat_node: Node3D
+var struck_out := false        # 剛被三振，打者垂頭喪氣
 var squad: Squad
 var fireworks: Fireworks
 var crowd_material: ShaderMaterial
@@ -544,6 +545,7 @@ func _start_game() -> void:
 
 
 func _new_game() -> void:
+	squad.clean_up()
 	hud.hide_bullpen()
 	batter_override = 0
 	_reset_stats()
@@ -900,7 +902,8 @@ func _set_sides(fielding_team: int, batting_team: int) -> void:
 func _reset_pitcher() -> void:
 	pitcher_char.position = Vector3(0, 0.25, RUBBER_Z)
 	pitcher_char.rotation = Vector3(0, PI, 0)
-	_animate_pitcher(0.0)
+	squad.react("")
+	_animate_pitcher(-1.0)
 
 
 func _build_bat() -> void:
@@ -1385,6 +1388,8 @@ func _call_pitch() -> void:
 	var pitch_t := state_time
 	_chart_pitch(Vector2(crossing.x, crossing.y), "swing" if swung else ("strike" if title == "好球" else "ball"))
 	if strikes >= 3:
+		struck_out = true
+		squad.react("strikeout")
 		title = "三振！"
 		_tally("k")
 		if game:
@@ -1720,6 +1725,7 @@ func _play_events() -> void:
 
 
 func _on_home_run() -> void:
+	squad.react("homer")
 	if role == Role.BAT:
 		sfx.cheer(1.0, 2.5)
 		fireworks.launch(8, 3.0)
@@ -2457,6 +2463,7 @@ func _enter(s: int) -> void:
 			ball_active = false
 			made_contact = false
 			body_hit = {}
+			struck_out = false
 			swung = false
 			passed_hands = false
 			crossed_plate = false
@@ -3165,6 +3172,8 @@ func _update_squad(delta: float) -> void:
 		glove = Vector3(pitch_aim.x, pitch_aim.y, CATCHER_Z)
 	elif state == State.PITCH or state == State.RESULT:
 		glove = Vector3(predicted_cross.x, predicted_cross.y, CATCHER_Z)
+	if pitcher_anim_t < 0.0:
+		_animate_pitcher(-1.0)
 	var empty: Array[int] = [-1, -1, -1]
 	squad.idle(clock, crouch, glove, game.bases if game else empty)
 	if game and steal_from > 0 and (state == State.WINDUP or state == State.PITCH):
@@ -3199,19 +3208,22 @@ func _update_batter() -> void:
 
 	# 預備動作跟著投手的抬腿
 	var load := 0.0
+	var relax := 0.0
 	if pitcher_anim_t >= 0.0:
-		load = smoothstep(0.3, 0.8, pitcher_anim_t) * (1.0 - smoothstep(1.4, 1.9, pitcher_anim_t))
+		load = smoothstep(0.3, 0.8, pitcher_anim_t)
+		relax = smoothstep(1.4, 1.9, pitcher_anim_t)
 	var swinging := bat.active or bat.finished
 	var progress := 0.0
 	if swinging:
 		progress = clampf((BatModel.THETA_START - bat.theta()) / (BatModel.THETA_START - BatModel.THETA_END), 0.0, 1.0)
 
 	# 球棒的目標位置：預備姿勢、揮棒（直接用物理模型）、收棒（繞到肩後）
-	var rest_hands := Vector3(body_x + side * 0.2, 1.3, 0.22 + dz) + Vector3(0, 0.03, 0.06) * load
+	var rest_hands := Vector3(body_x + side * 0.2, 1.3, 0.22 + dz) + Vector3(0, 0.03, 0.06) * load * (1.0 - relax)
 	var rest_dir := Vector3(-side * 0.32, 0.9, 0.42).normalized()
-	rest_dir = rest_dir.rotated(Vector3.RIGHT, sin(clock * 2.6) * 0.05 * (1.0 - load)).normalized()
+	rest_dir = rest_dir.rotated(Vector3.RIGHT, sin(clock * 2.6) * 0.05 * (1.0 - load * (1.0 - relax))).normalized()
 	var hands := rest_hands
 	var dir := rest_dir
+	var gloom := smoothstep(0.55, 1.1, state_time) if struck_out and state == State.RESULT else 0.0
 	var bunt_pose := bunting and not swinging and not made_contact
 	if bunt_pose:
 		var bb := _bunt_bat()
@@ -3232,9 +3244,15 @@ func _update_batter() -> void:
 				var wrap_dir := Vector3(-side * 0.35, -0.5, 0.8).normalized()
 				hands = hands.lerp(wrap_hands, w)
 				dir = dir.slerp(wrap_dir, w)
+		if gloom > 0.0:   # 三振之後把球棒垂下來
+			hands = hands.lerp(Vector3(body_x + side * 0.12, 0.86, -0.16 + dz), gloom)
+			dir = dir.slerp(Vector3(side * 0.25, -0.95, -0.2).normalized(), gloom)
 		vis_hands = hands
 		vis_dir = dir
 	else:
+		if gloom > 0.0:
+			hands = Vector3(body_x + side * 0.12, 0.86, -0.16 + dz)
+			dir = Vector3(side * 0.25, -0.95, -0.2).normalized()
 		var k := 1.0 - exp(-(14.0 if bunt_pose else 7.0) * get_process_delta_time())
 		vis_hands = vis_hands.lerp(hands, k)
 		vis_dir = vis_dir.slerp(dir, k).normalized()
@@ -3245,9 +3263,12 @@ func _update_batter() -> void:
 	var follow := clampf((progress - 0.42) / 0.5, 0.0, 1.0)
 	var grip_b := batter_char.to_local(vis_hands)
 	var grip_t := batter_char.to_local(vis_hands + vis_dir * (0.32 if bunt_pose else 0.1))
-	var pose := Poses.batter(side, load, body_swing, follow, grip_b, grip_t, clock)
+	var pose := Poses.batter(side, load, body_swing, follow, grip_b, grip_t, clock, batter_char.style(), relax)
 	if state == State.RESULT and not body_hit.is_empty():
 		Poses.flinch(pose, side, smoothstep(0.0, 0.12, state_time) * (1.0 - smoothstep(0.35, 0.8, state_time)))
+	Poses.dejected(pose, side, gloom)
+	batter_char.watch = null
+	batter_char.set_mood(Character.Mood.SAD if gloom > 0.3 else Character.Mood.FOCUS)
 	batter_char.apply_pose(pose)
 
 
@@ -3262,7 +3283,12 @@ func _animate_pitcher(t: float) -> void:
 	if pitcher_char == null:
 		return
 	var rel := pitcher_char.to_local(_release_point())
-	pitcher_char.apply_pose(Poses.pitcher(t, float(pitcher_hand), rel))
+	pitcher_char.watch = null
+	if t < 0.0:
+		pitcher_char.apply_pose(Poses.pitcher_set(clock, float(pitcher_hand), rel, 1.0 - smoothstep(0.3, 0.65, state_time)))
+		return
+	var pose := Poses.pitcher(t, float(pitcher_hand), rel, float(pitcher_char.style()["windup"]))
+	pitcher_char.apply_pose(squad.pitcher_reaction(pose, get_process_delta_time()))
 
 
 func _pitcher_ball_hand() -> Vector3:
