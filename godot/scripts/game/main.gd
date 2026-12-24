@@ -25,6 +25,8 @@ const TeamScreen := preload("res://scripts/game/team_screen.gd")
 const CameraRig := preload("res://scripts/game/camera_rig.gd")
 const BattingExtras := preload("res://scripts/game/batting_extras.gd")
 const BattingCoach := preload("res://scripts/game/batting_coach.gd")
+const BattingTutorial := preload("res://scripts/game/batting_tutorial.gd")
+const TutorialPanel := preload("res://scripts/game/tutorial_panel.gd")
 const BattingAssist := preload("res://scripts/game/batting_assist.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT, REPLAY }
@@ -234,6 +236,10 @@ var bat_style: int = BattingAssist.Style.LOCK
 var batting := BattingAssist.new()
 var extras := BattingExtras.new()   # 專注力與猜球
 var coach := BattingCoach.new()     # 打擊練習的球速等級與建議
+var tutorial: BattingTutorial       # 正在教學才有；借用打擊練習的流程
+var tutorial_panel: TutorialPanel
+var tutorial_seen := false          # 學過或略過了，不再主動問
+var _tutorial_next: int = GameKind.GAME   # 教學結束後要開始的模式
 var swing_late := 0.0               # 這次揮棒比理想晚幾毫秒（校正之後）
 var show_zone := true
 var autoplay := false
@@ -496,6 +502,13 @@ func _ready() -> void:
 	hud.bunt_pressed.connect(_toggle_bunt)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
 	hud.pickoff_pressed.connect(_player_pickoff)
+	tutorial_panel = TutorialPanel.new()
+	add_child(tutorial_panel)
+	tutorial_panel.accepted.connect(_begin_tutorial)
+	tutorial_panel.declined.connect(_end_tutorial.bind(true))
+	tutorial_panel.skipped.connect(_end_tutorial.bind(true))
+	tutorial_panel.finished.connect(_end_tutorial.bind(true))
+	menu.tutorial_requested.connect(_begin_tutorial)
 	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
 	get_tree().root.size_changed.connect(_apply_layout)
 	_apply_layout()
@@ -527,6 +540,7 @@ func _apply_layout() -> void:
 	hud.apply_layout(portrait, touch_ui)
 	menu.apply_layout(portrait, touch_ui)
 	team_screen.apply_layout(portrait)
+	tutorial_panel.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
 		hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
@@ -558,11 +572,42 @@ func _start_game() -> void:
 	if kind == GameKind.GAME and roster.problem() != "":
 		team_screen.open("先把球隊組好才能比賽：" + roster.problem())
 		return
+	if _offer_tutorial():
+		return
 	mode = Mode.PLAY
 	menu.hide_menu()
 	hud.visible = true
 	_new_game()
 	_snap_camera()
+
+
+## 第一次要打擊時先問要不要學。
+func _offer_tutorial() -> bool:
+	if tutorial_seen or tutorial or autoplay or _pause_demo or not debug_cam.is_empty() or kind == GameKind.PITCH_PRACTICE:
+		return false
+	_tutorial_next = kind
+	tutorial_panel.ask()
+	return true
+
+
+func _begin_tutorial() -> void:
+	tutorial_panel.close()
+	_tutorial_next = kind
+	kind = GameKind.BAT_PRACTICE
+	tutorial = BattingTutorial.new()
+	_start_game()
+
+
+## 教學結束（學完或略過）。start：接著開始原本要玩的模式。
+func _end_tutorial(start: bool) -> void:
+	tutorial = null
+	tutorial_panel.close()
+	kind = _tutorial_next
+	tutorial_seen = true
+	_save_batting_prefs()
+	_refresh_hud()    # 選單的模式要跟著換回來
+	if start:
+		_start_game()
 
 
 func _new_game() -> void:
@@ -738,12 +783,14 @@ func _restart() -> void:
 
 func _resume() -> void:
 	mode = Mode.PLAY
+	tutorial_panel.visible = true
 	menu.hide_menu()
 	hud.visible = true
 
 
 func _pause() -> void:
 	mode = Mode.PAUSED
+	tutorial_panel.visible = false
 	menu.show_pause()
 
 
@@ -751,6 +798,9 @@ func _open_main_menu() -> void:
 	if _claim_offers():
 		return
 	hud.hide_bullpen()
+	if tutorial:
+		_end_tutorial(false)
+	tutorial_panel.visible = true
 	mode = Mode.MENU
 	Engine.time_scale = 1.0
 	slowmo = false
@@ -799,6 +849,7 @@ func _load_batting_prefs() -> void:
 	bat_style = clampi(int(prefs.get_value("batting", "style", BattingAssist.Style.TIMING if touch else BattingAssist.Style.LOCK)), 0, 2)
 	show_ring = bool(prefs.get_value("batting", "ring", true))
 	show_hint = bool(prefs.get_value("batting", "hint", show_hint)) and HINT_ALLOWED[difficulty]
+	tutorial_seen = bool(prefs.get_value("batting", "tutorial_seen", false))
 	coach.level = clampi(int(prefs.get_value("batting", "coach_level", BattingCoach.START)), 1, BattingCoach.LEVELS)
 	batting.sync_ms = clampf(float(prefs.get_value("batting", "sync_ms", 0.0)), -BattingAssist.SYNC_MAX_MS, BattingAssist.SYNC_MAX_MS)
 
@@ -806,7 +857,7 @@ func _load_batting_prefs() -> void:
 func _save_batting_prefs() -> void:
 	if autoplay:
 		return
-	for kv: Array in [["difficulty", difficulty], ["style", bat_style], ["ring", show_ring], ["hint", show_hint], ["sync_ms", batting.sync_ms], ["coach_level", coach.level]]:
+	for kv: Array in [["difficulty", difficulty], ["style", bat_style], ["ring", show_ring], ["hint", show_hint], ["sync_ms", batting.sync_ms], ["coach_level", coach.level], ["tutorial_seen", tutorial_seen]]:
 		prefs.set_value("batting", kv[0], kv[1])
 	prefs.save(SETTINGS_PATH)
 
@@ -1030,7 +1081,7 @@ func _process(delta: float) -> void:
 		State.WAIT:
 			if autoplay and state_time >= 0.3 and state_time - delta < 0.3 and _can_call_steal() and (force_steal or randf() < 0.3):
 				_call_steal()
-			if role == Role.BAT and state_time > _wait_time():
+			if role == Role.BAT and state_time > _wait_time() and (tutorial == null or tutorial.ready(extras)):
 				if not _cpu_pickoff():
 					_enter(State.WINDUP)
 		State.WINDUP:
@@ -1070,6 +1121,8 @@ func _process(delta: float) -> void:
 	elif autoplay:
 		_autoplay()
 	_simulate(delta)
+	if not bot.is_empty() and state != State.WAIT and shot_path == "":
+		return    # 量測難度時不畫，快好幾倍；兩球之間還是要更新守備位置
 	_update_visuals(delta, real_dt)
 	_update_camera(delta, real_dt)
 
@@ -1151,6 +1204,13 @@ func _choose_pitch() -> void:
 		pitch_def = PitchLibrary.PITCHES[pitch_key]
 		pitch_target = Vector2(randf_range(-0.14, 0.14), randf_range(0.6, 0.95))
 		pitch_mph = float(pitch_def["mph"]) * 0.82 * randf_range(0.98, 1.02)
+		return
+	if tutorial:
+		var lesson := tutorial.pitch()
+		pitch_key = lesson["key"]
+		pitch_def = PitchLibrary.PITCHES[pitch_key]
+		pitch_target = lesson["target"]
+		pitch_mph = float(pitch_def["mph"]) * BattingTutorial.SPEED
 		return
 	pitch_key = _cpu_pitch_key()
 	recent_pitches.append(pitch_key)
@@ -1550,6 +1610,8 @@ func _try_swing() -> void:
 		return
 	if role == Role.BAT and bat_style != BattingAssist.Style.MANUAL and state == State.WINDUP:
 		return    # 有輔助的時候，球還沒投出來就誤按不算揮棒
+	if tutorial and not tutorial.can_swing():
+		return
 	# 擺觸擊再揮棒（假觸擊真打）：內野已經前壓，強勁滾地球比較容易穿過
 	bunting = false
 	swung = true
@@ -1590,6 +1652,8 @@ func _coach_swing(good: bool, miss: bool) -> void:
 	var tip := BattingCoach.advice(swing_late, aim.y - predicted_cross.y, bat_style != BattingAssist.Style.TIMING, _outside_zone() > 0.0, good)
 	if tip != "":
 		hud.show_tip(tip)
+	if tutorial:
+		return
 	var change := coach.note(good, miss)
 	if change != 0:
 		hud.popup("球速%s！　等級 %d" % ["加快" if change > 0 else "放慢", coach.level], Color("86efac") if change > 0 else Color("93c5fd"))
@@ -2612,6 +2676,8 @@ func _enter(s: int) -> void:
 		_set_time_scale(1.0)
 	if s != State.PITCH:
 		extras.end_pitch()
+	if s == State.RESULT and tutorial and state != State.WAIT:
+		tutorial.pitch_done(swung, made_contact)
 	state = s
 	state_time = 0.0
 	match s:
@@ -2620,10 +2686,16 @@ func _enter(s: int) -> void:
 			if pa_new:
 				pa_new = false
 				extras.guess = BattingExtras.Guess.NONE
+				extras.armed = false
 				_save_batting_prefs()
 				pickoffs_pa = 0
 				pa_pitches = []
 				hud.set_pitch_chart(pa_pitches, PLATE_HALF, Vector2(ZONE_BOTTOM, ZONE_TOP))
+			if tutorial:
+				tutorial.prepare(extras)
+				balls = 0
+				strikes = 0
+				_refresh_hud()
 			play = {}
 			replay_pending = false
 			hud.set_replay(false)
@@ -3329,6 +3401,9 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	hud.set_power(at_plate, power_swing)
 	hud.set_bunt(at_plate and kind != GameKind.DERBY, bunting)
 	hud.bat_buttons.sync(at_plate, _can_guess(), extras, real_dt)
+	if tutorial and mode == Mode.PLAY:
+		tutorial_panel.show_step(tutorial, touch_ui, bat_style != BattingAssist.Style.TIMING)
+	hud.set_help_visible(tutorial == null)
 	hud.sync_chart()
 	hud.set_pickoff(_can_pickoff())
 	hud.set_bullpen(_can_change_pitcher(), BULLPEN + 1 - pitchers_used[GameState.HOME])
@@ -3357,7 +3432,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	r.hint_visible = show_hint and state == State.PITCH and not cam_follow
 	r.hint_pos = cam.unproject_position(predicted_cross)
 	r.hint_strike = _outside_zone() <= 0.0
-	r.ring_visible = show_ring and HINT_ALLOWED[difficulty] and state == State.PITCH and not swung and not bunting
+	r.ring_visible = ((show_ring and HINT_ALLOWED[difficulty]) or tutorial != null) and state == State.PITCH and not swung and not bunting
 	if r.ring_visible:
 		var window := flight_time - _press_lead()
 		r.ring_left = (window - state_time) / maxf(window, 0.05)

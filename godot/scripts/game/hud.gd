@@ -823,6 +823,10 @@ func show_tip(text: String) -> void:
 	tw.tween_property(_tip, "modulate:a", 0.0, 0.3)
 
 
+func set_help_visible(on: bool) -> void:
+	_help_label.visible = on
+
+
 func set_pitch_menu_visible(show: bool) -> void:
 	_pitch_menu.visible = show and _pitching
 
