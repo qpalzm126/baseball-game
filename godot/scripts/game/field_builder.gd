@@ -119,7 +119,11 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform vec3 base : source_color = vec3(0.60, 0.42, 0.28);
 varying vec3 wpos;
-void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+varying flat float flat_edge;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	flat_edge = abs(NORMAL.y) < 0.05 ? 1.0 : 0.0;
+}
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float noise(vec2 p) {
 	vec2 i = floor(p);
@@ -135,6 +139,7 @@ void fragment() {
 	float rake = sin(length(q - vec2(0.0, -18.44)) * 26.0 + noise(q * 1.5) * 4.0);
 	vec3 c = base * (0.88 + 0.22 * patches);
 	c *= 1.0 + (1.0 - far) * (0.16 * (sand - 0.5) + 0.03 * rake);
+	if (flat_edge > 0.5) { NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz); }   // 圓盤的側邊當成平地，不要變成一圈黑線
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.1;

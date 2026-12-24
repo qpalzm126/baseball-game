@@ -3177,12 +3177,15 @@ func _update_squad(delta: float) -> void:
 func _batter_running() -> bool:
 	if play.is_empty() or not (made_contact or play.get("walk", false)):
 		return false
-	if play["result"] == "foul":
-		return false
+	return play["result"] != "foul" and play_t >= _batter_start()
+
+
+## 打者丟下球棒起跑的時間（play_t），沒有要跑就是 INF。
+func _batter_start() -> float:
 	for r in play["runners"]:
 		if r["from"] == 0:
-			return play_t >= float(r["start"])
-	return false
+			return float(r["start"])
+	return INF
 
 
 func _update_batter() -> void:
@@ -3191,7 +3194,7 @@ func _update_batter() -> void:
 	var body_x := BatModel.body_x_for(batter_side, st)
 	var dz := st.y
 	if _batter_running():
-		bat_node.global_transform = BatMesh.aim(Vector3(body_x * 0.55, 0.035, 0.5 + dz), Vector3(-side * 0.92, 0.0, 0.38).normalized())
+		bat_node.global_transform = BatMesh.tossed(vis_hands, vis_dir, Vector3(body_x * 0.55, 0.035, 0.5 + dz), Vector3(-side * 0.92, 0.0, 0.38).normalized(), play_t - _batter_start(), play["result"] == "hr")
 		return
 	batter_char.position = Vector3(body_x, 0.0, 0.05 + dz)
 	batter_char.rotation.y = -side * PI * 0.5
@@ -3258,8 +3261,10 @@ func _update_batter() -> void:
 	if state == State.RESULT and not body_hit.is_empty():
 		Poses.flinch(pose, side, smoothstep(0.0, 0.12, state_time) * (1.0 - smoothstep(0.35, 0.8, state_time)))
 	Poses.dejected(pose, side, gloom)
-	batter_char.watch = null
-	batter_char.set_mood(Character.Mood.SAD if gloom > 0.3 else Character.Mood.FOCUS)
+	# 打出去之後站著欣賞自己的球
+	var admire: bool = made_contact and not play.is_empty() and play_t > 0.35 and play["result"] != "foul"
+	batter_char.watch = ball.pos if admire else null
+	batter_char.set_mood(Character.Mood.SAD if gloom > 0.3 else (Character.Mood.HAPPY if admire and play["result"] == "hr" else Character.Mood.FOCUS))
 	batter_char.apply_pose(pose)
 
 

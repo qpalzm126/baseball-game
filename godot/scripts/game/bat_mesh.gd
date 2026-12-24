@@ -59,3 +59,22 @@ static func aim(hands: Vector3, dir: Vector3) -> Transform3D:
 	var y := dir.normalized()
 	var x := y.cross(Vector3.FORWARD if absf(y.dot(Vector3.FORWARD)) < 0.95 else Vector3.RIGHT).normalized()
 	return Transform3D(Basis(x, y, x.cross(y)), hands)
+
+
+## 起跑時丟出去的球棒：從手上 (hands, dir) 飛到地上 (rest, rest_dir)，t 是放手之後的秒數。
+## 全壘打（flip）會高高拋起來轉兩圈。
+static func tossed(hands: Vector3, dir: Vector3, rest: Vector3, rest_dir: Vector3, t: float, flip: bool) -> Transform3D:
+	const MIDDLE := 0.5            # 繞著棒身中間轉
+	var time := 1.25 if flip else 0.5
+	var u := clampf(t / time, 0.0, 1.0)
+	var axis := dir.cross(rest_dir)
+	axis = axis.normalized() if axis.length() > 0.01 else Vector3.RIGHT
+	var turn := dir.angle_to(rest_dir) + (TAU * 2.0 if flip else 0.0)
+	var now := rest_dir.rotated(axis, -(1.0 - u) * turn)
+	var middle := (hands + dir * MIDDLE).lerp(rest + rest_dir * MIDDLE, u)
+	middle.y += (2.0 if flip else 0.25) * 4.0 * u * (1.0 - u)
+	var after := t - time
+	if after > 0.0 and after < 0.36:   # 落地彈兩下
+		middle.y += absf(sin(after / 0.18 * PI)) * 0.09 * (1.0 - after / 0.36)
+	middle.y = maxf(middle.y, 0.035 + absf(now.y) * MIDDLE)
+	return aim(middle - now * MIDDLE, now)
