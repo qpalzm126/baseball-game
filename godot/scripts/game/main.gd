@@ -360,7 +360,7 @@ var bat_node: Node3D
 var struck_out := false        # 剛被三振，打者垂頭喪氣
 var squad: Squad
 var fireworks: Fireworks
-var crowd_material: ShaderMaterial
+var stadium: FieldBuilder.Stadium
 var batter_char: Character
 var pitcher_char: Character
 var vis_hands := Vector3.ZERO
@@ -440,7 +440,7 @@ func _ready() -> void:
 				shot_times.append(float(v))
 	_reset_stats()
 	FieldBuilder.build(self)
-	crowd_material = get_meta("crowd_material")
+	stadium = get_meta("stadium")
 	_build_camera()
 	_build_ball()
 	_build_zone()
@@ -898,8 +898,8 @@ func _release_point() -> Vector3:
 func _process(delta: float) -> void:
 	var real_dt := delta / maxf(Engine.time_scale, 0.0001)
 	_shot_clock += real_dt
-	if crowd_material and sfx:
-		crowd_material.set_shader_parameter("excitement", sfx.cheer_level())
+	if stadium and sfx:
+		stadium.set_excitement(sfx.cheer_level())
 	_maybe_screenshot()
 	if _pause_demo and mode == Mode.PLAY and _shot_clock > 0.8:
 		_pause_demo = false
@@ -1670,6 +1670,7 @@ func _play_events() -> void:
 
 
 func _on_home_run() -> void:
+	stadium.scoreboard.flash("HOME RUN", Color("fbbf24") if role == Role.BAT else Color("f87171"))
 	squad.react("homer")
 	squad.umpires.signal_call("homer", 1)
 	squad.umpires.signal_call("homer", 3)
@@ -2461,6 +2462,7 @@ func _reset_stats() -> void:
 func _refresh_hud() -> void:
 	if hud == null:
 		return
+	stadium.scoreboard.show_state(balls, strikes, mini(game.outs, 2) if game else 0, _line_score_data() if game else {})
 	hud.set_count(balls, strikes)
 	hud.set_stats(stats, role == Role.PITCH)
 	if kind == GameKind.DERBY:

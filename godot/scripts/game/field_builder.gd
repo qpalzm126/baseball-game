@@ -1,7 +1,8 @@
 extends RefCounted
-## 用程式產生整個球場：天空、燈光、草皮、紅土、壘包、全壘打牆、看台與觀眾。
+## 用程式產生球場裡面：天空、燈光、草皮、紅土、壘包；牆以外的看台、計分板和遠景在 stadium.gd。
 ## 尺寸是真實比例（公尺）：兩側 99 m（325 ft），中外野 122 m（400 ft）。
 
+const Stadium := preload("res://scripts/game/stadium.gd")
 const FENCE_HEIGHT := 2.6
 const LINE_DISTANCE := 99.0
 const CENTER_DISTANCE := 122.0
@@ -13,19 +14,43 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform vec3 grass_a : source_color = vec3(0.19, 0.43, 0.15);
 uniform vec3 grass_b : source_color = vec3(0.24, 0.52, 0.18);
+uniform vec3 track : source_color = vec3(0.56, 0.38, 0.25);
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// 一條一條的割草紋，邊緣依遠近柔化才不會閃
+float stripe(float v) {
+	float w = clamp(fwidth(v) * 1.5, 0.015, 0.5);
+	float t = abs(fract(v) - 0.5) * 2.0;
+	return smoothstep(0.5 - w, 0.5 + w, t);
+}
 void fragment() {
-	float d1 = step(0.5, fract((wpos.x + wpos.z) / 11.3));
-	float d2 = step(0.5, fract((wpos.x - wpos.z) / 11.3));
-	float checker = abs(d1 - d2);
+	vec2 q = wpos.xz;
+	float px = fwidth(q.x) + fwidth(q.y);
+	float s1 = stripe((q.x + q.y) / 11.3);
+	float s2 = stripe((q.x - q.y) / 11.3);
+	float checker = s1 + s2 - 2.0 * s1 * s2;
 	vec3 c = mix(grass_a, grass_b, checker);
-	float n = hash(floor(wpos.xz * 9.0)) * 0.6 + hash(floor(wpos.xz * 2.0)) * 0.4;
-	c *= 0.93 + 0.1 * n;
+	float blades = noise(q * vec2(34.0, 21.0)) - 0.5;
+	float clumps = noise(q * 2.3) * 0.6 + noise(q * 0.31) * 0.4;
+	c *= 0.90 + 0.16 * clumps + 0.30 * blades * (1.0 - smoothstep(0.012, 0.07, px));
+	// 牆前的警戒區。牆的距離跟 wall_radius、outer_wall_radius 是同一條公式
+	float deg = abs(degrees(atan(q.x, -q.y)));
+	float k = min(deg / 45.0, 1.0);
+	float wall = deg <= 45.0 ? 99.0 + 23.0 * (1.0 - k * k) : mix(99.0, 24.0, clamp((deg - 45.0) / 90.0, 0.0, 1.0));
+	float inside = wall - length(q) - 4.6 + 0.12 * noise(q * 3.0);
+	float dirt = 1.0 - smoothstep(-0.05 - px, 0.05 + px, inside);
+	c = mix(c, track * (0.88 + 0.2 * noise(q * 0.9)), dirt);
+	c = mix(c, vec3(0.05, 0.10, 0.05), step(inside, -8.0));   // 看台後面看不到的地方是樹叢
 	ALBEDO = c;
-	ROUGHNESS = 0.92;
-	SPECULAR = 0.2;
+	ROUGHNESS = 0.95;
+	SPECULAR = 0.2 * (1.0 - dirt);
 }
 """
 
@@ -141,7 +166,10 @@ static func build(root: Node3D) -> void:
 	_ground(root)
 	_infield(root)
 	_lines(root)
-	_wall_and_stands(root)
+	var stadium := Stadium.new()
+	root.add_child(stadium)
+	stadium.build(root.get_meta("environment"), root.get_meta("sun"))
+	root.set_meta("stadium", stadium)
 
 
 static func _mat(color: Color, rough := 0.9) -> StandardMaterial3D:
@@ -210,11 +238,12 @@ static func _environment(root: Node3D) -> void:
 	env.ssao_enabled = true
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.72, 0.80, 0.88)
-	env.fog_density = 0.0016
+	env.fog_density = 0.0011
 	env.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	root.add_child(we)
+	root.set_meta("environment", env)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-42.0, -32.0, 0.0)
@@ -223,6 +252,7 @@ static func _environment(root: Node3D) -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 90.0
 	root.add_child(sun)
+	root.set_meta("sun", sun)
 
 
 static func _ground(root: Node3D) -> void:
@@ -240,6 +270,7 @@ static func _infield(root: Node3D) -> void:
 	var dirt := ShaderMaterial.new()
 	dirt.shader = Shader.new()
 	dirt.shader.code = DIRT_SHADER
+	root.set_meta("dirt_material", dirt)
 	var grass: Material = root.get_meta("grass_material")
 
 	# 內野紅土：從本壘沿兩條界外線到以投手板為圓心、半徑 29 m 的弧
@@ -297,125 +328,3 @@ static func _lines(root: Node3D) -> void:
 			_box(root, Vector3(1.22, 0.012, 0.06), line, Vector3(xc, 0.024, z))
 		for x in [x0, x1]:
 			_box(root, Vector3(0.06, 0.012, 1.83), line, Vector3(x, 0.024, 0.0))
-
-
-static func _wall_and_stands(root: Node3D) -> void:
-	var wall := _mat(Color(0.07, 0.26, 0.16), 0.7)
-	var cap := _mat(Color(0.98, 0.80, 0.12), 0.5)
-	var pole := _mat(Color(0.98, 0.82, 0.10), 0.4)
-	var stands_st := SurfaceTool.new()
-	stands_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	var seats: Array[Transform3D] = []
-	var colors: Array[Color] = []
-	var palette := [Color("e2e8f0"), Color("1e3a8a"), Color("b91c1c"), Color("f59e0b"), Color("0f172a"), Color("f8fafc"), Color("047857"), Color("7c3aed"), Color("fb7185")]
-
-	var step := 2.0
-	var a := -180.0
-	while a < 180.0:   # 一整圈，本壘後方也有擋球網後的看台
-		var a2 := a + step
-		var r1 := outer_wall_radius(a)
-		var r2 := outer_wall_radius(a2)
-		var p1 := dir_of(a) * r1
-		var p2 := dir_of(a2) * r2
-		var mid := (p1 + p2) * 0.5
-		var seg := p2 - p1
-		var rot := atan2(seg.x, seg.z) + PI / 2.0
-		var length := seg.length() + 0.08
-		var h := FENCE_HEIGHT if absf(a + step * 0.5) <= 45.0 else 1.2
-		_box(root, Vector3(length, h, 0.35), wall, mid + Vector3(0, h * 0.5, 0), rot)
-		_box(root, Vector3(length, 0.1, 0.4), cap, mid + Vector3(0, h + 0.05, 0), rot)
-
-		# 中外野的「打者之眼」：深色區塊，不放觀眾
-		var center_angle := a + step * 0.5
-		var batters_eye := absf(center_angle) < 7.0
-		var outward := Vector3(mid.x, 0, mid.z).normalized()
-		var rows := 14 if absf(center_angle) <= 45.0 else 18
-		for row in rows:
-			var depth := 1.6 + row * 1.25
-			var height := h + 0.6 + row * 0.85
-			var pos := mid + outward * depth + Vector3(0, height * 0.5, 0)
-			var basis := Basis(Vector3.UP, rot)
-			var xf := Transform3D(basis, pos)
-			_append_box(stands_st, xf, Vector3(length * (1.0 + depth / maxf(r1, 20.0)), height, 1.3))
-			if batters_eye:
-				continue
-			var seat_count := int(length / 0.62)
-			for k in seat_count:
-				if randf() < 0.22:
-					continue
-				var along := (float(k) + 0.5) / seat_count - 0.5
-				var sp := mid + outward * depth + seg.normalized() * (along * length) + Vector3(0, height + 0.35, 0)
-				var sb := Basis(Vector3.UP, rot + randf_range(-0.2, 0.2)).scaled(Vector3(1, randf_range(0.85, 1.15), 1))
-				seats.append(Transform3D(sb, sp))
-				colors.append(palette[randi() % palette.size()])
-		a = a2
-
-	var stands_mat := _mat(Color(0.30, 0.33, 0.38), 0.85)
-	stands_st.generate_normals()
-	_add_mesh(root, stands_st.commit(), stands_mat, Vector3.ZERO, 0.0, false)
-
-	# 打者之眼的深色背板
-	var eye := _mat(Color(0.05, 0.12, 0.10), 0.95)
-	var eye_pos := dir_of(0.0) * (CENTER_DISTANCE + 9.0)
-	_box(root, Vector3(30.0, 14.0, 1.0), eye, eye_pos + Vector3(0, 7.0, 0))
-
-	var person := QuadMesh.new()
-	person.size = Vector2(0.72, 1.1)
-	person.center_offset = Vector3(0, 0.24, 0)
-	mm.mesh = person
-	mm.instance_count = seats.size()
-	for i in seats.size():
-		mm.set_instance_transform(i, seats[i])
-		mm.set_instance_color(i, colors[i])
-	var crowd_mat := ShaderMaterial.new()
-	var crowd_shader := Shader.new()
-	crowd_shader.code = CROWD_SHADER
-	crowd_mat.shader = crowd_shader
-	root.set_meta("crowd_material", crowd_mat)
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = crowd_mat
-	mmi.custom_aabb = AABB(Vector3(-200, -2, -220), Vector3(400, 40, 320))
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(mmi)
-
-	# 界外標竿
-	for sgn in [-1.0, 1.0]:
-		var c := CylinderMesh.new()
-		c.top_radius = 0.12
-		c.bottom_radius = 0.12
-		c.height = 16.0
-		_add_mesh(root, c, pole, dir_of(45.0 * sgn) * (LINE_DISTANCE + 0.3) + Vector3(0, 8.0, 0))
-
-	# 距離標示
-	for pair in [[-45.0, "325"], [-22.5, "375"], [0.0, "400"], [22.5, "375"], [45.0, "325"]]:
-		var ang: float = pair[0]
-		var lbl := Label3D.new()
-		lbl.text = pair[1]
-		lbl.font_size = 300
-		lbl.outline_size = 0
-		lbl.modulate = Color(0.97, 0.97, 0.9)
-		var p := dir_of(ang) * (wall_radius(ang) - 1.2)
-		lbl.position = p + Vector3(0, 1.4, 0)
-		lbl.rotation.y = atan2(-p.x, -p.z)
-		root.add_child(lbl)
-
-
-static func _append_box(st: SurfaceTool, xf: Transform3D, size: Vector3) -> void:
-	var h := size * 0.5
-	var corners := [
-		Vector3(-h.x, -h.y, -h.z), Vector3(h.x, -h.y, -h.z), Vector3(h.x, h.y, -h.z), Vector3(-h.x, h.y, -h.z),
-		Vector3(-h.x, -h.y, h.z), Vector3(h.x, -h.y, h.z), Vector3(h.x, h.y, h.z), Vector3(-h.x, h.y, h.z),
-	]
-	var faces := [[0, 3, 2, 1], [4, 5, 6, 7], [0, 4, 7, 3], [1, 2, 6, 5], [3, 7, 6, 2], [0, 1, 5, 4]]
-	for f in faces:
-		var q: Array = []
-		for idx in f:
-			q.append(xf * corners[idx])
-		for tri in [[0, 2, 1], [0, 3, 2]]:
-			for k in tri:
-				st.add_vertex(q[k])

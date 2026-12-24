@@ -116,7 +116,9 @@ scripts/game/      遊戲層
   radar.gd           能力雷達圖
   menu.gd            主選單、暫停、比賽結束畫面
   ui_font.gd         介面字型（網頁版用打包的中文子集）
-  field_builder.gd   用程式產生球場、全壘打牆、看台、觀眾
+  field_builder.gd   球場裡面：天空、燈光、草皮、紅土、壘包
+  stadium.gd         球場外圈：牆與廣告、雙層看台、觀眾、燈塔、旗子、雲和城市（天色暗了會自動開燈）
+  scoreboard.gd      中外野的大計分板
   sfx.gd             音效合成
   hud.gd             介面
   ball_trail.gd      球的軌跡
@@ -160,6 +162,7 @@ godot --headless --path godot --fixed-fps 60 --quit-after 40000 -- --autoplay
 ```bash
 godot --headless --path godot -s res://tools/bake_player.gd        # 改了布料形狀之後
 python3 godot/tools/make_uniform_atlas.py <字型資料夾>               # 改了隊名或數字字型之後（Graduate、Lobster，都是 OFL）
+python3 godot/tools/make_wall_ads.py                               # 改了牆上（虛構）的廣告之後
 ```
 
 ## 中文字型
