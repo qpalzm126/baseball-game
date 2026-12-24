@@ -1,0 +1,641 @@
+extends CanvasLayer
+## 組隊畫面：左邊是陣容（守備位置、打序、球隊加成），右邊是球員卡清單和詳細資料；直式時一次顯示一邊。
+## 也負責比賽後「挑一張卡」的獎勵畫面。資料都在 Roster，這裡只負責顯示和操作，每次改動就存檔並重畫。
+
+signal closed
+
+const Roster := preload("res://scripts/cards/roster.gd")
+const CardRules := preload("res://scripts/cards/card_rules.gd")
+const CardView := preload("res://scripts/game/card_view.gd")
+const Radar := preload("res://scripts/game/radar.gd")
+const UiFont := preload("res://scripts/game/ui_font.gd")
+const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
+
+const ACCENT := Color("f59e0b")
+const DIM := Color(0.72, 0.78, 0.87)
+const BAD := Color("f87171")
+const GOOD := Color("4ade80")
+const TABS := {"field": "守備陣容", "order": "打序", "combo": "球隊加成"}
+## 各守備位置在球場圖上的位置（卡片中心，佔寬高的比例）。
+const SPOTS := {"LF": Vector2(0.14, 0.17), "CF": Vector2(0.5, 0.15), "RF": Vector2(0.86, 0.17), "SS": Vector2(0.33, 0.44), "2B": Vector2(0.67, 0.44),
+	"3B": Vector2(0.11, 0.56), "1B": Vector2(0.89, 0.56), "C": Vector2(0.5, 0.82), "DH": Vector2(0.86, 0.87)}
+
+var roster: Roster
+var _portrait := false
+var _root: Control
+var _tab := "field"
+var _picking := false              # 直式：正在看卡片清單
+var _slot := ""                    # 選中的位置
+var _card := ""                    # 選中的卡片 id
+var _flipped := false              # 二刀流：看另一面的能力
+var _league := ""                  # 清單篩選，"" = 全部
+var _message := ""
+var _reward: Array = []
+var _reward_title := ""
+var _scroll: ScrollContainer
+var _scroll_y := 0
+
+
+## 球場示意圖。
+class FieldMap:
+	extends Control
+
+	func _draw() -> void:
+		var home := Vector2(size.x * 0.5, size.y * 0.9)
+		var r := minf(size.y * 0.86, size.x * 0.72)
+		var grass := PackedVector2Array([home])
+		for i in 25:
+			grass.append(home + Vector2.from_angle(-PI * 0.75 + PI * 0.5 * i / 24.0) * r)
+		draw_colored_polygon(grass, Color(0.12, 0.36, 0.2, 0.75))
+		var b := r * 0.38
+		var bases := PackedVector2Array([home, home + Vector2(b, -b) * 0.72, home + Vector2(0, -b * 1.44), home + Vector2(-b, -b) * 0.72])
+		draw_colored_polygon(bases, Color(0.55, 0.38, 0.24, 0.8))
+		bases.append(home)
+		draw_polyline(bases, Color(1, 1, 1, 0.7), 2.0, true)
+
+
+## cost 量表：超過上限變紅。
+class CostBar:
+	extends Control
+	var cost := 0
+	var cap := 75
+
+	func _draw() -> void:
+		var font := get_theme_default_font()
+		var over := cost > cap
+		var c := BAD if over else ACCENT
+		var h := 14.0
+		var y := size.y - h - 2.0
+		draw_rect(Rect2(0, y, size.x, h), Color(1, 1, 1, 0.12))
+		draw_rect(Rect2(0, y, size.x * minf(1.0, float(cost) / cap), h), c)
+		draw_string(font, Vector2(0, y - 8), "COST %d / %d" % [cost, cap], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, c.lightened(0.25))
+		var note := "超過 %d" % (cost - cap) if over else "剩 %d" % (cap - cost)
+		draw_string(font, Vector2(0, y - 8), note, HORIZONTAL_ALIGNMENT_RIGHT, size.x, 19, BAD if over else DIM)
+
+
+func setup(p_roster: Roster) -> void:
+	roster = p_roster
+
+
+func _ready() -> void:
+	layer = 11
+	visible = false
+	var theme := Theme.new()
+	theme.default_font = UiFont.make(700)
+	theme.default_font_size = 20
+	for st: Array in [["normal", 0.1], ["hover", 0.2], ["pressed", 0.3], ["disabled", 0.04]]:
+		theme.set_stylebox(st[0], "Button", _flat(Color(1, 1, 1, st[1])))
+	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.theme = theme
+	add_child(_root)
+
+
+func apply_layout(portrait: bool) -> void:
+	if portrait == _portrait:
+		return
+	_portrait = portrait
+	if visible:
+		_rebuild()
+
+
+func open(message := "") -> void:
+	_message = message
+	_reward = []
+	_picking = false
+	_slot = ""
+	_card = ""
+	_scroll_y = 0
+	visible = true
+	_rebuild()
+
+
+func close() -> void:
+	visible = false
+	for c in _root.get_children():
+		c.queue_free()
+	closed.emit()
+
+
+func show_reward(ids: Array, title: String) -> void:
+	_reward = ids
+	_reward_title = title
+	_card = ""
+	visible = true
+	_rebuild()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if visible and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		if _reward.is_empty():
+			_back()
+
+
+## 直式從卡片清單回陣容，其他情況離開組隊畫面。
+func _back() -> void:
+	if _portrait and _picking:
+		_picking = false
+		_rebuild()
+	else:
+		close()
+
+
+# ---------------------------------------------------------------- 小元件
+
+static func _flat(color: Color, radius := 10, margin := 14) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = margin
+	sb.content_margin_right = margin
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	return sb
+
+
+func _label(text: String, font_size := 20, color := Color.WHITE, wrap := false) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", color)
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return l
+
+
+func _button(text: String, cb: Callable, on := false, font_size := 20) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(0, 48)
+	b.add_theme_font_size_override("font_size", font_size)
+	if on:
+		b.add_theme_stylebox_override("normal", _flat(ACCENT))
+		b.add_theme_stylebox_override("hover", _flat(ACCENT.lightened(0.15)))
+		for c: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+			b.add_theme_color_override(c, Color(0.1, 0.07, 0.02))
+	b.pressed.connect(cb)
+	return b
+
+
+func _hbox(separation := 10) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", separation)
+	return h
+
+
+func _vbox(separation := 10) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", separation)
+	return v
+
+
+func _scroller(id: String) -> ScrollContainer:
+	var s := ScrollContainer.new()
+	s.name = id
+	s.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	return s
+
+
+# ---------------------------------------------------------------- 畫面
+
+func _changed() -> void:
+	_message = ""
+	roster.save()
+	_rebuild()
+
+
+func _rebuild() -> void:
+	if is_instance_valid(_scroll):
+		_scroll_y = _scroll.scroll_vertical
+	for c in _root.get_children():
+		_root.remove_child(c)
+		c.queue_free()
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.06, 0.11, 0.97 if _reward.is_empty() else 0.9)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(bg)
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for side: String in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 14 if _portrait else 24)
+	_root.add_child(margin)
+	if not _reward.is_empty():
+		margin.add_child(_build_reward())
+		return
+	var page := _vbox(12)
+	margin.add_child(page)
+	_build_header(page)
+	if _portrait:
+		page.add_child(_build_pool() if _picking else _build_team())
+	else:
+		var body := _hbox(24)
+		body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		page.add_child(body)
+		var team := _build_team()
+		team.size_flags_stretch_ratio = 1.1
+		body.add_child(team)
+		body.add_child(_build_pool())
+	if is_instance_valid(_scroll):
+		var sc := _scroll
+		var y := _scroll_y
+		await get_tree().process_frame     # 內容排好之後才能捲到原本的位置
+		if is_instance_valid(sc):
+			sc.scroll_vertical = y
+
+
+func _build_header(page: VBoxContainer) -> void:
+	var bar := CostBar.new()
+	bar.cost = roster.cost()
+	bar.cap = CardRules.COST_CAP
+	bar.custom_minimum_size = Vector2(0, 50)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var back := _button("← 回陣容" if _portrait and _picking else "✓ 完成", _back, not (_portrait and _picking))
+	var auto := _button("自動編隊", func() -> void:
+		roster.auto_build()
+		_card = ""
+		_changed())
+	var free := _button("自由模式：開" if roster.all_open else "收藏 %d / %d" % [roster.owned.size(), CardRules.Data.CARDS.size()], func() -> void:
+		roster.all_open = not roster.all_open
+		_changed()
+		_message = "自由模式：所有球員卡都能用" if roster.all_open else "收藏模式：只能用收藏到的球員卡，每場比賽後可以挑一張新卡"
+		_rebuild())
+	if _portrait:
+		var row := _hbox(8)
+		for b: Button in [back, auto, free]:
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.add_theme_font_size_override("font_size", 17)
+			row.add_child(b)
+		page.add_child(row)
+		page.add_child(bar)
+	else:
+		var row := _hbox(16)
+		row.add_child(back)
+		row.add_child(_label("我的球隊", 34))
+		row.add_child(bar)
+		row.add_child(auto)
+		row.add_child(free)
+		page.add_child(row)
+	var problem := roster.problem()
+	var note := _message if _message != "" else ("⚠ " + problem if problem != "" else "可以出賽。點一個位置換人，或點右邊的球員卡看能力" if not _portrait else "點一個位置換人")
+	if problem != "" and _message == "":
+		page.add_child(_label(note, 18, BAD, true))
+	else:
+		page.add_child(_label(note, 18, ACCENT if _message != "" else DIM, true))
+
+
+func _build_team() -> Control:
+	var col := _vbox(10)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var tabs := _hbox(8)
+	for t: String in TABS:
+		var text: String = TABS[t]
+		if t == "combo":
+			text += " %d" % CardRules.combos(roster.slots).filter(func(c: Dictionary) -> bool: return c["on"]).size()
+		var b := _button(text, func() -> void:
+			_tab = t
+			_rebuild(), t == _tab, 18 if _portrait else 20)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs.add_child(b)
+	col.add_child(tabs)
+	match _tab:
+		"field":
+			_build_field(col)
+		"order":
+			_build_order(col)
+		"combo":
+			_build_combos(col)
+	return col
+
+
+func _slot_view(slot: String, card_size: Vector2) -> CardView:
+	var v := CardView.new(CardRules.card(roster.slots[slot]), card_size)
+	v.slot = slot
+	v.name = "Slot" + slot
+	v.selected = _slot == slot
+	v.locked = roster.slots[slot] != "" and not roster.usable(roster.slots[slot])
+	v.pressed.connect(func() -> void:
+		_slot = slot
+		_card = roster.slots[slot]
+		_picking = true
+		_scroll_y = 0
+		_scroll = null
+		_rebuild())
+	return v
+
+
+func _build_field(col: VBoxContainer) -> void:
+	var map := FieldMap.new()
+	map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(map)
+	var views := {}
+	for s: String in SPOTS:
+		views[s] = _slot_view(s, CardView.BASE)
+		map.add_child(views[s])
+	# 卡片大小跟著球場圖的高度走，三排（外野、內野、捕手）剛好放得下
+	var arrange := func() -> void:
+		var h := minf(map.size.y * 0.29, map.size.x * 0.2 * CardView.BASE.y / CardView.BASE.x)
+		var sz := Vector2(h * CardView.BASE.x / CardView.BASE.y, h)
+		for s: String in views:
+			var v: CardView = views[s]
+			v.custom_minimum_size = sz
+			v.size = sz
+			v.position = (map.size * SPOTS[s] - sz * 0.5).clamp(Vector2.ZERO, (map.size - sz).max(Vector2.ZERO))
+	map.resized.connect(arrange)
+	arrange.call()
+	var row := _hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var pit_size := Vector2(100, 130) if _portrait else Vector2(112, 146)
+	for s: String in CardRules.PIT_SLOTS:
+		row.add_child(_slot_view(s, pit_size))
+	col.add_child(row)
+
+
+func _build_order(col: VBoxContainer) -> void:
+	var head := _hbox()
+	head.add_child(_label("腳快、會上壘的放前面，重砲放三四棒。", 17, DIM, true))
+	head.add_child(_button("自動排", func() -> void:
+		roster.auto_order()
+		_changed(), false, 17))
+	col.add_child(head)
+	var scroll := _scroller("Order")
+	col.add_child(scroll)
+	var list := _vbox(6)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var hitters := {}
+	for i in 9:
+		if roster.slots[roster.order[i]] != "":
+			hitters[i] = true
+	var bonus: Array = CardRules.combo_bonus(roster.slots)["bat"]
+	for i in 9:
+		var slot: String = roster.order[i]
+		var c := CardRules.card(roster.slots[slot])
+		var panel := PanelContainer.new()
+		panel.add_theme_stylebox_override("panel", _flat(Color(1, 1, 1, 0.06), 8, 12))
+		var row := _hbox(10)
+		panel.add_child(row)
+		var no := _label(str(i + 1), 26, ACCENT)
+		no.custom_minimum_size = Vector2(24, 0)
+		row.add_child(no)
+		var info := _vbox(0)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+		info.add_child(_label("%s　%s" % [c["name"] if hitters.has(i) else "（空）", CardRules.SLOT_NAMES[slot]], 19))
+		if hitters.has(i):
+			var st := CardRules.stats_with(c["bat"], bonus, slot, c)
+			info.add_child(_label("%s　力量 %s　接觸 %s　腳程 %s" % [_side_text(c), CardRules.grade(st[0]), CardRules.grade(st[1]), CardRules.grade(st[2])], 15, DIM))
+		for dir: int in [-1, 1]:
+			var b := _button("▲" if dir < 0 else "▼", func() -> void:
+				roster.move_in_order(i, dir)
+				_changed())
+			b.custom_minimum_size = Vector2(48, 48)
+			b.disabled = i + dir < 0 or i + dir > 8
+			row.add_child(b)
+		list.add_child(panel)
+
+
+func _build_combos(col: VBoxContainer) -> void:
+	col.add_child(_label("湊齊條件，全隊能力就會提升，可以同時生效好幾個。", 17, DIM, true))
+	var scroll := _scroller("Combos")
+	col.add_child(scroll)
+	var list := _vbox(6)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	for c: Dictionary in CardRules.combos(roster.slots):
+		var on: bool = c["on"]
+		var panel := PanelContainer.new()
+		panel.add_theme_stylebox_override("panel", _flat(Color(GOOD, 0.2) if on else Color(1, 1, 1, 0.05), 8, 14))
+		var row := _hbox(12)
+		panel.add_child(row)
+		var info := _vbox(0)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_child(_label(("★ " if on else "") + c["name"], 21, GOOD if on else Color.WHITE))
+		info.add_child(_label(c["desc"], 16, DIM, true))
+		row.add_child(info)
+		row.add_child(_label("%d / %d" % [c["have"], c["need"]], 22, GOOD if on else DIM))
+		list.add_child(panel)
+
+
+# ---------------------------------------------------------------- 卡片清單與詳細資料
+
+func _build_pool() -> Control:
+	var col := _vbox(10)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(_build_detail())
+	var filters := _hbox(6)
+	filters.add_child(_button("全部", func() -> void:
+		_league = ""
+		_rebuild(), _league == "", 17))
+	for l: String in CardRules.Data.LEAGUES:
+		filters.add_child(_button(CardRules.Data.LEAGUES[l]["name"], func() -> void:
+			_league = l
+			_rebuild(), _league == l, 17))
+	if _slot != "":
+		filters.add_child(_button("只看%s ✕" % CardRules.SLOT_NAMES[_slot], func() -> void:
+			_slot = ""
+			_rebuild(), true, 17))
+	col.add_child(filters)
+	_scroll = _scroller("Pool")
+	col.add_child(_scroll)
+	var width := 510.0 if _portrait else 700.0
+	var columns := 4 if _portrait else 5
+	var w := (width - 10.0 * (columns - 1)) / columns
+	var grid := GridContainer.new()
+	grid.columns = columns
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	_scroll.add_child(grid)
+	for c: Dictionary in _pool():
+		var v := CardView.new(c, Vector2(w, w * CardView.BASE.y / CardView.BASE.x))
+		v.name = "Card_" + str(c["id"])
+		v.selected = c["id"] == _card
+		v.locked = not roster.usable(c["id"])
+		v.in_team = not roster.slots_of(c["id"]).is_empty()
+		v.pressed.connect(func() -> void:
+			_card = c["id"]
+			_flipped = false
+			_rebuild())
+		grid.add_child(v)
+	return col
+
+
+## 清單的內容：選了位置就只列能放的，本職排前面；其餘依 cost 由高到低，還沒收藏到的在最後。
+func _pool() -> Array:
+	var out: Array = CardRules.Data.CARDS.filter(func(c: Dictionary) -> bool:
+		return (_league == "" or c["league"] == _league) and (_slot == "" or CardRules.fits(c, _slot)))
+	var rank := func(c: Dictionary) -> float:
+		var v := float(CardRules.cost_of(c))
+		if _slot in CardRules.FIELD_SLOTS and not _slot in c["pos"]:
+			v -= 100.0
+		if not roster.usable(c["id"]):
+			v -= 1000.0
+		return v
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return rank.call(a) > rank.call(b))
+	return out
+
+
+static func _side_text(c: Dictionary) -> String:
+	return ["左打", "左右開弓", "右打"][int(c["side"]) + 1]
+
+
+## 看卡片的投手那一面還是打者那一面。二刀流依選中的位置決定，按雷達圖上的按鈕可以翻面。
+func _pitcher_side(c: Dictionary) -> bool:
+	if not CardRules.is_batter(c):
+		return true
+	return CardRules.is_pitcher(c) and (_slot in CardRules.PIT_SLOTS) != _flipped
+
+
+## 能力雷達圖。other：疊上去比較的卡。
+func _radar(c: Dictionary, radar_size: Vector2, other := {}) -> Control:
+	var radar := Radar.new()
+	radar.custom_minimum_size = radar_size
+	radar.color = CardRules.RARITY_COLORS[CardRules.rarity_of(c)].lightened(0.2)
+	var pit := _pitcher_side(c)
+	var key := "pit" if pit else "bat"
+	radar.show_stats(CardRules.Data.PIT_STATS if pit else CardRules.Data.BAT_STATS, c[key], other[key] if other.has(key) and other["id"] != c["id"] else [])
+	if CardRules.is_batter(c) and CardRules.is_pitcher(c):
+		var flip := _button("看打擊" if pit else "看投球", func() -> void:
+			_flipped = not _flipped
+			_rebuild(), false, 15)
+		flip.name = "Flip"
+		flip.custom_minimum_size = Vector2(0, 34)
+		radar.add_child(flip)
+	return radar
+
+
+func _build_detail() -> Control:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _flat(Color(1, 1, 1, 0.06), 12, 12))
+	panel.custom_minimum_size = Vector2(0, 330 if _portrait else 306)
+	var c := CardRules.card(_card)
+	if c.is_empty():
+		var hint := _label("點一張球員卡看能力" if _slot == "" else "挑一位%s" % CardRules.SLOT_NAMES[_slot], 22, DIM)
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		panel.add_child(hint)
+		return panel
+	var col := _vbox(8)
+	panel.add_child(col)
+	var row := _hbox(10)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(row)
+	var info := _info(c)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(info)
+	row.add_child(_radar(c, Vector2(230, 200) if _portrait else Vector2(280, 220), CardRules.card(roster.slots.get(_slot, ""))))
+	col.add_child(_actions(c))
+	return panel
+
+
+func _info(c: Dictionary) -> VBoxContainer:
+	var info := _vbox(2)
+	var rarity := CardRules.rarity_of(c)
+	info.add_child(_label(c["name"], 26))
+	info.add_child(_label("%s　cost %d　%s" % [rarity, CardRules.cost_of(c), CardRules.Data.LEAGUES[c["league"]]["name"]], 17, CardRules.RARITY_COLORS[rarity].lightened(0.35)))
+	var lines: Array[String] = []
+	if CardRules.is_batter(c):
+		lines.append("%s　%s" % [_side_text(c), "、".join(c["pos"].map(func(p: String) -> String: return CardRules.SLOT_NAMES[p]))])
+	if CardRules.is_pitcher(c):
+		lines.append("%s　%s" % ["右投" if int(c["hand"]) > 0 else "左投", c["role"]])
+		lines.append("、".join(c["pitches"].map(func(k: String) -> String: return PitchLibrary.PITCHES[k]["name"])))
+	for l in lines:
+		info.add_child(_label(l, 16, DIM, true))
+	if c.has("trait"):
+		var t: Dictionary = CardRules.Data.TRAITS[c["trait"]]
+		info.add_child(_label("★ %s：%s" % [t["name"], t["desc"]], 16, ACCENT.lightened(0.3), true))
+	info.add_child(_label("「%s」" % c["note"], 15, Color(1, 1, 1, 0.6), true))
+	return info
+
+
+## 可以放的位置，一個位置一顆按鈕。
+func _actions(c: Dictionary) -> Control:
+	var id: String = c["id"]
+	if not roster.usable(id):
+		return _label("還沒收藏到：比賽後的獎勵有機會拿到，或切到自由模式直接使用", 16, DIM, true)
+	var targets: Array = []
+	if CardRules.is_batter(c):
+		targets.append_array(c["pos"])
+		if not "DH" in targets:
+			targets.append("DH")
+	if CardRules.is_pitcher(c):
+		targets.append_array(["SP"] if CardRules.is_batter(c) else CardRules.PIT_SLOTS)
+	if _slot != "" and CardRules.fits(c, _slot):
+		targets = [_slot]
+	var row := _hbox(6)
+	for s: String in targets:
+		var here: bool = roster.slots[s] == id
+		var text: String = CardRules.SLOT_NAMES[s]
+		if _slot != "":
+			text = "移出" + text if here else "放到%s%s" % [text, "（不熟，守備 -%d）" % int(CardRules.OUT_OF_POSITION) if s in CardRules.FIELD_SLOTS and not s in c["pos"] else ""]
+		elif here:
+			text = "移出" + text
+		var b := _button(text, func() -> void:
+			if here:
+				roster.remove(s)
+			else:
+				roster.place(s, id)
+				if _portrait:
+					_picking = false
+			_changed(), not here, 17)
+		b.name = "Place" + s
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(b)
+	return row
+
+
+# ---------------------------------------------------------------- 比賽後的獎勵
+
+func _build_reward() -> Control:
+	var center := CenterContainer.new()
+	var col := _vbox(18)
+	center.add_child(col)
+	var title := _label(_reward_title, 26 if _portrait else 38, ACCENT)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(title)
+	var cards := _hbox(12 if _portrait else 28)
+	cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	var w := 160.0 if _portrait else 200.0
+	for id: String in _reward:
+		var v := CardView.new(CardRules.card(id), Vector2(w, w * CardView.BASE.y / CardView.BASE.x))
+		v.name = "Reward_" + id
+		v.selected = id == _card
+		v.pressed.connect(func() -> void:
+			_card = id
+			_flipped = false
+			_rebuild())
+		cards.add_child(v)
+	col.add_child(cards)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _flat(Color(1, 1, 1, 0.06), 12, 16))
+	panel.custom_minimum_size = Vector2(510 if _portrait else 680, 250)
+	col.add_child(panel)
+	var c := CardRules.card(_card)
+	if c.is_empty():
+		var hint := _label("點一張看能力，選一張加入收藏", 20, DIM)
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		panel.add_child(hint)
+	else:
+		var row := _hbox(12)
+		panel.add_child(row)
+		var info := _info(c)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+		row.add_child(_radar(c, Vector2(230, 210)))
+	var take := _button("收下%s" % c["name"] if not c.is_empty() else "先選一張", func() -> void:
+		roster.unlock(_card)
+		roster.save()
+		_reward = []
+		close(), not c.is_empty(), 24)
+	take.name = "Take"
+	take.disabled = c.is_empty()
+	take.custom_minimum_size = Vector2(0, 58)
+	col.add_child(take)
+	return center

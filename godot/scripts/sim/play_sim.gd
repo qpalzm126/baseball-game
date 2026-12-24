@@ -130,6 +130,26 @@ static func kind_of(i: int) -> String:
 	return "of" if i >= LF else "if"
 
 
+## 九個守備位置的能力倍率（card_rules.gd 的 fielder_mults），空的就全部用 FIELDER 的標準值。
+## 跟 runner_speed 一樣由呼叫端在模擬之前設好。
+static var fielder_mods: Array = []
+
+
+## 第 i 個守備位置的野手能力：FIELDER 乘上球員卡的倍率，dive 是飛撲接到的機率加多少。
+static func fielder_def(i: int) -> Dictionary:
+	var d: Dictionary = FIELDER[kind_of(i)].duplicate()
+	d["dive"] = 0.0
+	if i < fielder_mods.size():
+		var m: Dictionary = fielder_mods[i]
+		d["vmax"] *= m["range"]
+		d["acc"] *= m["range"]
+		d["react"] *= m["react"]
+		d["transfer"] *= m["react"]
+		d["throw"] *= m["arm"]
+		d["dive"] = m["dive"]
+	return d
+
+
 ## 從靜止加速跑 d 公尺要多久。
 static func run_time(d: float, vmax: float, acc: float) -> float:
 	if d <= 0.0:
@@ -277,7 +297,7 @@ static func _intercept(path: Dictionary, fielders: Array[Vector3], from_index: i
 	var rests: bool = int(path["stop_index"]) >= 0 and not path["ground_rule"] and not path["home_run"] \
 		and end == samples.size() and _live_at(path, end - 1)
 	for f in fielders.size():
-		var k: Dictionary = FIELDER[kind_of(f)]
+		var k: Dictionary = fielder_def(f)
 		var p0 := fielders[f]
 		var reached := false
 		for i in range(maxi(from_index, 1), end):
@@ -358,7 +378,7 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 		var f: int = catch["fielder"]
 		var p_catch := 0.995 if catch["margin"] > 0.3 else lerpf(0.6, 0.995, float(catch["margin"]) / 0.3)
 		if catch["dive"]:
-			p_catch = DIVE_CATCH
+			p_catch = DIVE_CATCH + float(fielder_def(f)["dive"])
 		play["fielder"] = f
 		play["dive"] = catch["dive"]
 		var caught := rng.randf() < p_catch
@@ -376,7 +396,7 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 		var after_drop: Array[Vector3] = fielders.duplicate()
 		var dq := samples[int(catch["index"])]
 		after_drop[f] = Vector3(dq.x, 0.0, dq.z)
-		var react: float = FIELDER[kind_of(f)]["react"]
+		var react: float = fielder_def(f)["react"]
 		delays[f] = float(catch["t"]) + (1.0 if catch["dive"] else 0.5) - react
 		catch = _intercept(path, after_drop, int(catch["index"]) + 1, delays, false)
 		play["after_drop"] = after_drop
@@ -494,7 +514,7 @@ static func pickoff_play(bases: Array[int], base: int, side: int, rng: RandomNum
 	var bp := base_pos(base)
 	var from_pos: Vector3 = fielders[P] + Vector3(0, 1.8, 0)
 	var t0 := 0.35
-	var t1 := t0 + throw_time(from_pos, bp, FIELDER["p"]["throw"])
+	var t1 := t0 + throw_time(from_pos, bp, fielder_def(P)["throw"])
 	var wild := rng.randf() < 0.04
 	var cover := B1 if base == 1 else SS
 	var runner := {"id": bases[base - 1], "from": base, "to": base, "start": -10.0, "arrive": react + lead / 7.0,
@@ -567,7 +587,7 @@ static func steal_play(bases: Array[int], from: int, start: float, side: int, ca
 	var cover_at := bp + (Vector3(0, 0, -19.4) - bp).normalized() * 0.5
 	var transfer := CATCHER_TRANSFER + rng.randf() * 0.2 + (0.12 if wild else 0.0)
 	var from_pos := catch_pos + Vector3(0, 0.6, 0)
-	var t1 := transfer + throw_time(from_pos, bp, FIELDER["c"]["throw"]) + rng.randfn(0.0, 0.06)
+	var t1 := transfer + throw_time(from_pos, bp, fielder_def(C)["throw"]) + rng.randfn(0.0, 0.06)
 	var tag := t1 + TAG_TIME
 	var out := tag < float(runner["arrive"])
 	if out:
@@ -699,7 +719,7 @@ static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 	var runners: Array = []
 	var after: Array[int] = bases.duplicate()
 	var runs := 0
-	var k: Dictionary = FIELDER[kind_of(f)]
+	var k: Dictionary = fielder_def(f)
 	var throw_target := -1
 	var sb: int = int(steal["from"]) - 1 if not steal.is_empty() else -1
 	var doubled_off := false
@@ -814,7 +834,7 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 	var i: int = catch["index"]
 	var t: float = catch["t"]
 	var q := samples[i]
-	var k: Dictionary = FIELDER[kind_of(f)]
+	var k: Dictionary = fielder_def(f)
 	var spray := rad_to_deg(atan2(q.x, -q.z))
 	var infield := f <= SS
 	var transfer: float = k["transfer"]
@@ -1105,7 +1125,7 @@ static func _finish(play: Dictionary) -> Dictionary:
 		if d > 0.01:
 			# 停在球前面一點，讓伸出去的手套剛好碰到球
 			var back := Vector3(from.x - q.x, 0.0, from.z - q.z).normalized()
-			tgt += back * minf(float(FIELDER[kind_of(f)]["reach"]) * 0.6, d)
+			tgt += back * minf(float(fielder_def(f)["reach"]) * 0.6, d)
 		moves.append(_move(f, from, tgt, start, "field"))
 		used[f] = true
 	if not cov.is_empty():
@@ -1128,7 +1148,7 @@ static func _finish(play: Dictionary) -> Dictionary:
 
 
 static func _move(who: int, from: Vector3, to: Vector3, delay: float, role: String) -> Dictionary:
-	var k: Dictionary = FIELDER[kind_of(who)]
+	var k: Dictionary = fielder_def(who)
 	var start := delay + float(k["react"])
 	var d := Vector2(to.x - from.x, to.z - from.z).length()
 	return {"fielder": who, "from": from, "to": to, "start": start, "arrive": start + run_time(d, k["vmax"], k["acc"]), "role": role}
