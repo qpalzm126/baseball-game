@@ -23,7 +23,7 @@ uniform float catcher = 0.0;
 uniform float bulk = 0.0;                // 體型：正的比較壯，負的比較瘦（公尺）
 uniform float dirt = 0.0;                // 0–1，滑壘或飛撲之後弄髒
 uniform vec2 digits = vec2(1.0, 7.0);    // 十位、個位；十位是 -1 就只有一個數字
-uniform float word = 0.0;                // 隊名在 atlas 的第幾格
+uniform float word = 0.0;                // 隊名在 atlas 的第幾格；-1 是裁判，沒有隊名和背號
 
 varying vec3 rp;
 
@@ -126,7 +126,9 @@ void fragment() {
 		col = mix(col, trim, band(ax, 0.322, 0.332) + band(ax, 0.342, 0.358));
 		// 胸前隊名、左腹小背號、背後大背號（號碼跟隊名同一個顏色）
 		vec2 ink = vec2(0.0);
-		if (front > 0.5) {
+		if (word < -0.5) {
+			ink = vec2(0.0);
+		} else if (front > 0.5) {
 			float w = floor(word + 0.5);
 			vec4 cell = vec4(mod(w, 2.0) * 0.5, 0.375 + floor(w * 0.5) * 0.207, 0.5, 0.207);
 			vec2 p = vec2(rp.x, rp.y - rp.x * 0.09);

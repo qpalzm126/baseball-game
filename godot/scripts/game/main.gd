@@ -22,6 +22,7 @@ const Squad := preload("res://scripts/game/squad.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const TeamScreen := preload("res://scripts/game/team_screen.gd")
+const SwingFx := preload("res://scripts/game/swing_fx.gd")
 const CameraRig := preload("res://scripts/game/camera_rig.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT, REPLAY }
@@ -347,6 +348,7 @@ var cam: Camera3D
 var hud: Hud
 var sfx: Sfx
 var trail: Trail
+var swing_fx: SwingFx
 var ball_mesh: MeshInstance3D
 var ball_shadow: MeshInstance3D
 var cross_marker: MeshInstance3D
@@ -449,6 +451,8 @@ func _ready() -> void:
 	add_child(hud)
 	trail = Trail.new()
 	add_child(trail)
+	swing_fx = SwingFx.new()
+	add_child(swing_fx)
 	menu = Menu.new()
 	add_child(menu)
 	menu.start_requested.connect(_start_game)
@@ -803,10 +807,8 @@ func _build_ball() -> void:
 	sm.radius = BallPhysics.RADIUS * 1.5   # 視覺上稍微放大，比較好追
 	sm.height = sm.radius * 2.0
 	ball_mesh.mesh = sm
-	var m := _lit(Color(0.98, 0.98, 0.96), 0.45)
-	m.emission_enabled = true
-	m.emission = Color(1, 1, 1)
-	m.emission_energy_multiplier = 0.35
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/baseball.gdshader")
 	ball_mesh.material_override = m
 	add_child(ball_mesh)
 	ball_mesh.visible = false
@@ -909,29 +911,31 @@ func _reset_pitcher() -> void:
 func _build_bat() -> void:
 	bat_node = Node3D.new()
 	add_child(bat_node)
-	var bm := CylinderMesh.new()
-	bm.top_radius = BatModel.BARREL_RADIUS
-	bm.bottom_radius = BatModel.HANDLE_RADIUS
-	bm.height = BatModel.LENGTH + 0.08
-	bm.radial_segments = 20
+	# 球棒輪廓：握把細、往棒頭漸粗、圓頭。[離握把底的距離, 半徑]
+	var shape := [[-0.08, 0.016], [-0.02, 0.0135], [0.18, 0.0135], [0.34, 0.017], [0.48, 0.025], [0.60, 0.032],
+		[0.72, 0.0335], [0.81, 0.033], [0.835, 0.029], [0.848, 0.018], [0.852, 0.0]]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var seg := 18
+	for i in shape.size():
+		for k in seg + 1:
+			var a := TAU * k / seg
+			var r: float = shape[i][1]
+			st.set_uv(Vector2(float(k) / seg, float(shape[i][0])))
+			st.add_vertex(Vector3(cos(a) * r, float(shape[i][0]), sin(a) * r))
+	for i in shape.size() - 1:
+		for k in seg:
+			var a := i * (seg + 1) + k
+			var b := a + seg + 1
+			for v in [a, a + 1, b + 1, a, b + 1, b]:
+				st.add_index(v)
+	st.generate_normals()
 	var bat_mesh := MeshInstance3D.new()
-	bat_mesh.mesh = bm
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.80, 0.60, 0.34)
-	wood.roughness = 0.3
-	wood.clearcoat_enabled = true
+	bat_mesh.mesh = st.commit()
+	var wood := ShaderMaterial.new()
+	wood.shader = preload("res://shaders/bat.gdshader")
 	bat_mesh.material_override = wood
-	bat_mesh.position = Vector3(0, BatModel.LENGTH * 0.5 - 0.04, 0)
 	bat_node.add_child(bat_mesh)
-	var cap := SphereMesh.new()
-	cap.radius = BatModel.BARREL_RADIUS
-	cap.height = BatModel.BARREL_RADIUS * 2.0
-	var cap_mi := MeshInstance3D.new()
-	cap_mi.mesh = cap
-	cap_mi.material_override = wood
-	cap_mi.position = Vector3(0, BatModel.LENGTH, 0)
-	cap_mi.scale = Vector3(1, 0.5, 1)
-	bat_node.add_child(cap_mi)
 	var knob := _sphere(0.024, _lit(Color(0.15, 0.1, 0.06), 0.5))
 	knob.position = Vector3(0, -0.07, 0)
 	knob.scale = Vector3(1, 0.5, 1)
@@ -1385,11 +1389,13 @@ func _call_pitch() -> void:
 	result_hold = SWING_MISS_HOLD if swung else TAKE_HOLD
 	if title != "壞球":
 		stats["strike_pitches"] += 1
+		squad.umpires.signal_call("strike")
 	var pitch_t := state_time
 	_chart_pitch(Vector2(crossing.x, crossing.y), "swing" if swung else ("strike" if title == "好球" else "ball"))
 	if strikes >= 3:
 		struck_out = true
 		squad.react("strikeout")
+		squad.umpires.signal_call("strikeout")
 		title = "三振！"
 		_tally("k")
 		if game:
@@ -1523,6 +1529,8 @@ func _apply_contact(res: Dictionary) -> void:
 	play_t = 0.0
 	_events = {}
 	var q: float = res["quality"]
+	if not bunt_play:
+		swing_fx.burst(ball.pos, q, bool(res.get("perfect", false)))
 	if bunt_play:
 		sfx.play_mitt()
 	else:
@@ -1726,6 +1734,8 @@ func _play_events() -> void:
 
 func _on_home_run() -> void:
 	squad.react("homer")
+	squad.umpires.signal_call("homer", 1)
+	squad.umpires.signal_call("homer", 3)
 	if role == Role.BAT:
 		sfx.cheer(1.0, 2.5)
 		fireworks.launch(8, 3.0)
@@ -1772,6 +1782,7 @@ func _finish_play() -> void:
 		result_hold = 2.0
 	elif r == "foul":
 		title = "界外球"
+		squad.umpires.signal_call("foul")
 		color = Color("fde68a")
 		if strikes < 2:
 			strikes += 1
@@ -3096,6 +3107,8 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 		ball_mesh.scale = Vector3.ONE
 	if show_ball:
 		ball_mesh.position = ball.pos
+		if ball.spin.length() > 1.0:   # 轉速放慢成眼睛看得到的樣子
+			ball_mesh.rotate(ball.spin.normalized(), minf(ball.spin.length() * 0.12, 30.0) * delta)
 		# 球離鏡頭很遠時放大，維持最小的可見尺寸
 		ball_mesh.scale = Vector3.ONE * maxf(1.0, cam.global_position.distance_to(ball.pos) * 0.045)
 		ball_shadow.position = Vector3(ball.pos.x, 0.03, ball.pos.z)
@@ -3119,6 +3132,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	zone_frame.visible = show_zone and not cam_follow and role == Role.BAT
 	# 打者與球棒
 	_update_batter()
+	swing_fx.update(real_dt, bat.active and bat.can_hit() and not _batter_running(), vis_hands, vis_hands + vis_dir * BatModel.LENGTH)
 	# 瞄準框
 	var at_plate := role == Role.BAT and mode == Mode.PLAY and not cam_follow and not made_contact
 	hud.set_power(at_plate, power_swing)

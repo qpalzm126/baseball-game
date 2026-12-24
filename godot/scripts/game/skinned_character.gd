@@ -71,7 +71,7 @@ var _flap := -1
 var _mitts := {}
 
 
-## kind = "batter"（頭盔、打擊手套）、"pitcher"（球帽、手套，野手也用這個）或 "catcher"（護具）。
+## kind = "batter"（頭盔、打擊手套）、"pitcher"（球帽、手套，野手也用這個）或 "catcher"（護具），"umpire" 是裁判（沒有手套和背號）。
 func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 	kind = p_kind
 	colors = p_colors
@@ -91,7 +91,7 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 	_read_rest()
 	_dress(model.find_child("Body", true, false) as MeshInstance3D)
 	_add_head()
-	if kind != "batter":
+	if kind == "pitcher" or kind == "catcher":
 		for s: String in ["l", "r"]:
 			_mitts[s] = _add_mitt(s)
 	set_number(p_number)
@@ -109,6 +109,9 @@ func set_number(n: String) -> void:
 	scale = Vector3.ONE * float(_look["height"])
 	var d := int(n)
 	_body_mat.set_shader_parameter("digits", Vector2(d / 10 if d >= 10 else -1, d % 10))
+	if kind == "umpire":
+		_look["sleeves"] = Vector2.ZERO
+		_look["long_pants"] = true
 	_body_mat.set_shader_parameter("skin", _look["skin"])
 	_body_mat.set_shader_parameter("bulk", _look["bulk"])
 	_body_mat.set_shader_parameter("sleeves", _look["sleeves"])
@@ -491,7 +494,7 @@ func _add_head() -> void:
 	_head_mat.set_shader_parameter("brim", colors.get("brim", hat))
 	_head_mat.set_shader_parameter("logo", colors.get("logo", Color(0.96, 0.96, 0.94)))
 	_head_mat.set_shader_parameter("logo_edge", hat.darkened(0.45))
-	_head_mat.set_shader_parameter("glossy", 0.0 if kind == "pitcher" else 1.0)
+	_head_mat.set_shader_parameter("glossy", 1.0 if kind in ["batter", "catcher"] else 0.0)
 	_head_mat.set_shader_parameter("word", float(colors.get("word", 0)))
 	_head = MeshInstance3D.new()
 	_head.material_override = _head_mat

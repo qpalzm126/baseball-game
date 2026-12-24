@@ -5,6 +5,7 @@ extends Node3D
 const Character := preload("res://scripts/game/skinned_character.gd")
 const Poses := preload("res://scripts/game/poses.gd")
 const PlaySim := preload("res://scripts/sim/play_sim.gd")
+const Umpires := preload("res://scripts/game/umpires.gd")
 const Dust := preload("res://scripts/game/dust.gd")
 
 const RUBBER_Z := -18.44
@@ -38,6 +39,7 @@ var _chasing := {}
 var _phase := {}
 var _last := {}
 var _dust: Array[Dust] = []
+var umpires: Umpires
 var _mood := {"kind": "", "t": 0.0}
 
 
@@ -49,6 +51,9 @@ func build(defs: Array) -> void:
 		var d := Dust.new()
 		add_child(d)
 		_dust.append(d)
+	umpires = Umpires.new()
+	add_child(umpires)
+	umpires.build(BEHIND_PLATE_LAYER)
 	set_alignment(1)
 	set_teams(1, 0)
 
@@ -250,6 +255,7 @@ func idle(clock: float, crouch: float, catcher_glove: Vector3, bases: Array[int]
 			var sway := clock * 1.3 + i
 			c.apply_pose(Poses.blend(_wait_pose(style, sway), Poses.ready(crouch, sway), smoothstep(0.3, 0.7, crouch)))
 	place_runners(bases, clock, crouch)
+	umpires.update(dt, clock, Vector3(0.0, 1.2, RUBBER_Z), smoothstep(0.25, 0.6, crouch))
 
 
 ## 待機姿勢換一種的時候標上不同的 tag，讓角色自己慢慢換過去。
@@ -347,6 +353,31 @@ func animate_play(play: Dictionary, t: float, delta: float, rate := 1.0) -> void
 			continue
 		_fielder_action(play, i, c, p, m, t, ball_now)
 	_animate_runners(play, t, delta, rate)
+	_base_calls(play, t, delta * rate)
+	umpires.update(delta, t, ball_now, 0.0)
+
+
+## 壘審的手勢：出局敲拳，驚險的安全上壘雙手一劃。
+func _base_calls(play: Dictionary, t: float, step: float) -> void:
+	for r in play["runners"]:
+		var to: int = r["to"]
+		if r["out"]:
+			var at := float(r["out_time"]) + 0.12
+			if t >= at and t - step < at:
+				umpires.signal_call("out", to)
+		elif r.get("_slide", false) or _close_at_first(play, r):
+			var at := float(r["arrive"]) + 0.15
+			if t >= at and t - step < at:
+				umpires.signal_call("safe", to)
+
+
+func _close_at_first(play: Dictionary, r: Dictionary) -> bool:
+	if int(r["to"]) != 1 or int(r["from"]) != 0:
+		return false
+	for th in play["throws"]:
+		if (th["to"] as Vector3).distance_to(PlaySim.base_pos(1)) < 3.0 and absf(float(th["t1"]) - float(r["arrive"])) < 0.8:
+			return true
+	return false
 
 
 ## 這個野手什麼時候撲到（或撲空）球；沒有要飛撲就回傳 -1。

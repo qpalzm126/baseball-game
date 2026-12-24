@@ -117,7 +117,7 @@ void fragment() {
 			}
 			// 帽徽
 			vec2 k = (vec2(-p.x * cos(p.y), p.y) - vec2(0.0, 0.52)) / vec2(0.52, 0.54) + 0.5;
-			if (abs(p.x) < 0.8 && k.x > 0.0 && k.x < 1.0 && k.y > 0.0 && k.y < 1.0) {
+			if (word > -0.5 && abs(p.x) < 0.8 && k.x > 0.0 && k.x < 1.0 && k.y > 0.0 && k.y < 1.0) {
 				vec2 uv = vec2(0.5 + (word + k.x) * 0.0996, 0.789 + (1.0 - k.y) * 0.207);
 				vec2 ink = textureLod(atlas, uv, clamp(log2(max(fwidth(k.x) * 102.0, 1e-4)), 0.0, 4.0)).rg;
 				col = mix(col, logo_edge, ink.g);

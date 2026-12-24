@@ -30,24 +30,94 @@ void fragment() {
 """
 
 
-## 某個方向（度，0 = 中外野，負 = 左外野）的全壘打牆距離。
-## 觀眾：每個人用自己的相位上下跳，excitement（0–1）決定跳多高；main 依歡呼聲大小調整。
+## 觀眾：每人只有一張面向鏡頭的四邊形，人的形狀在著色器裡畫，比畫方塊省。
+## 每個人用自己的相位上下跳、舉手，excitement（0–1）決定多激動；main 依歡呼聲大小調整。
 const CROWD_SHADER := """
 shader_type spatial;
+render_mode cull_disabled, shadows_disabled;
 uniform float excitement = 0.0;
-varying vec3 tint;
+varying flat vec3 shirt;
+varying flat vec4 who;     // 膚色、頭髮、舉手、帽子
+varying vec2 p;
+float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 void vertex() {
-	float phase = float(INSTANCE_ID) * 1.73;
-	float hop = max(0.0, sin(TIME * (8.0 + mod(float(INSTANCE_ID), 5.0)) + phase));
-	VERTEX.y += excitement * hop * 0.45;
-	VERTEX.x *= 1.0 + excitement * 0.15 * hop;
-	tint = COLOR.rgb;
+	float id = float(INSTANCE_ID);
+	float beat = TIME * (7.0 + 4.0 * hash(id));
+	float keen = smoothstep(hash(id + 0.5) * 0.7, 1.0, excitement * 1.3);
+	float hop = max(0.0, sin(beat + id * 1.73)) * keen;
+	who = vec4(hash(id + 1.0), hash(id + 2.0), keen * (0.75 + 0.25 * sin(beat * 1.3)), hash(id + 3.0));
+	shirt = COLOR.rgb;
+	p = vec2(VERTEX.x, VERTEX.y);
+	// 只繞垂直軸轉向鏡頭
+	vec3 c = MODEL_MATRIX[3].xyz;
+	vec3 to_cam = normalize(vec3(CAMERA_POSITION_WORLD.x - c.x, 0.0, CAMERA_POSITION_WORLD.z - c.z));
+	vec3 right = vec3(to_cam.z, 0.0, -to_cam.x);
+	float sway = 0.02 * sin(TIME * 1.3 + id);
+	vec3 w = c + right * (VERTEX.x + sway * VERTEX.y) + vec3(0.0, VERTEX.y + hop * 0.22, 0.0);
+	VERTEX = (inverse(MODEL_MATRIX) * vec4(w, 1.0)).xyz;
+	NORMAL = normalize(inverse(mat3(MODEL_MATRIX)) * normalize(to_cam + vec3(0.0, 0.7, 0.0)));
+}
+float seg(vec2 q, vec2 a, vec2 b) {
+	vec2 d = b - a;
+	return length(q - a - d * clamp(dot(q - a, d) / dot(d, d), 0.0, 1.0));
 }
 void fragment() {
-	ALBEDO = tint;
+	float soft = fwidth(p.x);
+	// 身體、頭、手（從放在腿上到高舉）
+	float body = max(abs(p.x) - 0.19 + 0.35 * max(p.y - 0.18, 0.0), p.y - 0.30);
+	float head = length((p - vec2(0.0, 0.43)) / vec2(0.88, 1.0)) - 0.125;
+	vec2 q = vec2(abs(p.x), p.y);
+	vec2 elbow = mix(vec2(0.25, 0.02), vec2(0.27, 0.42), who.z);
+	vec2 hand = mix(vec2(0.12, -0.12), vec2(0.22, 0.68), who.z);
+	float upper = seg(q, vec2(0.17, 0.22), elbow) - 0.055;
+	float fore = seg(q, elbow, hand) - 0.042;
+	float d = min(min(body, head), min(upper, fore));
+	if (d > soft * 0.35) { discard; }
+	vec3 skin = mix(vec3(0.78, 0.50, 0.34), vec3(0.24, 0.12, 0.07), who.x * who.x);
+	vec3 col = shirt * (0.8 + 0.4 * smoothstep(-0.3, 0.3, p.y));
+	if (upper < 0.0 && body > 0.0) { col = shirt * 0.8; }
+	if (fore < 0.0 && upper > 0.0) { col = skin; }
+	if (head < 0.0) {
+		col = skin;
+		vec3 top = who.w > 0.5 ? shirt * 0.6 + 0.04 : mix(vec3(0.02, 0.015, 0.01), vec3(0.20, 0.10, 0.04), who.y * who.y);
+		if (p.y > 0.455) { col = top; }
+	}
+	ALBEDO = col;
 	ROUGHNESS = 0.9;
 }
 """
+
+
+## 紅土：大塊的深淺、細小的砂粒，和耙過的痕跡。
+const DIRT_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 base : source_color = vec3(0.60, 0.42, 0.28);
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void fragment() {
+	vec2 q = wpos.xz;
+	float far = smoothstep(0.004, 0.03, fwidth(q.x) + fwidth(q.y));
+	float patches = noise(q * 0.55) * 0.6 + noise(q * 2.1) * 0.4;
+	float sand = hash(floor(q * 55.0));
+	float rake = sin(length(q - vec2(0.0, -18.44)) * 26.0 + noise(q * 1.5) * 4.0);
+	vec3 c = base * (0.88 + 0.22 * patches);
+	c *= 1.0 + (1.0 - far) * (0.16 * (sand - 0.5) + 0.03 * rake);
+	ALBEDO = c;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.1;
+}
+"""
+
+
+## 某個方向（度，0 = 中外野，負 = 左外野）的全壘打牆距離。
 static func wall_radius(spray_deg: float) -> float:
 	var a := clampf(absf(spray_deg) / 45.0, 0.0, 1.0)
 	return LINE_DISTANCE + (CENTER_DISTANCE - LINE_DISTANCE) * (1.0 - a * a)
@@ -167,8 +237,9 @@ static func _ground(root: Node3D) -> void:
 
 
 static func _infield(root: Node3D) -> void:
-	var dirt := _mat(Color(0.60, 0.42, 0.28), 1.0)
-	dirt.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var dirt := ShaderMaterial.new()
+	dirt.shader = Shader.new()
+	dirt.shader.code = DIRT_SHADER
 	var grass: Material = root.get_meta("grass_material")
 
 	# 內野紅土：從本壘沿兩條界外線到以投手板為圓心、半徑 29 m 的弧
@@ -292,8 +363,9 @@ static func _wall_and_stands(root: Node3D) -> void:
 	var eye_pos := dir_of(0.0) * (CENTER_DISTANCE + 9.0)
 	_box(root, Vector3(30.0, 14.0, 1.0), eye, eye_pos + Vector3(0, 7.0, 0))
 
-	var person := BoxMesh.new()
-	person.size = Vector3(0.42, 0.62, 0.36)
+	var person := QuadMesh.new()
+	person.size = Vector2(0.72, 1.1)
+	person.center_offset = Vector3(0, 0.24, 0)
 	mm.mesh = person
 	mm.instance_count = seats.size()
 	for i in seats.size():
@@ -307,6 +379,7 @@ static func _wall_and_stands(root: Node3D) -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = crowd_mat
+	mmi.custom_aabb = AABB(Vector3(-200, -2, -220), Vector3(400, 40, 320))
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mmi)
 

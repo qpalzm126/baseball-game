@@ -122,6 +122,8 @@ scripts/game/      遊戲層
   player_parts.gd    頭（臉、頭髮、球帽、頭盔、面罩）與手套的網格
   player_look.gd     每個背號的膚色、髮型、鬍子、體型
   poses.gd           打者、投手、野手、跑者的程序動作（換動作時由 skinned_character 自動銜接）
+  umpires.gd         三名裁判與手勢
+  swing_fx.gd        揮棒殘影與擊中的星芒
   dust.gd            滑壘、飛撲揚起的紅土
 tests/test_physics.gd    物理測試
 tests/test_play_sim.gd   守備與跑壘測試

@@ -479,3 +479,71 @@ static func blend(a: Dictionary, b: Dictionary, w: float) -> Dictionary:
 		else:
 			out[k] = vb if w > 0.5 else va
 	return out
+
+
+# ---------------------------------------------------------------- 裁判
+
+## 主審蹲在捕手肩膀後面。
+static func umpire_crouch() -> Dictionary:
+	return {
+		"tag": "ump",
+		"pelvis": Vector3(0.0, 0.72, 0.14),
+		"chest_tilt": 0.55,
+		"head_pitch": -0.05,
+		"foot_l": Vector3(-0.34, 0.0, -0.10),
+		"foot_r": Vector3(0.34, 0.0, 0.10),
+		"toe_l": Vector3(-0.25, 0, -1),
+		"toe_r": Vector3(0.3, 0, -1),
+		"hand_l": Vector3(-0.06, 0.86, -0.36),
+		"hand_r": Vector3(0.30, 0.60, -0.16),
+		"elbow_l": Vector3(-0.6, 0.8, 0.0),
+		"elbow_r": Vector3(0.7, 0.9, 0.1),
+	}
+
+
+## 裁判手勢。u 從 0 到 1 走完整個動作。
+static func umpire_call(kind: String, u: float) -> Dictionary:
+	var pose := waiting(2, 0.0)
+	pose["tag"] = "call_" + kind
+	pose["mix"] = 0.1
+	var rest_l: Vector3 = pose["hand_l"]
+	var rest_r: Vector3 = pose["hand_r"]
+	match kind:
+		"strike", "out":       # 右手舉起握拳往前敲
+			pose["hand_r"] = sample([[0.0, rest_r], [0.22, Vector3(0.36, 1.95, -0.18)], [0.36, Vector3(0.30, 1.56, -0.46)], [0.75, Vector3(0.30, 1.56, -0.46)], [1.0, rest_r]], u)
+			pose["elbow_r"] = Vector3(0.75, 1.35, 0.1)
+			pose["chest_yaw"] = sample([[0.0, 0.0], [0.22, -0.3], [0.36, 0.22], [0.75, 0.2], [1.0, 0.0]], u)
+			pose["chest_tilt"] = sample([[0.0, 0.06], [0.22, -0.05], [0.36, 0.22], [1.0, 0.06]], u)
+		"strikeout":           # 側身拉弓，誇張的三振手勢
+			var pull: float = sample([[0.0, 0.0], [0.2, 0.0], [0.42, 1.0], [0.75, 1.0], [1.0, 0.0]], u)
+			var aim: float = sample([[0.0, 0.0], [0.18, 1.0], [0.75, 1.0], [1.0, 0.0]], u)
+			pose["pelvis"] = Vector3(0.0, 0.95 - 0.14 * pull, 0.0)
+			pose["pelvis_yaw"] = -0.9 * aim
+			pose["chest_yaw"] = -1.2 * aim - 0.25 * pull
+			pose["foot_l"] = Vector3(-0.2, 0.0, -0.05 - 0.38 * aim)
+			pose["foot_r"] = Vector3(0.22, 0.0, 0.05 + 0.22 * pull)
+			pose["hand_l"] = rest_l.lerp(Vector3(-0.05, 1.45, -0.62), aim)
+			pose["hand_r"] = rest_r.lerp(Vector3(0.05, 1.42, -0.5).lerp(Vector3(0.38, 1.42, 0.26), pull), aim)
+			pose["elbow_r"] = Vector3(0.55, 1.45, 0.75)
+		"safe":                # 兩手往外一劃
+			var open: float = sample([[0.0, 0.0], [0.16, -0.5], [0.34, 1.0], [0.75, 1.0], [1.0, 0.0]], u)
+			var up: float = sample([[0.0, 0.0], [0.16, 1.0], [0.75, 1.0], [1.0, 0.0]], u)
+			pose["pelvis"] = Vector3(0.0, 0.95 - 0.12 * up, 0.0)
+			pose["chest_tilt"] = 0.06 + 0.22 * up
+			for s: String in ["l", "r"]:
+				var sgn := -1.0 if s == "l" else 1.0
+				pose["hand_" + s] = (rest_l if s == "l" else rest_r).lerp(Vector3(sgn * (0.36 + 0.42 * open), 1.24, -0.34 + 0.14 * open), up)
+				pose["elbow_" + s] = Vector3(sgn * 0.9, 1.1, 0.0)
+				pose["foot_" + s] = Vector3(sgn * (0.2 + 0.12 * up), 0.0, 0.0)
+		"foul":                # 雙手舉高
+			var up2: float = sample([[0.0, 0.0], [0.22, 1.0], [0.75, 1.0], [1.0, 0.0]], u)
+			for s: String in ["l", "r"]:
+				var sgn := -1.0 if s == "l" else 1.0
+				pose["hand_" + s] = (rest_l if s == "l" else rest_r).lerp(Vector3(sgn * 0.42, 1.98, -0.12), up2)
+				pose["elbow_" + s] = Vector3(sgn * 0.9, 1.5, 0.0)
+		"homer":               # 右手指天繞圈
+			var up3: float = sample([[0.0, 0.0], [0.12, 1.0], [0.88, 1.0], [1.0, 0.0]], u)
+			var a := u * TAU * 4.0
+			pose["hand_r"] = rest_r.lerp(Vector3(0.28 + 0.09 * cos(a), 2.08, -0.16 + 0.09 * sin(a)), up3)
+			pose["elbow_r"] = Vector3(0.8, 1.6, 0.0)
+	return pose
