@@ -2146,6 +2146,7 @@ func _pickoff(base: int, lean_chance: float) -> void:
 	var p := PlaySim.pickoff_play(game.bases, base, batter_side, rng, lean_chance, squad.positions())
 	game.apply_play(p["outs"], 0, p["bases_after"], false, p["error"])
 	play = p
+	squad.allow_catch_up()
 	play_t = 0.0
 	made_contact = false
 	pickoffs_pa += 1
@@ -2175,6 +2176,7 @@ func _resolve_steal(t: float) -> String:
 	var p := PlaySim.steal_play(game.bases, steal_from, steal_jump - t, batter_side, ball.pos, wild, rng)
 	game.apply_play(p["outs"], 0, p["bases_after"], false, false)
 	play = p
+	squad.allow_catch_up()
 	play_t = 0.0
 	steal_from = -1
 	result_hold = maxf(result_hold, float(p["end_time"]) + 0.2)

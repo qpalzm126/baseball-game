@@ -12,6 +12,7 @@ var verbose := "--verbose" in OS.get_cmdline_user_args()
 func _init() -> void:
 	_test_routine_plays()
 	_test_runners()
+	_test_coverage()
 	_test_distribution()
 	_test_steals()
 	_test_moments()
@@ -187,6 +188,66 @@ func _test_runners() -> void:
 			if float(th["t1"]) <= float(th["t0"]):
 				ok = false
 	expect(ok, "跑者與傳球的時間順序合理")
+
+
+## 野手 f 在 t 秒的位置，照 moves 播。
+func _fielder_at(p: Dictionary, f: int, t: float) -> Vector3:
+	var at: Vector3 = p["fielders"][f]
+	var k := PlaySim.fielder_def(f)
+	var moves: Array = p["moves"].filter(func(m: Dictionary) -> bool: return m["fielder"] == f and t >= float(m["start"]))
+	moves.sort_custom(func(a, b): return float(a["start"]) < float(b["start"]))
+	if not moves.is_empty():
+		var m: Dictionary = moves[-1]
+		var total := (m["to"] as Vector3).distance_to(m["from"])
+		at = (m["from"] as Vector3).move_toward(m["to"], minf(total, PlaySim.run_dist(t - float(m["start"]), k["vmax"], k["acc"])))
+	return at
+
+
+## 球傳到的時候，接球的人一定已經在那裡；處理球的野手不會傳給自己。
+func _test_coverage() -> void:
+	print("補位")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var setups := [[-1, -1, -1], [5, -1, -1], [5, 6, -1], [-1, 6, -1], [5, 6, 7], [-1, -1, 7]]
+	var throws := 0
+	var absent := 0
+	var to_self := 0
+	var double_booked := 0
+	var first := {"carry": 0, "pitcher": 0}
+	for k in 1500:
+		var bases: Array[int] = []
+		bases.assign(setups[k % 6])
+		var bunt := k % 10 == 0
+		var mph := rng.randf_range(18.0, 40.0) if bunt else clampf(rng.randfn(88.0, 13.0), 40.0, 115.0)
+		var la := rng.randf_range(-40.0, 5.0) if bunt else clampf(rng.randfn(4.0, 24.0), -60.0, 80.0)
+		var p := _play(mph, la, rng.randf_range(-46.0, 46.0), bases, k % 3, k)
+		for th in p["throws"]:
+			throws += 1
+			var at := _fielder_at(p, th["to_fielder"], th["t1"])
+			if Vector2(at.x - th["to"].x, at.z - th["to"].z).length() > 1.7:
+				absent += 1
+			if th["by"] == th["to_fielder"]:
+				to_self += 1
+		var cov: Array = p.get("cover", [])
+		for b in cov.size():
+			if cov.count(cov[b]) > 1 or cov[b] == p["fielder"]:
+				double_booked += 1
+		if p["fielder"] == PlaySim.B1 and p["result"] == "out" and str(p["notation"]) in ["3U", "3-1"]:
+			first["carry" if p["notation"] == "3U" else "pitcher"] += 1
+	for k in 200:
+		var base := 1 + k % 2
+		var on: Array[int] = [-1, -1, -1]
+		on[base - 1] = 5
+		var steal := PlaySim.steal_play(on, base, PlaySim.steal_jump(rng) - 0.45, 1 if k % 4 < 2 else -1, Vector3(0, 0.8, 1.0), false, rng)
+		for p in [PlaySim.pickoff_play(on, base, 1, rng), steal]:
+			var th: Dictionary = p["throws"][0]
+			var at := _fielder_at(p, th["to_fielder"], th["t1"])
+			if p["result"] != "pickoff_error" and Vector2(at.x - th["to"].x, at.z - th["to"].z).length() > 1.7:
+				absent += 1
+	print("    %d 次傳球；一壘手處理的滾地球：自己踩壘 %d、傳給補位投手 %d" % [throws, first["carry"], first["pitcher"]])
+	expect(absent == 0, "球到的時候接球的人都在壘上（%d 次不在）" % absent)
+	expect(to_self == 0 and double_booked == 0, "不會傳給自己，一個人不會同時補兩個壘")
+	expect(first["carry"] > 0 and first["pitcher"] > 0, "一壘手會自己踩壘，也會傳給補位的投手")
 
 
 ## 腳程：快腿比較早到一壘，盜壘成功率也跟著腳程走（倍率的範圍跟打線資料一樣是 0.96–1.04）。
