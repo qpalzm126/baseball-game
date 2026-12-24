@@ -8,6 +8,7 @@ var card := {}
 var slot := ""             # 放在哪個守備位置；空字串 = 卡片清單
 var selected := false
 var locked := false        # 還沒收藏到
+var level := 0             # 特訓等級
 var in_team := false       # 清單裡已經在陣容中的卡
 var _clock := 0.0
 
@@ -89,6 +90,8 @@ func _draw() -> void:
 	draw_arc(Vector2(19, 19) * k, 15 * k, 0, TAU, 32, tint.lightened(0.25), 2 * k, true)
 	_text(Vector2(5 * k, 26 * k), str(CardRules.cost_of(card)), 28 * k, 19 * k, Color.WHITE)
 	_text(Vector2(size.x - 48 * k, 22 * k), rarity, 41 * k, 18 * k, tint.lightened(0.45), HORIZONTAL_ALIGNMENT_RIGHT)
+	if level > 0:
+		_text(Vector2(6 * k, 50 * k), "Lv%d" % level, 30 * k, 14 * k, Color("fde047"), HORIZONTAL_ALIGNMENT_LEFT)
 	if in_team:
 		_box(Rect2(size.x - 44 * k, 28 * k, 38 * k, 18 * k), Color("16a34a"), 4 * k)
 		_text(Vector2(size.x - 44 * k, 42 * k), "上場", 38 * k, 13 * k, Color.WHITE)

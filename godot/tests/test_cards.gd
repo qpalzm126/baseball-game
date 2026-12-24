@@ -16,6 +16,7 @@ func _init() -> void:
 	_test_combos()
 	_test_mults()
 	_test_offers()
+	_test_training()
 	_test_save()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
@@ -149,6 +150,25 @@ func _test_offers() -> void:
 	expect(high > 500, "首次擊敗對手幾乎都是 SR 以上（%d / 600）" % high)
 
 
+func _test_training() -> void:
+	print("特訓")
+	var r := Roster.new()
+	r.auto_build()
+	var before: Dictionary = r.hitters()[0]
+	var id: String = before["card"]["id"]
+	for _i in Roster.TRAIN_COSTS.size():
+		expect(r.train(id), "升到 Lv%d" % r.level(id))
+	expect(not r.train(id), "滿級不能再升")
+	var after: Array = r.hitters()[0]["stats"]
+	var up := Roster.TRAIN_COSTS.size() * Roster.TRAIN_POINTS
+	var ok := true
+	for i in after.size():
+		ok = ok and (absf(float(after[i]) - float(before["stats"][i]) - up) < 0.01 or float(after[i]) >= Rules.STAT_MAX - 0.01)
+	expect(ok, "五項能力都 +%d（不超過上限）" % up)
+	r.auto_build()
+	expect(r.problem() == "", "練過以後自動編隊還是合法")
+
+
 func _test_save() -> void:
 	print("存檔")
 	var path := "user://test_team.cfg"
@@ -157,10 +177,11 @@ func _test_save() -> void:
 	r.unlock("judge")
 	r.place("RF", "judge")
 	r.move_in_order(0, 1)
+	r.train("judge")
 	r.save(path)
 	var b := Roster.new()
 	b.load_from(path)
-	expect(b.slots == r.slots and b.order == r.order and b.owned.has("judge"), "存檔讀回來一樣")
+	expect(b.slots == r.slots and b.order == r.order and b.owned.has("judge") and b.level("judge") == 1, "存檔讀回來一樣")
 	for text: String in ["[team]\nslots=5\nowned=3\norder=\"x\"\n", "[team]\nslots={\"C\": "]:
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		f.store_string(text)

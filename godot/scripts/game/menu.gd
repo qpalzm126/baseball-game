@@ -6,6 +6,7 @@ signal resume_requested
 signal restart_requested
 signal main_menu_requested
 signal team_requested
+signal career_requested
 signal setting_changed(key: String, value: Variant)
 
 const ACCENT := Color("f59e0b")
@@ -53,8 +54,8 @@ const HELP_BAT_TOUCH := "打擊模式\n\n按住畫面拖曳　瞄準擊球點\n�
 const HELP_PITCH_TOUCH := "投球模式\n\n點左下的球種清單　選球種\n點畫面　瞄準進壘點並開始投球\n再點一下　在時機條的綠色區出手\n右上「暫停」　換設定\n\n出手越準，球越快、控球越精準。\n小技巧：速球之後接變速球、\n把變化球投到好球帶邊緣最容易騙到揮空。"
 const HELP_GAME := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：滑鼠瞄準、左鍵／空白鍵揮棒\n　　　有跑者時按 G 盜壘\n　　　球打到外野、出現「衝三壘／衝本壘」時按 G 多搶一個壘\n　　　Q 切換強力揮棒（飛得遠、但難碰到）\n　　　E 或右鍵擺出觸擊：準星上下對準球、左右決定點的方向\n投球：1–5 選球種、滑鼠瞄準、\n　　　點一下開始投球，時機條綠色區再點一下\n　　　有跑者時按 F 牽制，投手累了按 C 換投\n　　　三振、好球會累積氣勢，集滿後按 V 投必殺球\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n　　　（飛撲接球、驚險傳球、雙殺轉傳）\nM　背景音效開關\nEsc　暫停\n\n三出局換局，局數打完分數高的贏；\n平手就延長賽。\n守備動畫進行中點一下可以快轉。"
 const HELP_GAME_TOUCH := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：按住畫面拖曳瞄準，手指放開就揮棒，\n　　　有跑者時點「盜壘」\n　　　球打到外野、出現「衝三壘／衝本壘」按鈕時點它多搶一個壘\n　　　右邊「強打」切換強力揮棒\n投球：左下選球種、點畫面瞄準並開始投球，\n　　　時機條跑到綠色區再點一下，\n　　　氣勢集滿時點右邊的「必殺」\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n\n三出局換局，局數打完分數高的贏。"
-const HELP_DERBY := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能轟出幾支？\n不揮棒不算出局，挑好球再打！\n\n滑鼠　瞄準擊球點\n左鍵／空白鍵　揮棒\nWASD／方向鍵　移動站位\nM　背景音效開關\nEsc　暫停\n\n小技巧：稍微提早出棒拉打，\n打到球心略下的位置最容易飛出去。"
-const HELP_DERBY_TOUCH := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能轟出幾支？\n不揮棒不算出局，挑好球再打！\n\n按住畫面拖曳　瞄準\n手指放開　揮棒"
+const HELP_DERBY := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能拿幾分？\n不揮棒不算出局，挑好球再打！\n\n全壘打 1 分，連續三支以上每支再加 1 分\n黃金球（每五球一顆）轟出去算 3 分\n打中熱氣球 +2，打下飛碟 +4\n\n滑鼠　瞄準擊球點\n左鍵／空白鍵　揮棒\nWASD／方向鍵　移動站位\nM　背景音效開關\nEsc　暫停\n\n小技巧：稍微提早出棒拉打，\n打到球心略下的位置最容易飛出去。"
+const HELP_DERBY_TOUCH := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能拿幾分？\n不揮棒不算出局，挑好球再打！\n\n全壘打 1 分，連續三支以上每支再加 1 分\n黃金球（每五球一顆）轟出去算 3 分\n打中熱氣球 +2，打下飛碟 +4\n\n按住畫面拖曳　瞄準\n手指放開　揮棒"
 const HELP_TOUR := "闖關模式\n\n六關短比賽、兩條命，球場和對手的花招每次都不一樣。\n每贏一關挑一個強化，會一直疊到這趟結束。\n贏了第三關和魔王各送一張球員卡，通關後開放更高難度。\n平手重打、不扣命。中途離開可以之後接著打。\n\n"
 const HELP_CHALLENGE := "挑戰模式\n\n每一關是一個關鍵時刻，達成目標就過關，\n再完成兩個額外條件可以拿滿三顆星（可以分次拿）。\n星星累積到一定數量，就能挑一張新的球員卡。\n\n"
 const HELP_PITCH := "投球模式\n\n1–5／滾輪　選球種\n滑鼠移動　瞄準進壘點\n左鍵／空白鍵　開始投球\n再按一次　在時機條的綠色區出手\nM　背景音效開關\nEsc　暫停\n\n出手越準，球越快、控球越精準。\n小技巧：AI 打者會用速球的軌跡和上一球的速度去等球，\n速球之後接變速球、把變化球投到好球帶邊緣最容易騙到揮空。"
@@ -373,7 +374,21 @@ const FEATURED := [
 	[5, "闖關模式", "六關、兩條命，每關挑一個強化", Color("7c3aed")],
 	[4, "挑戰模式", "一分鐘一關的關鍵時刻", Color("b91c1c")],
 	[3, "全壘打大賽", "10 個出局前能轟幾支？", Color("b45309")],
+	[-1, "任務與成就", "", Color("0f766e")],
 ]
+var _career_button: Button
+var _career_info := [0, 0]
+
+
+## 任務按鈕上的球探幣和可以領的獎勵數。
+func set_career(coins: int, ready: int) -> void:
+	_career_info = [coins, ready]
+	if _career_button == null:
+		return
+	if _portrait:
+		_career_button.text = "任務" + (" ●%d" % ready if ready > 0 else "")
+	else:
+		_career_button.text = "任務與成就\n球探幣 %d%s" % [coins, "　● %d 個獎勵可以領" % ready if ready > 0 else ""]
 
 
 ## 直接進入特色模式的捷徑：橫式放在右下角，直式排成一列。
@@ -391,7 +406,7 @@ func _build_featured(page: Control, col: VBoxContainer) -> void:
 		page.add_child(box)
 	for f: Array in FEATURED:
 		var b := Button.new()
-		b.text = f[1] if _portrait else "%s\n%s" % [f[1], f[2]]
+		b.text = str(f[1]).trim_suffix("模式").trim_prefix("全壘打") if _portrait else "%s\n%s" % [f[1], f[2]]
 		b.name = "Mode%d" % int(f[0])
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER if _portrait else HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size = Vector2(0, 56) if _portrait else Vector2(400, 96)
@@ -404,6 +419,13 @@ func _build_featured(page: Control, col: VBoxContainer) -> void:
 			sb.content_margin_left = 4 if _portrait else 24
 			sb.content_margin_right = 4 if _portrait else 24
 			b.add_theme_stylebox_override(st[0], sb)
+		if int(f[0]) < 0:
+			b.name = "Career"
+			_career_button = b
+			b.pressed.connect(func() -> void: career_requested.emit())
+			box.add_child(b)
+			set_career(_career_info[0], _career_info[1])
+			continue
 		b.pressed.connect(func() -> void:
 			settings["mode"] = f[0]
 			_refresh_values()

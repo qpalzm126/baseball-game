@@ -18,6 +18,7 @@ const Menu := preload("res://scripts/game/menu.gd")
 const PlaySim := preload("res://scripts/sim/play_sim.gd")
 const GameState := preload("res://scripts/sim/game_state.gd")
 const Fireworks := preload("res://scripts/game/fireworks.gd")
+const DerbyTargets := preload("res://scripts/game/derby_targets.gd")
 const Squad := preload("res://scripts/game/squad.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
@@ -30,6 +31,8 @@ const Challenge := preload("res://scripts/modes/challenge.gd")
 const Progress := preload("res://scripts/modes/progress.gd")
 const Tour := preload("res://scripts/modes/tour.gd")
 const TourSession := preload("res://scripts/modes/tour_session.gd")
+const Career := preload("res://scripts/modes/career.gd")
+const CareerScreen := preload("res://scripts/game/career_screen.gd")
 const TourScreen := preload("res://scripts/game/tour_screen.gd")
 const ChallengeScreen := preload("res://scripts/game/challenge_screen.gd")
 
@@ -39,8 +42,18 @@ enum Mode { MENU, PLAY, PAUSED }
 enum GameKind { GAME, BAT_PRACTICE, PITCH_PRACTICE, DERBY, CHALLENGE, TOUR }
 ## 全壘打大賽：沒打成全壘打的揮棒都算出局，幾個出局結束。
 const DERBY_OUTS := 10
+const DERBY_GOLD_EVERY := 5      # 每幾球來一顆黃金球
+const DERBY_GOLD_POINTS := 3
+const DERBY_COMBO := 3           # 連續幾支以後，每支再多 1 分
 const RECORDS_PATH := "user://records.cfg"
 const SETTINGS_PATH := "user://settings.cfg"
+## 球探幣：一般比賽（三局制，六局以上加倍）、闖關、挑戰的新星星。
+const WIN_COINS := 80
+const LOSS_COINS := 30
+const STAGE_COINS := 50
+const BOSS_COINS := 200
+const STAR_COINS := 25
+const DERBY_COINS := 4            # 全壘打大賽每分
 const SAVED_SETTINGS := ["difficulty", "innings", "opponent", "park"]   # 下次打開還記得的選單設定
 enum Role { BAT, PITCH }
 ## 目前用哪一種鏡頭。換鏡頭時如果要轉很大的角度就直接切（見 _update_camera）。
@@ -216,6 +229,8 @@ var game: GameState            # 練習模式是 null
 var session: Session           # 挑戰關卡等特殊比賽，一般比賽是 null
 var progress := Progress.new()
 var challenge_screen: ChallengeScreen
+var career: Career
+var career_screen: CareerScreen
 var tour: Tour
 var tour_screen: TourScreen
 ## 選單設定的左右打、左右投：0 = 依球員卡（練習模式當成右邊），1 / -1 = 固定右 / 左。
@@ -288,6 +303,7 @@ var meter_locked := -1.0
 var meter_quality := 0.0
 var last_pitch_mph := 0.0
 var special := SpecialPitch.new()   # 投手的氣勢
+var _runs_seen := 0                 # 已經記進生涯統計的得分
 var special_type := ""              # 這一球是哪一種必殺球，空字串 = 一般的球
 var ai_plan := {}
 var _auto_press := 0.8
@@ -295,6 +311,13 @@ var practice_slot := 0
 var derby_hr := 0
 var derby_outs := 0
 var derby_longest := 0.0
+var derby_score := 0             # 全壘打 1 分，加上黃金球、連轟和空中目標
+var derby_combo := 0             # 連續幾支全壘打
+var derby_pitches := 0
+var derby_golden := false        # 這一球是黃金球：全壘打算 3 分
+var derby_bonus := 0             # 這一球打中空中目標的分數
+var derby_targets: DerbyTargets
+var _derby_prev := Vector3.ZERO
 var records := ConfigFile.new()
 var prefs := ConfigFile.new()
 var background_sound := true     # 觀眾聲、歡呼與風琴；記在 SETTINGS_PATH
@@ -498,14 +521,30 @@ func _ready() -> void:
 	menu.restart_requested.connect(_restart)
 	menu.main_menu_requested.connect(_open_main_menu)
 	menu.setting_changed.connect(_on_setting_changed)
+	if tour == null:
+		progress.load_from()
+	career = Career.new(progress)
 	team_screen = TeamScreen.new()
-	team_screen.setup(roster)
+	team_screen.setup(roster, career)
 	add_child(team_screen)
 	menu.team_requested.connect(team_screen.open)
 	team_screen.opened.connect(func() -> void: menu.set_covered(true))
 	team_screen.closed.connect(_on_team_closed)
-	if tour == null:
-		progress.load_from()
+	career_screen = CareerScreen.new()
+	career_screen.setup(career, roster)
+	add_child(career_screen)
+	menu.career_requested.connect(career_screen.open)
+	career_screen.opened.connect(menu.set_covered.bind(true))
+	career_screen.closed.connect(_open_main_menu)
+	career_screen.scout_requested.connect(func() -> void:
+		var ids := roster.offers("win", rng)
+		if ids.is_empty():
+			return
+		_after_card = func() -> void:
+			career.pay(CareerScreen.SCOUT_COST)
+			career_screen.open()
+		career_screen.visible = false
+		team_screen.show_reward(ids, "球探帶回來三張卡，挑一張"))
 	challenge_screen = ChallengeScreen.new()
 	challenge_screen.setup(progress, Menu.OPPONENT_NAMES)
 	add_child(challenge_screen)
@@ -550,6 +589,11 @@ func _ready() -> void:
 		_start_game()
 	else:
 		_open_main_menu()
+	if "--screen=team" in OS.get_cmdline_user_args():
+		team_screen.open()
+		team_screen.show_card(roster.hitters()[0]["card"]["id"])
+	if "--screen=career" in OS.get_cmdline_user_args():
+		career_screen.open()
 	if "--screen=tour" in OS.get_cmdline_user_args():
 		kind = GameKind.TOUR
 		_refresh_hud()
@@ -583,6 +627,7 @@ func _apply_layout() -> void:
 	team_screen.apply_layout(portrait)
 	challenge_screen.apply_layout(portrait)
 	tour_screen.apply_layout(portrait)
+	career_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
 		hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
@@ -660,10 +705,25 @@ func _session_over() -> void:
 	var done := session
 	_leave_session()
 	if done is Challenge:
-		challenge_screen.show_result(done, progress.add_stars(done.def["id"], done.stars()))
+		var gained := progress.add_stars(done.def["id"], done.stars())
+		_career("stars", gained)
+		career.earn(STAR_COINS * gained)
+		challenge_screen.show_result(done, gained)
 	elif done is TourSession:
 		var before: Dictionary = tour.run.duplicate(true)
+		if done.success:
+			_career("win")
+			_career("tour")
+			if tour.is_boss():
+				_career("clear")
+			career.earn(BOSS_COINS if tour.is_boss() else STAGE_COINS)
 		tour_screen.show_result(done.result, tour.report(done.result, rng), before)
+
+
+## 記一筆生涯統計，剛好完成每日任務就跳提示。
+func _career(stat: String, n := 1) -> void:
+	for text in career.add(stat, n):
+		hud.popup("任務完成：" + text, Color("86efac"))
 
 
 ## 離開特殊比賽，主選單的模式回到原本選的那一個。
@@ -755,6 +815,7 @@ func _new_game() -> void:
 	practice_slot = 0
 	pitch_count = [0, 0]
 	pitchers_used = [1, 1]
+	_runs_seen = game.score[GameState.HOME] if game else 0
 	special.reset(60.0 if session is Challenge else 30.0)
 	special_type = ""
 	box = {"bat": {}, "pitch": {}}
@@ -771,6 +832,17 @@ func _new_game() -> void:
 	derby_hr = 0
 	derby_outs = 0
 	derby_longest = 0.0
+	derby_score = 0
+	derby_combo = 0
+	derby_pitches = 0
+	derby_golden = false
+	if derby_targets == null and kind == GameKind.DERBY:
+		derby_targets = DerbyTargets.new()
+		add_child(derby_targets)
+		derby_targets.hit.connect(_on_derby_target)
+	if derby_targets:
+		derby_targets.visible = kind == GameKind.DERBY
+		derby_targets.reset()
 	half_break = false
 	Engine.time_scale = 1.0
 	slowmo = false
@@ -784,7 +856,7 @@ func _new_game() -> void:
 		hud.show_banner("PLAY BALL!", Color("fbbf24"), "%s（客・%s）vs %s（主）　%d 局制%s" % [teams_def[0]["name"], teams_def[0]["style"], teams_def[1]["name"], innings,
 			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]], true)
 	elif kind == GameKind.DERBY:
-		hud.show_banner("全壘打大賽", Color("fbbf24"), "%d 個出局之前，能轟出幾支全壘打？" % DERBY_OUTS, true)
+		hud.show_banner("全壘打大賽", Color("fbbf24"), "熱氣球、飛碟都能打！黃金球 %d 分，%d 出局結束" % [DERBY_GOLD_POINTS, DERBY_OUTS], true)
 
 
 ## 把目前的陣容帶進這場比賽：能力、姓名、背號，投手從先發開始。
@@ -952,6 +1024,8 @@ func _open_main_menu() -> void:
 	steal_from = -1
 	_enter(State.WAIT)
 	hud.visible = false
+	progress.save()
+	menu.set_career(career.coins(), career.claimable())
 	menu.show_title()
 
 
@@ -1321,6 +1395,11 @@ func _choose_pitch() -> void:
 		pitch_def = PitchLibrary.PITCHES[pitch_key]
 		pitch_target = Vector2(randf_range(-0.14, 0.14), randf_range(0.6, 0.95))
 		pitch_mph = float(pitch_def["mph"]) * 0.82 * randf_range(0.98, 1.02)
+		derby_pitches += 1
+		derby_bonus = 0
+		derby_golden = derby_pitches % DERBY_GOLD_EVERY == 0
+		if derby_golden:
+			hud.popup("黃金球！轟出去算 %d 分" % DERBY_GOLD_POINTS, Color("fde047"))
 		return
 	pitch_key = _cpu_pitch_key()
 	recent_pitches.append(pitch_key)
@@ -1483,6 +1562,11 @@ func _release_pitch() -> void:
 	trail.clear()
 	trail.width = 0.025
 	trail.color = Color(1.0, 1.0, 1.0, 0.75)
+	if kind == GameKind.DERBY:
+		(ball_mesh.material_override as StandardMaterial3D).albedo_color = Color("fbbf24") if derby_golden else Color(0.98, 0.98, 0.96)
+		(ball_mesh.material_override as StandardMaterial3D).emission = Color("f59e0b") if derby_golden else Color.WHITE
+		if derby_golden:
+			trail.color = Color(1.0, 0.8, 0.2, 0.9)
 	if special_type != "":
 		trail.color = Color(SpecialPitch.TYPES[special_type]["color"], 0.95)
 		trail.width = 0.09
@@ -1715,8 +1799,10 @@ func _on_contact(c: Dictionary) -> void:
 	if role == Role.BAT:
 		var perfect := absf(float(res["theta"]) / bat.angular_speed) * 1000.0 <= PERFECT_MS
 		res["perfect"] = perfect
-		if perfect and session:
-			session.tally("perfect")
+		if perfect and game:
+			_career("perfect")
+			if session:
+				session.tally("perfect")
 		var boost := PERFECT_BOOST_TRAIT if _my_trait() == "perfect" else PERFECT_BOOST
 		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (boost if perfect else 1.0)
 		if rng.randf() < _rule("crit", 0.0):
@@ -2058,6 +2144,13 @@ func _finish_play() -> void:
 		if game:
 			runs = _walkoff_cap(runs, r == "hr")
 			game.apply_play(play["outs"], runs, play["bases_after"], is_hit, play["error"])
+			if role == Role.BAT:
+				_career("xbh", int(r in ["double", "triple", "hr"]))
+				if r == "hr":
+					_career("far", roundi(float(hit["carry"]) * FT))
+					_career("grand", int(int(play["runs"]) == 4))
+			else:
+				_career("dp", int(r == "dp"))
 			if session:
 				for t: Array in [["errors", play["error"]], ["dp", r == "dp"], ["xbh", r in ["double", "triple", "hr"]], ["bunts", bunt_play and (sac or is_hit)]]:
 					if t[1]:
@@ -2119,17 +2212,27 @@ func _derby_pitch_done(swing: bool, homer: bool) -> void:
 	var color := Color("e5e7eb")
 	var sub := ""
 	var big := false
+	if derby_bonus > 0:
+		derby_score += derby_bonus
 	if homer:
 		derby_hr += 1
+		derby_combo += 1
+		var points := DERBY_GOLD_POINTS if derby_golden else 1
+		if derby_combo >= DERBY_COMBO:
+			points += 1
+		derby_score += points
 		var ft := float(hit["carry"]) * FT
 		derby_longest = maxf(derby_longest, ft)
 		title = "全壘打！"
 		color = Color("fbbf24")
 		big = true
-		sub = "%d ft" % roundi(ft)
+		sub = "%d ft　+%d 分" % [roundi(ft), points + derby_bonus]
+		if derby_combo >= 2:
+			sub += "　%d 連轟！" % derby_combo
 		_tally("hr")
 	elif swing:
 		derby_outs += 1
+		derby_combo = 0
 		color = Color("f87171")
 		if made_contact:
 			sub = "%s（%d ft）" % [play["desc"], roundi(float(hit["carry"]) * FT)] if play["result"] != "foul" else "界外球"
@@ -2149,20 +2252,34 @@ func _derby_pitch_done(swing: bool, homer: bool) -> void:
 	_enter(State.RESULT)
 
 
+func _on_derby_target(points: int, title: String, at: Vector3) -> void:
+	derby_bonus += points
+	if autoplay:
+		print("[%6.1f] target +%d" % [clock, points])
+	hud.popup("%s +%d" % [title, points], Color("fde047"))
+	hud.flash(0.25)
+	fireworks.pop(at)
+	sfx.cheer(1.0, 1.5)
+
+
 func _derby_over() -> void:
 	mode = Mode.MENU
 	var best := int(records.get_value("derby", "best", 0))
 	var longest := float(records.get_value("derby", "longest", 0.0))
-	var new_best := derby_hr > best
+	var best_score := int(records.get_value("derby", "score", 0))
+	var new_best := derby_score > best_score
+	records.set_value("derby", "score", maxi(best_score, derby_score))
+	_career("derby", derby_hr)
+	career.earn(derby_score * DERBY_COINS)
 	records.set_value("derby", "best", maxi(best, derby_hr))
 	records.set_value("derby", "longest", maxf(longest, derby_longest))
 	records.save(RECORDS_PATH)
-	var sub := "最遠 %d ft　最佳紀錄 %d 支" % [roundi(derby_longest), maxi(best, derby_hr)]
-	if new_best and derby_hr > 0:
+	var sub := "%d 支全壘打　最遠 %d ft\n最佳紀錄 %d 分　球探幣 +%d" % [derby_hr, roundi(derby_longest), maxi(best_score, derby_score), derby_score * DERBY_COINS]
+	if new_best:
 		sub = "新紀錄！　" + sub
 		sfx.cheer(1.0, 2.5)
 	hud.visible = false
-	menu.show_game_over("%d 支全壘打" % derby_hr, sub, {}, 1 if new_best else 0, "全壘打大賽結束")
+	menu.show_game_over("%d 分" % derby_score, sub, {}, 1 if new_best else 0, "全壘打大賽結束")
 
 
 ## 值得重播的 play：全壘打、三壘安打、飛撲接殺、雙殺、在本壘被觸殺、再見安打。
@@ -2458,6 +2575,8 @@ func _resolve_steal(t: float) -> String:
 	result_hold = maxf(result_hold, float(p["end_time"]) + 0.2)
 	_log("steal %s" % p["desc"])
 	if p["result"] == "sb":
+		if role == Role.BAT:
+			_career("sb")
 		if session:
 			session.tally("sb")
 		if role == Role.BAT:
@@ -2498,6 +2617,9 @@ func _end_plate_appearance(at_bat: bool) -> void:
 func _check_half() -> void:
 	if session:
 		session.update(game)
+	if game and role == Role.BAT:
+		_career("runs", game.score[GameState.HOME] - _runs_seen)
+		_runs_seen = game.score[GameState.HOME]
 	if game and (game.half_over() or (session and session.finished)):
 		half_break = true
 		result_hold = maxf(result_hold, 2.8)
@@ -2567,8 +2689,12 @@ func _game_over(walkoff: bool) -> void:
 		else:
 			kicker = "首次擊敗%s　冠軍之路 %d / %d" % [teams_def[0]["name"], beaten, OPPONENTS.size()]
 	records.save(RECORDS_PATH)
+	var coins := (WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1)
+	career.earn(coins)
+	_career("win", int(res > 0))
+	progress.save()
 	hud.visible = false
-	menu.show_game_over(title, sub + "\n" + _box_text(), _line_score_data(), res, kicker)
+	menu.show_game_over(title, sub + "\n" + _box_text() + "\n球探幣 +%d" % coins, _line_score_data(), res, kicker)
 	if not autoplay:
 		_offers = roster.offers("first" if first_win else ("win" if res > 0 else "other"), rng)
 		_offers_title = "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
@@ -2595,6 +2721,8 @@ func _tally(key: String) -> void:
 	if session:
 		session.tally(key)
 	if game:
+		if role == Role.BAT and key in ["hits", "hr"] or role == Role.PITCH and key == "k":
+			_career(key)
 		var who := game.batting_team() * 9 + game.current_batter()
 		var line: Dictionary = today.get(who, {})
 		line[key] = int(line.get(key, 0)) + 1
@@ -2659,7 +2787,10 @@ func _records_text() -> String:
 	if vw + vl > 0:
 		parts.append("對%s %d 勝 %d 敗" % [OPPONENTS[opponent]["name"], vw, vl])
 	var best := int(records.get_value("derby", "best", 0))
-	if best > 0:
+	var score := int(records.get_value("derby", "score", 0))
+	if score > 0:
+		parts.append("全壘打大賽最佳 %d 分（最遠 %d ft）" % [score, roundi(float(records.get_value("derby", "longest", 0.0)))])
+	elif best > 0:
 		parts.append("全壘打大賽最佳 %d 支（最遠 %d ft）" % [best, roundi(float(records.get_value("derby", "longest", 0.0)))])
 	return "　".join(parts)
 
@@ -2706,7 +2837,7 @@ func _update_hit_panel() -> void:
 		vert = "球的上半部"
 	elif rho > 0.5:
 		vert = "球的下緣"
-	hud.show_hit_info("擊球初速　%.1f mph\n仰角　　　%d°\n方向　　　%s\n飛行距離　%d ft\n時機　　　%s\n擊球點　　%s\n擊中位置　%s" % [ev * MPH, roundi(la), field, roundi(float(hit["carry"]) * FT), timing, spot, vert])
+	hud.show_hit_info("擊球初速　%.1f mph\n仰角　　　%d°\n方向　　　%s\n飛行距離　%d ft\n時機　　　%s\n擊球點　　%s\n擊中位置　%s" % [ev * MPH, roundi(la), field, roundi(float(hit["carry"]) * FT), timing, spot, vert], kind == GameKind.DERBY)
 
 
 # ---------------------------------------------------------------- 狀態
@@ -2786,7 +2917,7 @@ func _refresh_hud() -> void:
 	hud.set_count(balls, strikes)
 	hud.set_stats(stats, role == Role.PITCH)
 	if kind == GameKind.DERBY:
-		hud.set_derby(derby_hr, derby_outs, DERBY_OUTS, derby_longest, int(records.get_value("derby", "best", 0)))
+		hud.set_derby(derby_score, derby_hr, derby_outs, DERBY_OUTS, derby_longest, int(records.get_value("derby", "score", 0)))
 	hud.set_role(role == Role.PITCH)
 	hud.set_game_mode(game != null)
 	hud.set_goal(session.goal_text() if session else "")
@@ -3135,6 +3266,7 @@ func _finalize_player_pitch() -> void:
 			special.armed = true
 		if special.spend():
 			special_type = _my_special()
+			_career("special")
 			var sp: Dictionary = SpecialPitch.TYPES[special_type]
 			pitch_mph += float(sp["mph"])
 			hud.popup(sp["name"] + "！", sp["color"])
@@ -3503,6 +3635,10 @@ func _update_squad(delta: float) -> void:
 		squad.animate_play(play, play_t, delta, play_speed)
 		if made_contact or play.get("throw_play", false):
 			ball.pos = squad.ball_pos(play, play_t)
+			if kind == GameKind.DERBY and derby_targets and state == State.IN_PLAY:
+				if _derby_prev.distance_to(ball.pos) < 30.0:    # 剛擊出的第一格還是上一球的位置
+					derby_targets.check(_derby_prev, ball.pos)
+				_derby_prev = ball.pos
 		return
 	var crouch := 0.25
 	if pitcher_anim_t > 0.0:

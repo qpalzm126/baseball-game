@@ -5,6 +5,8 @@ const GameState := preload("res://scripts/sim/game_state.gd")
 const Rules := preload("res://scripts/cards/card_rules.gd")
 const Challenge := preload("res://scripts/modes/challenge.gd")
 const Progress := preload("res://scripts/modes/progress.gd")
+const Career := preload("res://scripts/modes/career.gd")
+const DerbyTargets := preload("res://scripts/game/derby_targets.gd")
 const Perks := preload("res://scripts/modes/perks.gd")
 const Tour := preload("res://scripts/modes/tour.gd")
 const TourSession := preload("res://scripts/modes/tour_session.gd")
@@ -22,6 +24,9 @@ func _init() -> void:
 	_test_perks()
 	_test_tour()
 	_test_parks()
+	_test_career()
+	await process_frame    # 目標要真的在場景裡才有位置
+	_test_derby_targets()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -200,3 +205,58 @@ func _test_parks() -> void:
 	expect(carry["高原"] > carry["藍天"] + 4.0 and carry["海風"] > carry["藍天"] + 5.0 and carry["月球"] > carry["藍天"] * 1.15, "高原、順風、月球飛得更遠")
 	Parks.apply_physics(Parks.LIST[0])
 	expect(is_equal_approx(BallPhysics.simulate_carry(Vector3(0, 1, 0), vel, spin)["carry"], carry["藍天"]), "換回標準球場就恢復原狀")
+
+
+func _test_career() -> void:
+	print("任務、成就、球探幣")
+	var path := "user://test_career.cfg"
+	DirAccess.remove_absolute(path)
+	var p := Progress.new()
+	p.load_from(path)
+	var c := Career.new(p)
+	var tasks := c.daily()
+	var ids := {}
+	for m: Dictionary in tasks:
+		ids[m["index"]] = true
+	expect(tasks.size() == Career.DAILY_COUNT and ids.size() == Career.DAILY_COUNT, "每天三個不重複的任務")
+	var first: Dictionary = tasks[0]
+	expect(c.claim_daily(first["index"]) == 0, "沒完成不能領")
+	expect(c.add(first["stat"], int(first["need"]) - 1).is_empty() and ", ".join(c.add(first["stat"])) == first["text"], "剛好完成的那一筆會提示")
+	expect(c.add(first["stat"]).is_empty(), "完成之後不再重複提示")
+	expect(c.claim_daily(first["index"]) == Career.DAILY_REWARD and c.claim_daily(first["index"]) == 0, "獎勵只能領一次")
+	for m: Dictionary in tasks.slice(1):
+		c.add(m["stat"], m["need"])
+	expect(c.claim_daily(tasks[1]["index"]) == Career.DAILY_REWARD and c.claim_daily(tasks[2]["index"]) == Career.DAILY_REWARD + Career.DAILY_ALL, "三個都領完有額外獎勵")
+	expect(c.pay(100) and not c.pay(99999) and c.coins() == Career.DAILY_REWARD * 3 + Career.DAILY_ALL - 100, "球探幣不夠不能花")
+	var tomorrow := c.daily("2099-01-01")
+	expect(tomorrow.all(func(m: Dictionary) -> bool: return m["have"] == 0 and not m["claimed"]), "換日重抽，從零開始算")
+	c.add("far", 450)
+	c.add("far", 430)
+	expect(c.total("far") == 450, "最遠距離只記最高的")
+	var far: Dictionary = Career.ACHIEVEMENTS.filter(func(a: Dictionary) -> bool: return a["id"] == "far")[0]
+	expect(c.claim_achievement(far) == Career.TIER_REWARD[0] and c.claim_achievement(far) == 0 and c.achievement(far)["need"] == 460, "成就一階一階領")
+	var q := Progress.new()
+	q.load_from(path)
+	expect(Career.new(q).coins() == c.coins() and Career.new(q).achievement(far)["tier"] == 1, "存檔讀回來一樣")
+	DirAccess.remove_absolute(path)
+
+
+func _test_derby_targets() -> void:
+	print("全壘打大賽的空中目標")
+	var d := DerbyTargets.new()
+	root.add_child(d)
+	var got := []
+	d.hit.connect(func(points: int, _title: String, _at: Vector3) -> void: got.append(points))
+	d._targets = d._targets.slice(d._targets.size() - 5)
+	d._process(0.01)
+	var t: Dictionary = d._targets[0]
+	var at: Vector3 = t["node"].position
+	d.check(at + Vector3(0, 60, 0), at + Vector3(0, 40, 0))
+	expect(got.is_empty(), "沒碰到不算")
+	d.check(at + Vector3(1, 1, 30), at + Vector3(1, 1, -30))
+	expect(got == [DerbyTargets.BALLOON_POINTS], "球穿過熱氣球就加分（一格飛很遠也判得到）")
+	d.check(at + Vector3(1, 1, 30), at + Vector3(1, 1, -30))
+	expect(got.size() == 1, "同一顆氣球不會重複加分")
+	d._process(DerbyTargets.RESPAWN + 0.1)
+	expect(float(t["back"]) <= 0.0 and t["node"].visible, "過一會兒會再出現")
+	d.free()

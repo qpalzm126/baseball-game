@@ -13,6 +13,8 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 const SpecialPitch := preload("res://scripts/modes/special_pitch.gd")
 const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
 
+const Career := preload("res://scripts/modes/career.gd")
+
 const ACCENT := Color("f59e0b")
 const DIM := Color(0.72, 0.78, 0.87)
 const BAD := Color("f87171")
@@ -23,6 +25,7 @@ const SPOTS := {"LF": Vector2(0.14, 0.17), "CF": Vector2(0.5, 0.15), "RF": Vecto
 	"3B": Vector2(0.11, 0.56), "1B": Vector2(0.89, 0.56), "C": Vector2(0.5, 0.82), "DH": Vector2(0.86, 0.87)}
 
 var roster: Roster
+var career: Career             # 特訓要花球探幣
 var _portrait := false
 var _root: Control
 var _tab := "field"
@@ -75,8 +78,9 @@ class CostBar:
 		draw_string(font, Vector2(0, y - 8), note, HORIZONTAL_ALIGNMENT_RIGHT, size.x, 19, BAD if over else DIM)
 
 
-func setup(p_roster: Roster) -> void:
+func setup(p_roster: Roster, p_career: Career) -> void:
 	roster = p_roster
+	career = p_career
 
 
 func _ready() -> void:
@@ -111,6 +115,13 @@ func open(message := "") -> void:
 	_scroll_y = 0
 	visible = true
 	opened.emit()
+	_rebuild()
+
+
+## 直接看某張卡的詳細資料。
+func show_card(id: String) -> void:
+	_card = id
+	_picking = true
 	_rebuild()
 
 
@@ -321,6 +332,7 @@ func _build_team() -> Control:
 func _slot_view(slot: String, card_size: Vector2) -> CardView:
 	var v := CardView.new(CardRules.card(roster.slots[slot]), card_size)
 	v.slot = slot
+	v.level = roster.level(roster.slots[slot])
 	v.name = "Slot" + slot
 	v.selected = _slot == slot
 	v.locked = roster.slots[slot] != "" and not roster.usable(roster.slots[slot])
@@ -393,7 +405,7 @@ func _build_order(col: VBoxContainer) -> void:
 		row.add_child(info)
 		info.add_child(_label("%s　%s" % [c["name"] if hitters.has(i) else "（空）", CardRules.SLOT_NAMES[slot]], 19))
 		if hitters.has(i):
-			var st := CardRules.stats_with(c["bat"], bonus, slot, c)
+			var st := CardRules.stats_with(roster.trained(c, "bat"), bonus, slot, c)
 			info.add_child(_label("%s　力量 %s　接觸 %s　腳程 %s" % [_side_text(c), CardRules.grade(st[0]), CardRules.grade(st[1]), CardRules.grade(st[2])], 15, DIM))
 		for dir: int in [-1, 1]:
 			var b := _button("▲" if dir < 0 else "▼", func() -> void:
@@ -462,6 +474,7 @@ func _build_pool() -> Control:
 		v.name = "Card_" + str(c["id"])
 		v.selected = c["id"] == _card
 		v.locked = not roster.usable(c["id"])
+		v.level = roster.level(c["id"])
 		v.in_team = not roster.slots_of(c["id"]).is_empty()
 		v.pressed.connect(func() -> void:
 			_card = c["id"]
@@ -504,7 +517,7 @@ func _radar(c: Dictionary, radar_size: Vector2, other := {}) -> Control:
 	radar.color = CardRules.RARITY_COLORS[CardRules.rarity_of(c)].lightened(0.2)
 	var pit := _pitcher_side(c)
 	var key := "pit" if pit else "bat"
-	radar.show_stats(CardRules.Data.PIT_STATS if pit else CardRules.Data.BAT_STATS, c[key], other[key] if other.has(key) and other["id"] != c["id"] else [])
+	radar.show_stats(CardRules.Data.PIT_STATS if pit else CardRules.Data.BAT_STATS, roster.trained(c, key), roster.trained(other, key) if other.has(key) and other["id"] != c["id"] else [])
 	if CardRules.is_batter(c) and CardRules.is_pitcher(c):
 		var flip := _button("看打擊" if pit else "看投球", func() -> void:
 			_flipped = not _flipped
@@ -518,7 +531,7 @@ func _radar(c: Dictionary, radar_size: Vector2, other := {}) -> Control:
 func _build_detail() -> Control:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _flat(Color(1, 1, 1, 0.06), 12, 12))
-	panel.custom_minimum_size = Vector2(0, 330 if _portrait else 306)
+	panel.custom_minimum_size = Vector2(0, 380 if _portrait else 356)
 	var c := CardRules.card(_card)
 	if c.is_empty():
 		var hint := _label("點一張球員卡看能力" if _slot == "" else "挑一位%s" % CardRules.SLOT_NAMES[_slot], 22, DIM)
@@ -536,7 +549,28 @@ func _build_detail() -> Control:
 	row.add_child(info)
 	row.add_child(_radar(c, Vector2(230, 200) if _portrait else Vector2(280, 220), CardRules.card(roster.slots.get(_slot, ""))))
 	col.add_child(_actions(c))
+	if roster.usable(_card):
+		col.add_child(_training(c))
 	return panel
+
+
+## 特訓：花球探幣讓這位球員五項能力一起變強。
+func _training(c: Dictionary) -> Button:
+	var id: String = c["id"]
+	var lv := roster.level(id)
+	if lv >= Roster.TRAIN_COSTS.size():
+		var full := _button("特訓滿級 Lv %d" % lv, func() -> void: pass, false, 17)
+		full.disabled = true
+		return full
+	var cost: int = Roster.TRAIN_COSTS[lv]
+	var b := _button("特訓 Lv %d → %d　全能力 +%d　%d 幣（有 %d）" % [lv, lv + 1, Roster.TRAIN_POINTS, cost, career.coins()], func() -> void:
+		if career.pay(cost) and roster.train(id):
+			_changed()
+			_message = "%s 特訓完成，升到 Lv %d！" % [c["name"], lv + 1]
+			_rebuild(), false, 17)
+	b.name = "Train"
+	b.disabled = career.coins() < cost
+	return b
 
 
 func _info(c: Dictionary) -> VBoxContainer:

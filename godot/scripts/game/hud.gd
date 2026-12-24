@@ -854,9 +854,9 @@ func set_stats(st: Dictionary, pitching := false) -> void:
 
 
 ## 全壘打大賽：左上角改顯示全壘打數與剩下的出局數。
-func set_derby(hr: int, outs: int, max_outs: int, longest: float, best: int) -> void:
-	_count_label.text = "全壘打 %d　　出局 %d / %d" % [hr, outs, max_outs]
-	_stats_label.text = "最遠 %s　最佳紀錄 %d 支" % ["--" if longest <= 0.0 else "%d ft" % roundi(longest), best]
+func set_derby(score: int, hr: int, outs: int, max_outs: int, longest: float, best: int) -> void:
+	_count_label.text = "%d 分　全壘打 %d　出局 %d / %d" % [score, hr, outs, max_outs]
+	_stats_label.text = "最遠 %s　最佳紀錄 %d 分" % ["--" if longest <= 0.0 else "%d ft" % roundi(longest), best]
 
 
 ## 強力揮棒開關：visible = 現在是玩家打擊，on = 已經開啟。
@@ -1020,7 +1020,11 @@ func set_pitch_info(text: String, color: Color) -> void:
 	_pitch_label.modulate = Color(color.r, color.g, color.b, 1.0).lerp(Color.WHITE, 0.35)
 
 
-func show_hit_info(text: String) -> void:
+## brief：直式全壘打大賽只留初速和距離，才看得到天上的目標。
+func show_hit_info(text: String, brief := false) -> void:
+	if brief and _portrait:
+		var lines := text.split("\n")
+		text = "　　".join([lines[0], lines[3]]) if lines.size() > 3 else text
 	_hit_label.text = text
 	_hit_panel.visible = true
 
@@ -1037,6 +1041,8 @@ func show_banner(text: String, color: Color, sub := "", big := false) -> void:
 	var fs := (96 if big else 68) if _portrait else (128 if big else 88)
 	_banner.add_theme_font_size_override("font_size", fs)
 	_sub_banner.text = sub
+	_sub_banner.offset_top = -174.0 + fs * 0.55    # 緊貼在大字下面，字再大也不疊在一起
+	_sub_banner.offset_bottom = _sub_banner.offset_top + 40.0
 	_banner.scale = Vector2.ONE * (1.8 if big else 1.4)
 	_banner.modulate.a = 0.0
 	_sub_banner.modulate.a = 0.0
