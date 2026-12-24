@@ -535,7 +535,6 @@ func _ready() -> void:
 
 	_bullpen_panel = _panel(root)
 	_bullpen_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_bullpen_panel.set_anchors_preset(Control.PRESET_CENTER)
 	_bullpen_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_bullpen_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_bullpen_panel.z_index = 20
@@ -959,8 +958,9 @@ func show_bullpen(items: Array) -> void:
 	cancel.custom_minimum_size = Vector2(0, 48)
 	cancel.pressed.connect(hide_bullpen)
 	_bullpen_box.add_child(cancel)
-	_bullpen_panel.reset_size()
 	_bullpen_panel.visible = true
+	_bullpen_panel.reset_size()
+	_bullpen_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 
 
 ## 盜壘鍵：can = 現在可以喊盜壘，running = 這一球已經要跑了。

@@ -161,4 +161,13 @@ func _test_save() -> void:
 	var b := Roster.new()
 	b.load_from(path)
 	expect(b.slots == r.slots and b.order == r.order and b.owned.has("judge"), "存檔讀回來一樣")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	for text: String in ["[team]\nslots=5\nowned=3\norder=\"x\"\n", "[team]\nslots={\"C\": "]:
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		f.store_string(text)
+		f.close()
+		var d := Roster.new()
+		d.load_from(path)
+		expect(d.problem() == "", "存檔壞掉時自動組一隊")
+	expect(FileAccess.file_exists(path + ".bak"), "壞掉的存檔有留備份")
+	for p: String in [path, path + ".bak"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))

@@ -291,14 +291,21 @@ func save(path := SAVE_PATH) -> void:
 ## 讀檔，沒有存檔就用現有的卡自動組一隊。存檔裡不認得的卡（改版拿掉的）會變成空位。
 func load_from(path := SAVE_PATH) -> void:
 	var f := ConfigFile.new()
-	if f.load(path) != OK:
+	var err := f.load(path)
+	if err != OK:
+		if err != ERR_FILE_NOT_FOUND:
+			DirAccess.copy_absolute(path, path + ".bak")    # 檔案壞了：先留一份，之後存檔會蓋掉原本的
 		auto_build()
 		return
-	for id in f.get_value("team", "owned", []):
+	var saved_owned: Variant = f.get_value("team", "owned", [])
+	for id in saved_owned if saved_owned is Array else []:
 		if not Rules.card(str(id)).is_empty():
 			owned[str(id)] = true
-	all_open = bool(f.get_value("team", "all_open", false))
-	var saved: Dictionary = f.get_value("team", "slots", {})
+	all_open = f.get_value("team", "all_open", false) == true
+	var saved: Variant = f.get_value("team", "slots", {})
+	if not saved is Dictionary:
+		auto_build()
+		return
 	clear()
 	for s: String in all_slots():
 		var id := str(saved.get(s, ""))
@@ -307,8 +314,10 @@ func load_from(path := SAVE_PATH) -> void:
 			continue
 		if slots_of(id).all(func(other: String) -> bool: return _can_share(c, other, s)):
 			slots[s] = id
-	var o: Array = f.get_value("team", "order", [])
-	var sorted := o.duplicate()
+	var o: Variant = f.get_value("team", "order", [])
+	if not o is Array:
+		return
+	var sorted: Array = o.duplicate()
 	sorted.sort()
 	var want: Array = Rules.BAT_SLOTS.duplicate()
 	want.sort()

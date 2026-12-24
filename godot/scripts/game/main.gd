@@ -198,6 +198,9 @@ var pref_pitcher_hand := 0     # 自己的投手（打擊練習時是電腦投�
 ## 玩家的球隊。比賽開始時把陣容抄進 my_hitters（依打序）和 my_pitchers（先發加三位後援），見 Roster.hitters()。
 var roster := Roster.new()
 var team_screen: TeamScreen
+var _offers: Array = []          # 比賽結束後還沒挑的卡
+var _offers_title := ""
+var batter_override := 0         # 比賽中按 B 換左右打：只管這個打席，0 = 沒有換
 var my_hitters: Array = []
 var my_pitchers: Array = []
 var my_arm := 0                # 場上投手在 my_pitchers 的索引
@@ -442,7 +445,10 @@ func _ready() -> void:
 	team_screen.setup(roster)
 	add_child(team_screen)
 	menu.team_requested.connect(team_screen.open)
-	team_screen.closed.connect(func() -> void: menu.set_team(roster))
+	team_screen.opened.connect(func() -> void: menu.set_covered(true))
+	team_screen.closed.connect(func() -> void:
+		menu.set_team(roster)
+		menu.set_covered(false))
 	menu.set_team(roster)
 	hud.reliever_chosen.connect(_bring_in)
 	hud.pause_pressed.connect(func() -> void:
@@ -524,6 +530,8 @@ func _start_game() -> void:
 
 
 func _new_game() -> void:
+	hud.hide_bullpen()
+	batter_override = 0
 	_reset_stats()
 	teams_def = [OPPONENTS[opponent], HOME_TEAM]
 	if _built_opponent != opponent:
@@ -638,7 +646,7 @@ func _setup_plate_appearance() -> void:
 	else:
 		pitcher_hand = cpu_pitcher_hand if game else _side(pref_pitcher_hand, 1)
 		var natural := int(my_hitters[slot]["card"]["side"]) if game else 1
-		batter_side = _side(pref_batter_side, natural if natural != 0 else -pitcher_hand)   # 左右開弓：站投手的反邊
+		batter_side = _side(batter_override if game else 0, _side(pref_batter_side, natural if natural != 0 else -pitcher_hand))   # 左右開弓：站投手的反邊
 	squad.set_alignment(batter_side)
 	# 上一個打者跑回本壘得分後會被藏起來，同一個角色要再站上打擊區
 	batter_char.visible = true
@@ -674,6 +682,8 @@ func _snap_camera() -> void:
 
 
 func _restart() -> void:
+	if _claim_offers():
+		return
 	_new_game()
 	_resume()
 	_snap_camera()
@@ -691,6 +701,9 @@ func _pause() -> void:
 
 
 func _open_main_menu() -> void:
+	if _claim_offers():
+		return
+	hud.hide_bullpen()
 	mode = Mode.MENU
 	Engine.time_scale = 1.0
 	slowmo = false
@@ -2104,6 +2117,7 @@ func _cpu_pickoff() -> bool:
 
 ## 牽制 base 壘（1 或 2）的跑者，不算一球、打席繼續。牽制過後原本喊的盜壘取消。
 func _pickoff(base: int, lean_chance: float) -> void:
+	hud.hide_bullpen()
 	steal_from = -1
 	var p := PlaySim.pickoff_play(game.bases, base, batter_side, rng, lean_chance, squad.positions())
 	game.apply_play(p["outs"], 0, p["bases_after"], false, p["error"])
@@ -2159,6 +2173,7 @@ func _chart_pitch(pos: Vector2, kind_name: String) -> void:
 
 
 func _end_plate_appearance(at_bat: bool) -> void:
+	batter_override = 0
 	pa_new = true
 	bunting = false
 	ai_bunt = false
@@ -2183,6 +2198,7 @@ func _check_half() -> void:
 
 
 func _change_half() -> void:
+	hud.hide_bullpen()
 	half_break = false
 	steal_from = -1
 	bunting = false
@@ -2239,9 +2255,20 @@ func _game_over(walkoff: bool) -> void:
 	hud.visible = false
 	menu.show_game_over(title, sub + "\n" + _box_text(), _line_score_data(), res, kicker)
 	if not autoplay:
-		var offers := roster.offers("first" if first_win else ("win" if res > 0 else "other"), rng)
-		if not offers.is_empty():
-			team_screen.show_reward(offers, "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡"))
+		_offers = roster.offers("first" if first_win else ("win" if res > 0 else "other"), rng)
+		_offers_title = "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
+		menu.set_reward_pending(not _offers.is_empty())
+
+
+## 還有賽後的卡沒挑就先去挑，回傳 true 代表已經打開挑卡畫面（挑完會回到比賽結束畫面）。
+func _claim_offers() -> bool:
+	if _offers.is_empty():
+		return false
+	var ids := _offers
+	_offers = []
+	menu.set_reward_pending(false)
+	team_screen.show_reward(ids, _offers_title)
+	return true
 
 
 func _tally(key: String) -> void:
@@ -2528,7 +2555,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_set_difficulty(event.keycode - KEY_1)
 			KEY_B:
 				if between:
-					pref_batter_side = -batter_side
+					if game:
+						batter_override = -batter_side
+					else:
+						pref_batter_side = -batter_side
 					_setup_plate_appearance()
 			KEY_P:
 				if between and game == null:
@@ -2694,7 +2724,7 @@ func _pitch_input(event: InputEvent) -> void:
 					pref_batter_side = -batter_side
 					_setup_plate_appearance()
 			KEY_P:
-				if between:
+				if between and game == null:    # 比賽中投手的左右手看球員卡
 					pref_pitcher_hand = -pitcher_hand
 					_setup_plate_appearance()
 			KEY_Z:

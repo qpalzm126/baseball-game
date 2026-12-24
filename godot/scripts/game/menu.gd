@@ -38,6 +38,7 @@ var _font: Font
 var _start_button: Button
 var _team_button: Button
 var _team: Roster
+var _reward_pending := false
 var _kicker: Label
 var _sub: Label
 var _help_text: Label
@@ -304,9 +305,14 @@ func _build_title_page() -> Control:
 	var hint_row := _selector("進壘點提示", "hint")
 	_hint_rows.append(hint_row)
 	col.add_child(hint_row)
-	col.add_child(_button("操作說明", func() -> void: _help_panel.visible = not _help_panel.visible))
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 12)
+	bottom.add_child(_button("操作說明", func() -> void: _help_panel.visible = not _help_panel.visible))
 	if not OS.has_feature("web"):
-		col.add_child(_button("離開遊戲", func() -> void: get_tree().quit()))
+		bottom.add_child(_button("離開遊戲", func() -> void: get_tree().quit()))
+		for b: Button in bottom.get_children():
+			b.custom_minimum_size.x = 200
+	col.add_child(bottom)
 
 	_help_panel = PanelContainer.new()
 	_help_panel.add_theme_stylebox_override("panel", _panel_style(0.85))
@@ -425,7 +431,21 @@ func _build_over_page() -> Control:
 	return page
 
 
+## 有新卡可以挑時，主按鈕改成去挑卡；挑完再改回「再來一場」。
+func set_reward_pending(pending: bool) -> void:
+	_reward_pending = pending
+	(_over_page.find_child("Again", true, false) as Button).text = "▶  挑一張新球員卡" if pending else "▶  再來一場"
+
+
+## 組隊畫面蓋在上面時整個藏起來，鍵盤才不會按到後面的按鈕；回來時焦點放回主要按鈕。
+func set_covered(covered: bool) -> void:
+	visible = not covered
+	if not covered:
+		(_over_page.find_child("Again", true, false) if _over_page.visible else _title_page.find_child("Start", true, false)).grab_focus.call_deferred()
+
+
 func show_game_over(title: String, sub: String, data: Dictionary, result: int, kicker := "比賽結束") -> void:
+	set_reward_pending(_reward_pending)
 	_over_kicker.text = kicker
 	_over_title.text = title
 	_over_title.add_theme_color_override("font_color", Color("fbbf24") if result > 0 else (Color("93c5fd") if result < 0 else Color.WHITE))
@@ -456,7 +476,10 @@ func _cycle(key: String, dir: int) -> void:
 		"opponent":
 			settings[key] = wrapi(int(settings[key]) + dir, 0, OPPONENT_NAMES.size())
 		"batter_side", "pitcher_hand":
-			settings[key] = wrapi(int(settings[key]) + dir + 1, 0, 3) - 1
+			if int(settings["mode"]) == 0:
+				settings[key] = wrapi(int(settings[key]) + dir + 1, 0, 3) - 1
+			else:
+				settings[key] = 1 if int(settings[key]) < 0 else -1    # 練習模式沒有球員卡，只有左右兩種
 		"hint":
 			settings[key] = not bool(settings[key])
 	_refresh_values()

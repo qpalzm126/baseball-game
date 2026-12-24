@@ -2,6 +2,7 @@ extends CanvasLayer
 ## 組隊畫面：左邊是陣容（守備位置、打序、球隊加成），右邊是球員卡清單和詳細資料；直式時一次顯示一邊。
 ## 也負責比賽後「挑一張卡」的獎勵畫面。資料都在 Roster，這裡只負責顯示和操作，每次改動就存檔並重畫。
 
+signal opened
 signal closed
 
 const Roster := preload("res://scripts/cards/roster.gd")
@@ -108,6 +109,7 @@ func open(message := "") -> void:
 	_card = ""
 	_scroll_y = 0
 	visible = true
+	opened.emit()
 	_rebuild()
 
 
@@ -123,6 +125,7 @@ func show_reward(ids: Array, title: String) -> void:
 	_reward_title = title
 	_card = ""
 	visible = true
+	opened.emit()
 	_rebuild()
 
 
@@ -439,7 +442,7 @@ func _build_pool() -> Control:
 			_league = l
 			_rebuild(), _league == l, 17))
 	if _slot != "":
-		filters.add_child(_button("只看%s ✕" % CardRules.SLOT_NAMES[_slot], func() -> void:
+		filters.add_child(_button("只看%s（取消）" % CardRules.SLOT_NAMES[_slot], func() -> void:
 			_slot = ""
 			_rebuild(), true, 17))
 	col.add_child(filters)
