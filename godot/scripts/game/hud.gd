@@ -1034,6 +1034,9 @@ func show_banner(text: String, color: Color, sub := "", big := false) -> void:
 	_banner.text = text
 	_banner.add_theme_color_override("font_color", color)
 	var fs := (96 if big else 68) if _portrait else (128 if big else 88)
+	# 直式手機放不下的長字就縮小，不要被切掉
+	var wide := _banner.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	fs = int(fs * minf(1.0, (_banner.get_viewport_rect().size.x - 48.0) / maxf(wide, 1.0)))
 	_banner.add_theme_font_size_override("font_size", fs)
 	_sub_banner.text = sub
 	_banner.scale = Vector2.ONE * (1.8 if big else 1.4)

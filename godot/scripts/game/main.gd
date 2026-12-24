@@ -3322,9 +3322,9 @@ func _shot_view(shot: int) -> Array:
 	return _plate_view() + [3.0]
 
 
-## 選單背景現在輪到第幾個鏡頭。
+## 選單背景現在輪到第幾個鏡頭。直式畫面被選單蓋滿，特寫只會露出半個人，所以固定用繞場的遠景。
 func _menu_cut() -> int:
-	return int(clock / MENU_SHOT_TIME) % 4
+	return 3 if portrait else int(clock / MENU_SHOT_TIME) % 4
 
 
 ## 現在該用哪一種鏡頭。
