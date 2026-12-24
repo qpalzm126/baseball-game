@@ -169,6 +169,7 @@ static func _ground(root: Node3D) -> void:
 static func _infield(root: Node3D) -> void:
 	var dirt := _mat(Color(0.60, 0.42, 0.28), 1.0)
 	dirt.cull_mode = BaseMaterial3D.CULL_DISABLED
+	root.set_meta("dirt_material", dirt)
 	var grass: Material = root.get_meta("grass_material")
 
 	# 內野紅土：從本壘沿兩條界外線到以投手板為圓心、半徑 29 m 的弧

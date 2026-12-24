@@ -10,6 +10,7 @@ const CardRules := preload("res://scripts/cards/card_rules.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const Radar := preload("res://scripts/game/radar.gd")
 const UiFont := preload("res://scripts/game/ui_font.gd")
+const SpecialPitch := preload("res://scripts/modes/special_pitch.gd")
 const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
 
 const ACCENT := Color("f59e0b")
@@ -548,6 +549,7 @@ func _info(c: Dictionary) -> VBoxContainer:
 		lines.append("%s　%s" % [_side_text(c), "、".join(c["pos"].map(func(p: String) -> String: return CardRules.SLOT_NAMES[p]))])
 	if CardRules.is_pitcher(c):
 		lines.append("%s　%s" % ["右投" if int(c["hand"]) > 0 else "左投", c["role"]])
+		lines.append("必殺球：%s" % SpecialPitch.TYPES[SpecialPitch.type_of(c["pit"])]["name"])
 		lines.append("、".join(c["pitches"].map(func(k: String) -> String: return PitchLibrary.PITCHES[k]["name"])))
 	for l in lines:
 		info.add_child(_label(l, 16, DIM, true))

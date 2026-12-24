@@ -205,7 +205,7 @@ class Scorebug:
 				sq.append(sq[0])
 				draw_polyline(sq, Color(1, 1, 1, 0.55), 2.0, true)
 		var x := 252.0
-		var rows := [["B", data["balls"], 3, Color("4ade80")], ["S", data["strikes"], 2, Color("facc15")], ["O", data["outs"], 2, Color("f87171")]]
+		var rows := [["B", data["balls"], data.get("max_balls", 3), Color("4ade80")], ["S", data["strikes"], data.get("max_strikes", 2), Color("facc15")], ["O", data["outs"], 2, Color("f87171")]]
 		for i in 3:
 			var y := 26.0 + i * 26.0
 			draw_string(font, Vector2(x, y), rows[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.75))
@@ -232,6 +232,7 @@ signal bullpen_pressed
 signal reliever_chosen(index: int)
 signal pickoff_pressed
 signal bunt_pressed
+signal special_pressed
 signal pitch_selected(index: int)
 
 const Radar := preload("res://scripts/game/radar.gd")
@@ -1067,6 +1068,115 @@ func _sync_settings_visible() -> void:
 	_settings_label.visible = not (_game and _portrait)
 
 
+## 投手的氣勢條，集滿會發光。
+class MomentumBar:
+	extends Control
+	var value := 0.0
+	var color := Color.WHITE
+
+	func _draw() -> void:
+		var font := get_theme_default_font()
+		draw_string_outline(font, Vector2(0, 14), "氣勢", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.85))
+		draw_string(font, Vector2(0, 14), "氣勢", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.9))
+		var r := Rect2(38, 3, size.x - 38, 12)
+		draw_rect(r, Color(0.03, 0.06, 0.11, 0.8))
+		var c := color if value >= 1.0 else color.darkened(0.25)
+		draw_rect(Rect2(r.position, Vector2(r.size.x * value, r.size.y)), c)
+		draw_rect(r, Color.WHITE if value >= 1.0 else Color(1, 1, 1, 0.5), false, 2.0 if value >= 1.0 else 1.5)
+
+
+var _momentum: MomentumBar
+var _special_button: Button
+var _special_state := ""
+
+
+## 氣勢條與必殺球按鈕。value 0–1；ready：集滿而且現在可以選；armed：下一球就投必殺球。
+func set_special(show: bool, value := 0.0, ready := false, armed := false, title := "", color := Color.WHITE) -> void:
+	if _momentum == null:
+		_momentum = MomentumBar.new()
+		_momentum.size = Vector2(230, 18)
+		_momentum.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(_momentum)
+		_special_button = Button.new()
+		_special_button.focus_mode = Control.FOCUS_NONE
+		_special_button.add_theme_font_size_override("font_size", 20)
+		_special_button.pressed.connect(func() -> void: special_pressed.emit())
+		_root.add_child(_special_button)
+	if _momentum.visible != show:
+		_momentum.visible = show
+		_momentum.position = _stamina.position + Vector2(0, 21)
+		_radar.position = _stamina.position + Vector2(0, 28 + (21 if show else 0))
+	if _momentum.value != value or _momentum.color != color:
+		_momentum.value = value
+		_momentum.color = color
+		_momentum.queue_redraw()
+	_special_button.visible = show and ready
+	var key := "%s%s%s%s" % [armed, title, _portrait, _touch]
+	if not show or key == _special_state:
+		return
+	_special_state = key
+	_special_button.text = ("%s 準備！" if armed else "必殺・%s") % title + ("" if _touch or _portrait else "（V）")
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(color.darkened(0.1 if armed else 0.62), 0.94)
+		sb.border_color = color
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(12)
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		_special_button.add_theme_stylebox_override(st, sb)
+	_special_button.add_theme_color_override("font_color", Color(0.08, 0.05, 0.02) if armed else Color.WHITE)
+	_special_button.add_theme_color_override("font_hover_color", Color(0.08, 0.05, 0.02) if armed else Color.WHITE)
+	_special_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT if _portrait else Control.PRESET_CENTER_RIGHT)
+	_special_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_special_button.offset_right = _bullpen_button.offset_right
+	_special_button.offset_left = _special_button.offset_right - (170.0 if _portrait else 210.0)
+	_special_button.offset_top = -330.0 if _portrait else -104.0
+	_special_button.offset_bottom = _special_button.offset_top + (60.0 if _portrait else 56.0)
+
+
+## 風向：箭頭是畫面上球會被吹去的方向（上 = 往畫面深處），下面是風速。
+class WindArrow:
+	extends Control
+	var wind := Vector3.ZERO
+	var flip := false
+
+	func _draw() -> void:
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.04, 0.07, 0.12, 0.72)
+		bg.set_corner_radius_all(10)
+		draw_style_box(bg, Rect2(Vector2.ZERO, size))
+		var d := Vector2(wind.x, wind.z).normalized() * (-1.0 if flip else 1.0)
+		var c := Vector2(size.x * 0.5, 34)
+		var side := d.orthogonal()
+		var col := Color("7dd3fc")
+		draw_line(c - d * 20, c + d * 10, col, 5.0, true)
+		draw_colored_polygon(PackedVector2Array([c + d * 24, c + d * 6 + side * 11, c + d * 6 - side * 11]), col)
+		draw_string(get_theme_default_font(), Vector2(0, size.y - 8), "風 %d m/s" % roundi(wind.length()), HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, Color.WHITE)
+
+
+var _wind: WindArrow
+
+
+func set_wind(wind: Vector3) -> void:
+	if _wind == null:
+		_wind = WindArrow.new()
+		_wind.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_wind.size = Vector2(76, 88)
+		_root.add_child(_wind)
+	_wind.wind = wind
+	_wind.visible = wind != Vector3.ZERO
+	_wind.position = _scorebug.position + Vector2(_scorebug.size.x + 8.0, 0)
+	_wind.queue_redraw()
+
+
+## 投手視角跟打擊視角相反，箭頭要跟著轉。
+func turn_wind(flip: bool) -> void:
+	if _wind and _wind.flip != flip:
+		_wind.flip = flip
+		_wind.queue_redraw()
+
+
 var _goal_label: Label
 
 
@@ -1101,7 +1211,9 @@ func set_scoreboard(data: Dictionary, matchup: String) -> void:
 	_matchup_label.text = matchup
 	_matchup_label.reset_size()
 	_stamina.position = _matchup_label.position + Vector2(0, _matchup_label.get_minimum_size().y + 4)
-	_radar.position = _stamina.position + Vector2(0, 28)
+	if _momentum:
+		_momentum.position = _stamina.position + Vector2(0, 21)
+	_radar.position = _stamina.position + Vector2(0, 28 + (21 if _momentum and _momentum.visible else 0))
 
 
 ## 場上投手的體力，1 = 滿的。

@@ -23,19 +23,25 @@ const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const TeamScreen := preload("res://scripts/game/team_screen.gd")
 const CameraRig := preload("res://scripts/game/camera_rig.gd")
+const Parks := preload("res://scripts/modes/parks.gd")
+const SpecialPitch := preload("res://scripts/modes/special_pitch.gd")
 const Session := preload("res://scripts/modes/session.gd")
 const Challenge := preload("res://scripts/modes/challenge.gd")
 const Progress := preload("res://scripts/modes/progress.gd")
+const Tour := preload("res://scripts/modes/tour.gd")
+const TourSession := preload("res://scripts/modes/tour_session.gd")
+const TourScreen := preload("res://scripts/game/tour_screen.gd")
 const ChallengeScreen := preload("res://scripts/game/challenge_screen.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT, REPLAY }
 enum Mode { MENU, PLAY, PAUSED }
-## 主選單的模式。CHALLENGE 只用在選單：真正開打時 kind 是 GAME，差別放在 session。
-enum GameKind { GAME, BAT_PRACTICE, PITCH_PRACTICE, DERBY, CHALLENGE }
+## 主選單的模式。CHALLENGE 和 TOUR 只用在選單：真正開打時 kind 是 GAME，差別放在 session。
+enum GameKind { GAME, BAT_PRACTICE, PITCH_PRACTICE, DERBY, CHALLENGE, TOUR }
 ## 全壘打大賽：沒打成全壘打的揮棒都算出局，幾個出局結束。
 const DERBY_OUTS := 10
 const RECORDS_PATH := "user://records.cfg"
 const SETTINGS_PATH := "user://settings.cfg"
+const SAVED_SETTINGS := ["difficulty", "innings", "opponent", "park"]   # 下次打開還記得的選單設定
 enum Role { BAT, PITCH }
 ## 目前用哪一種鏡頭。換鏡頭時如果要轉很大的角度就直接切（見 _update_camera）。
 enum Shot { MENU, PLATE, THROW, FOLLOW, HR_WIDE, REPLAY }
@@ -158,6 +164,9 @@ const HOME_TEAM := {
 ## 比賽中的兩隊：[客隊（電腦對手）, 主隊（玩家）]。
 var teams_def: Array = [OPPONENTS[0], HOME_TEAM]
 var opponent := 0
+var park := 0                  # 選單選的球場（Parks.LIST 的索引），等於 LIST.size() 是每場隨機
+var park_def: Dictionary = Parks.LIST[0]   # 這場比賽的球場
+var _look := -1
 var _built_opponent := 0
 ## 電腦打線：左右打、選球眼（越高越不追壞球）、擊球準度、力量（乘在揮棒速度上）、腳程（乘在跑壘極速上）。
 const CPU_LINEUP := [
@@ -207,6 +216,8 @@ var game: GameState            # 練習模式是 null
 var session: Session           # 挑戰關卡等特殊比賽，一般比賽是 null
 var progress := Progress.new()
 var challenge_screen: ChallengeScreen
+var tour: Tour
+var tour_screen: TourScreen
 ## 選單設定的左右打、左右投：0 = 依球員卡（練習模式當成右邊），1 / -1 = 固定右 / 左。
 var pref_batter_side := 0      # 自己的打者（投球練習時是 AI 打者）
 var pref_pitcher_hand := 0     # 自己的投手（打擊練習時是電腦投手）
@@ -246,6 +257,7 @@ var force_bottom := false
 var force_steal := false
 var force_bunt := false
 var force_hbp := false
+var force_special := false
 
 var ball := BallPhysics.Ball.new()
 var ball_active := false
@@ -275,6 +287,8 @@ var meter_value := 0.0
 var meter_locked := -1.0
 var meter_quality := 0.0
 var last_pitch_mph := 0.0
+var special := SpecialPitch.new()   # 投手的氣勢
+var special_type := ""              # 這一球是哪一種必殺球，空字串 = 一般的球
 var ai_plan := {}
 var _auto_press := 0.8
 var practice_slot := 0
@@ -385,6 +399,13 @@ func _ready() -> void:
 	prefs.load(SETTINGS_PATH)
 	background_sound = bool(prefs.get_value("audio", "background", true))
 	roster.load_from()
+	if not "--autoplay" in OS.get_cmdline_user_args():
+		_set_difficulty(clampi(int(prefs.get_value("menu", "difficulty", difficulty)), 0, DIFFICULTIES.size() - 1))
+		innings = int(prefs.get_value("menu", "innings", innings))
+		if not innings in Menu.INNINGS:
+			innings = Menu.INNINGS[0]
+		opponent = clampi(int(prefs.get_value("menu", "opponent", 0)), 0, OPPONENTS.size() - 1)
+		park = clampi(int(prefs.get_value("menu", "park", 0)), 0, Parks.LIST.size())
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--autoplay":
 			autoplay = true
@@ -420,10 +441,23 @@ func _ready() -> void:
 			roster.auto_build()
 		elif arg == "--derby":
 			kind = GameKind.DERBY
+		elif arg.begins_with("--tour="):   # 測試用：從第幾關開始闖關，後面可以接強化，例如 --tour=5,power,ghost
+			var tv := arg.trim_prefix("--tour=").split(",")
+			progress.path = "user://test_tour.cfg"
+			tour = Tour.new(progress)
+			tour.start(0, rng, Parks.LIST.size())
+			tour.run["stage"] = int(tv[0])
+			for id in tv.slice(1):
+				tour.run["perks"][id] = int(tour.run["perks"].get(id, 0)) + 1
+			session = TourSession.new(tour)
 		elif arg.begins_with("--challenge="):   # 測試用：直接開始一個挑戰關卡
 			session = Challenge.new(Challenge.Data.LIST[Challenge.Data.find(arg.get_slice("=", 1))])
 		elif arg.begins_with("--opponent="):
 			opponent = int(arg.trim_prefix("--opponent="))
+		elif arg.begins_with("--park="):
+			park = int(arg.trim_prefix("--park="))
+		elif arg == "--special":       # 測試用：每一球都是必殺球
+			force_special = true
 		elif arg.begins_with("--ai-lift="):
 			ai_undercut = float(arg.trim_prefix("--ai-lift="))
 		elif arg.begins_with("--innings="):
@@ -470,7 +504,8 @@ func _ready() -> void:
 	menu.team_requested.connect(team_screen.open)
 	team_screen.opened.connect(func() -> void: menu.set_covered(true))
 	team_screen.closed.connect(_on_team_closed)
-	progress.load_from()
+	if tour == null:
+		progress.load_from()
 	challenge_screen = ChallengeScreen.new()
 	challenge_screen.setup(progress, Menu.OPPONENT_NAMES)
 	add_child(challenge_screen)
@@ -478,6 +513,21 @@ func _ready() -> void:
 	challenge_screen.closed.connect(_open_main_menu)
 	challenge_screen.play_requested.connect(func(def: Dictionary) -> void: _start_session(Challenge.new(def)))
 	challenge_screen.card_requested.connect(_claim_star_card)
+	if tour == null:
+		tour = Tour.new(progress)
+	tour_screen = TourScreen.new()
+	tour_screen.setup(tour, OPPONENTS, rng)
+	add_child(tour_screen)
+	tour_screen.opened.connect(menu.set_covered.bind(true))
+	tour_screen.closed.connect(_open_main_menu)
+	tour_screen.play_requested.connect(func() -> void: _start_session(TourSession.new(tour)))
+	tour_screen.card_requested.connect(func() -> void:
+		var ids := roster.offers("first", rng)
+		if ids.is_empty():
+			return
+		_after_card = tour_screen.resume
+		tour_screen.visible = false
+		team_screen.show_reward(ids, "闖關獎勵：挑一張球員卡"))
 	menu.set_team(roster)
 	hud.reliever_chosen.connect(_bring_in)
 	hud.pause_pressed.connect(func() -> void:
@@ -489,6 +539,7 @@ func _ready() -> void:
 	hud.bunt_pressed.connect(_toggle_bunt)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
 	hud.pickoff_pressed.connect(_player_pickoff)
+	hud.special_pressed.connect(_toggle_special)
 	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
 	get_tree().root.size_changed.connect(_apply_layout)
 	_apply_layout()
@@ -499,6 +550,12 @@ func _ready() -> void:
 		_start_game()
 	else:
 		_open_main_menu()
+	if "--screen=tour" in OS.get_cmdline_user_args():
+		kind = GameKind.TOUR
+		_refresh_hud()
+		if "--pick" in OS.get_cmdline_user_args():   # 跟 --tour= 一起用：停在挑強化
+			tour.run["offers"] = ["power", "ghost", "two"]
+		tour_screen.open()
 	if "--screen=challenge" in OS.get_cmdline_user_args():   # 截圖用：直接打開挑戰模式
 		kind = GameKind.CHALLENGE
 		_refresh_hud()
@@ -525,6 +582,7 @@ func _apply_layout() -> void:
 	menu.apply_layout(portrait, touch_ui)
 	team_screen.apply_layout(portrait)
 	challenge_screen.apply_layout(portrait)
+	tour_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
 		hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
@@ -556,6 +614,9 @@ func _start_game() -> void:
 	if kind == GameKind.CHALLENGE:
 		challenge_screen.open()
 		return
+	if kind == GameKind.TOUR:
+		tour_screen.open()
+		return
 	if kind == GameKind.GAME and roster.problem() != "":
 		team_screen.open("先把球隊組好才能比賽：" + roster.problem())
 		return
@@ -580,6 +641,7 @@ func _start_session(s: Session) -> void:
 
 func _hide_mode_screens() -> void:
 	challenge_screen.visible = false
+	tour_screen.visible = false
 
 
 ## 特殊比賽分出結果：記錄進度，換成那個模式的結果畫面。
@@ -599,17 +661,22 @@ func _session_over() -> void:
 	_leave_session()
 	if done is Challenge:
 		challenge_screen.show_result(done, progress.add_stars(done.def["id"], done.stars()))
+	elif done is TourSession:
+		var before: Dictionary = tour.run.duplicate(true)
+		tour_screen.show_result(done.result, tour.report(done.result, rng), before)
 
 
 ## 離開特殊比賽，主選單的模式回到原本選的那一個。
 func _leave_session() -> void:
 	if session is Challenge:
 		kind = GameKind.CHALLENGE
+	elif session is TourSession:
+		kind = GameKind.TOUR
 	session = null
 	_refresh_hud()
 
 
-var _star_card := false          # 正在挑星星獎勵的卡
+var _after_card := Callable()    # 挑完獎勵卡之後要回到哪個畫面
 
 
 func _claim_star_card() -> void:
@@ -618,19 +685,34 @@ func _claim_star_card() -> void:
 		progress.claim_milestone()
 		challenge_screen.rebuild()
 		return
-	_star_card = true
+	_after_card = func() -> void:
+		progress.claim_milestone()
+		challenge_screen.open()
 	challenge_screen.visible = false
 	team_screen.show_reward(ids, "星星獎勵：挑一張球員卡")
 
 
 func _on_team_closed() -> void:
 	menu.set_team(roster)
-	if _star_card:
-		_star_card = false
-		progress.claim_milestone()
-		challenge_screen.open()
+	if _after_card.is_valid():
+		var next := _after_card
+		_after_card = Callable()
+		next.call()
 	else:
 		menu.set_covered(false)
+
+
+## 換上這場的球場。練習模式和全壘打大賽固定用標準球場，紀錄才能互相比較。
+func _set_park() -> void:
+	var i := 0
+	if game:
+		i = session.park() if session else (park if park < Parks.LIST.size() else rng.randi() % Parks.LIST.size())
+	park_def = Parks.LIST[i]
+	Parks.apply_physics(park_def, Parks.roll_wind(park_def, rng))
+	hud.set_wind(BallPhysics.wind)
+	if _look != i:
+		_look = i
+		Parks.apply_look(self, park_def)
 
 
 ## 特殊比賽加的倍率，沒有就是 default。
@@ -644,10 +726,21 @@ func _new_game() -> void:
 	_reset_stats()
 	var opp := session.opponent() if session else opponent
 	teams_def = [OPPONENTS[opp], HOME_TEAM]
+	if session:
+		var star := session.team()
+		if not star.is_empty():
+			teams_def[0] = star
+			opp = -1
+		var mods: Dictionary = teams_def[0]["mods"].duplicate()
+		var extra := session.cpu_mods()
+		for k: String in extra:
+			mods[k] = float(mods[k]) * float(extra[k])
+		teams_def[0] = teams_def[0].merged({"mods": mods}, true)
 	if _built_opponent != opp:
 		_built_opponent = opp
 		squad.rebuild_team(0, teams_def[0])
 	game = GameState.new(session.innings() if session else innings) if kind == GameKind.GAME else null
+	_set_park()
 	if session:
 		session.setup(game)
 	if game:
@@ -662,6 +755,8 @@ func _new_game() -> void:
 	practice_slot = 0
 	pitch_count = [0, 0]
 	pitchers_used = [1, 1]
+	special.reset(60.0 if session is Challenge else 30.0)
+	special_type = ""
 	box = {"bat": {}, "pitch": {}}
 	today = {}
 	steal_from = -1
@@ -686,7 +781,8 @@ func _new_game() -> void:
 		var intro := session.intro()
 		hud.show_banner(intro[0], Color("fbbf24"), intro[1], true)
 	elif game:
-		hud.show_banner("PLAY BALL!", Color("fbbf24"), "%s（客・%s）vs %s（主）　%d 局制" % [teams_def[0]["name"], teams_def[0]["style"], teams_def[1]["name"], innings], true)
+		hud.show_banner("PLAY BALL!", Color("fbbf24"), "%s（客・%s）vs %s（主）　%d 局制%s" % [teams_def[0]["name"], teams_def[0]["style"], teams_def[1]["name"], innings,
+			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]], true)
 	elif kind == GameKind.DERBY:
 		hud.show_banner("全壘打大賽", Color("fbbf24"), "%d 個出局之前，能轟出幾支全壘打？" % DERBY_OUTS, true)
 
@@ -765,7 +861,7 @@ func _setup_plate_appearance() -> void:
 	PlaySim.fielder_mods = _my_fielder_mods() if game and role == Role.PITCH else []
 	if role == Role.PITCH:
 		pitcher_hand = _side(pref_pitcher_hand, int(_my_pitcher()["card"]["hand"]) if game else 1)
-		batter_side = int(CPU_LINEUP[slot]["side"]) if game else _side(pref_batter_side, 1)
+		batter_side = int(_cpu_batter(slot)["side"]) if game else _side(pref_batter_side, 1)
 	else:
 		pitcher_hand = cpu_pitcher_hand if game else _side(pref_pitcher_hand, 1)
 		var natural := int(my_hitters[slot]["card"]["side"]) if game else 1
@@ -787,6 +883,9 @@ func _my_fielder_mods() -> Array:
 	var out := [CardRules.fielder_mults([0, 0, 0, CardRules.AVERAGE, CardRules.AVERAGE])]
 	for s: String in CardRules.FIELD_SLOTS:
 		out.append(CardRules.fielder_mults(_player_at(s)["stats"]))
+	for m: Dictionary in out:
+		m["range"] = float(m["range"]) * _rule("field_range")
+		m["dive"] = float(m["dive"]) + _rule("field_dive", 0.0)
 	return out
 
 
@@ -812,8 +911,17 @@ func _apply_rig() -> void:
 	cam.fov = rig.fov
 
 
+## 闖關落後時重來或離開，算輸掉這一場（不然命就沒有意義了）。
+func _forfeit() -> bool:
+	if not (session is TourSession) or game == null or mode != Mode.PAUSED or game.result() >= 0:
+		return false
+	session.finish(game)
+	_session_over()
+	return true
+
+
 func _restart() -> void:
-	if _claim_offers():
+	if _claim_offers() or _forfeit():
 		return
 	_new_game()
 	_resume()
@@ -829,10 +937,11 @@ func _resume() -> void:
 func _pause() -> void:
 	mode = Mode.PAUSED
 	menu.show_pause()
+	menu.set_restart_text("重新開始（落後時算輸）" if session is TourSession else "")
 
 
 func _open_main_menu() -> void:
-	if _claim_offers():
+	if _claim_offers() or _forfeit():
 		return
 	hud.hide_bullpen()
 	mode = Mode.MENU
@@ -867,8 +976,13 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 			innings = int(value)
 		"opponent":
 			opponent = int(value)
+		"park":
+			park = int(value)
 		"background_sound":
 			_set_background_sound(bool(value))
+	if key in SAVED_SETTINGS:
+		prefs.set_value("menu", key, value)
+		prefs.save(SETTINGS_PATH)
 	_refresh_hud()
 
 
@@ -1230,7 +1344,7 @@ func _choose_pitch() -> void:
 		pitch_target.y -= 0.08
 	var tired := _fatigue(GameState.AWAY) if game else 0.0
 	var mods: Dictionary = teams_def[0]["mods"] if game else {"velo": 1.0, "control": 1.0}
-	var miss := (0.035 + 0.05 * tired) * float(mods["control"])
+	var miss := (0.035 + 0.05 * tired) * float(mods["control"]) * float(park_def.get("control", 1.0))
 	pitch_target += Vector2(randfn(0.0, miss), randfn(0.0, miss))
 	if force_hbp or (game and randf() < CPU_WILD_INSIDE * (1.0 + tired) * float(mods["control"])):
 		pitch_target = _inside_miss()
@@ -1369,6 +1483,9 @@ func _release_pitch() -> void:
 	trail.clear()
 	trail.width = 0.025
 	trail.color = Color(1.0, 1.0, 1.0, 0.75)
+	if special_type != "":
+		trail.color = Color(SpecialPitch.TYPES[special_type]["color"], 0.95)
+		trail.width = 0.09
 	bunt_shown = bunting and squad.corners_set()
 	_enter(State.PITCH)
 
@@ -1476,6 +1593,15 @@ func _on_body_hit(touched: Dictionary) -> void:
 	_enter(State.RESULT)
 
 
+## 幾好球三振、幾壞球保送。闖關模式的強化可以改。
+func _strikes_needed() -> int:
+	return 3 + int(_rule("strikes_bat" if role == Role.BAT else "strikes_pit", 0.0))
+
+
+func _balls_needed() -> int:
+	return 4 + (int(_rule("balls_bat", 0.0)) if role == Role.BAT else 0)
+
+
 ## 沒打出去的球判好壞球：三振、保送、盜壘都在這裡結算。
 func _call_pitch() -> void:
 	var title := ""
@@ -1497,11 +1623,16 @@ func _call_pitch() -> void:
 	result_hold = SWING_MISS_HOLD if swung else TAKE_HOLD
 	if title != "壞球":
 		stats["strike_pitches"] += 1
+	if title != "壞球":
+		_momentum("whiff" if swung else "strike")
 	var pitch_t := state_time
 	_chart_pitch(Vector2(crossing.x, crossing.y), "swing" if swung else ("strike" if title == "好球" else "ball"))
-	if strikes >= 3:
+	if strikes >= _strikes_needed():
 		title = "三振！"
 		_tally("k")
+		_momentum("k")
+		if session and role == Role.BAT:
+			session.batting_result(false)
 		if game:
 			game.apply_play(1, 0, game.bases, false, false)
 			sub = _outs_text()
@@ -1519,7 +1650,7 @@ func _call_pitch() -> void:
 			color = Color("fbbf24")
 		else:
 			sfx.groan()
-	elif balls >= 4:
+	elif balls >= _balls_needed():
 		title = "保送"
 		color = Color("93c5fd")
 		_tally("bb")
@@ -1588,8 +1719,11 @@ func _on_contact(c: Dictionary) -> void:
 			session.tally("perfect")
 		var boost := PERFECT_BOOST_TRAIT if _my_trait() == "perfect" else PERFECT_BOOST
 		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (boost if perfect else 1.0)
+		if rng.randf() < _rule("crit", 0.0):
+			res["vel"] = (res["vel"] as Vector3) * 1.1
+			hud.popup("爆擊！", Color("fb923c"))
 	elif game:
-		res["vel"] = (res["vel"] as Vector3) * float(_my_pitcher_mults()["ev"])
+		res["vel"] = (res["vel"] as Vector3) * float(_my_pitcher_mults()["ev"]) * float(SpecialPitch.TYPES.get(special_type, {}).get("ev", 1.0))
 	_apply_contact(res)
 
 
@@ -1871,7 +2005,7 @@ func _finish_play() -> void:
 	var sub: String = play.get("sub", "")
 	var color := Color.WHITE
 	var big := false
-	if r == "foul" and bunt_play and strikes >= 2:
+	if r == "foul" and bunt_play and strikes >= _strikes_needed() - 1:
 		title = "觸擊界外，三振！"
 		color = Color("fbbf24") if role == Role.PITCH else Color("f87171")
 		strikes = 3
@@ -1884,7 +2018,7 @@ func _finish_play() -> void:
 	elif r == "foul":
 		title = "界外球"
 		color = Color("fde68a")
-		if strikes < 2:
+		if strikes < _strikes_needed() - 1:
 			strikes += 1
 		result_hold = FOUL_HOLD
 	else:
@@ -1915,6 +2049,12 @@ func _finish_play() -> void:
 			_tally("hits")
 			if role == Role.BAT and r != "hr":
 				sfx.cheer(0.55, 1.0)
+		_momentum("hr" if r == "hr" else ("hits" if is_hit else ("dp" if r == "dp" else "out")))
+		if session and role == Role.BAT:
+			session.batting_result(is_hit)
+			if r == "hr" and _rule("hr_bonus", 0.0) > 0.0:
+				runs += int(_rule("hr_bonus", 0.0))
+				sub = "加分全壘打 +%d！" % int(_rule("hr_bonus", 0.0))
 		if game:
 			runs = _walkoff_cap(runs, r == "hr")
 			game.apply_play(play["outs"], runs, play["bases_after"], is_hit, play["error"])
@@ -2381,6 +2521,8 @@ func _change_half() -> void:
 	if not game.end_half():
 		_game_over(walkoff)
 		return
+	if session:
+		session.start_half(game)
 	_apply_sides()
 	_enter(State.WAIT)
 	_snap_camera()
@@ -2391,6 +2533,10 @@ func _change_half() -> void:
 
 
 func _game_over(walkoff: bool) -> void:
+	if session:
+		session.finish(game)
+		_session_over()
+		return
 	_log("pitch counts %s used %s" % [pitch_count, pitchers_used])
 	_log("game over %d:%d walkoff %s" % [game.score[0], game.score[1], walkoff])
 	mode = Mode.MENU
@@ -2603,6 +2749,7 @@ func _enter(s: int) -> void:
 			meter_value = 0.0
 			meter_locked = -1.0
 			ai_plan = {}
+			special_type = ""
 			bunt_play = false
 			bunt_shown = false
 			if role == Role.PITCH:
@@ -2652,6 +2799,7 @@ func _refresh_hud() -> void:
 			"colors": [teams_def[0]["color"], teams_def[1]["color"]],
 			"score": game.score, "inning": game.inning, "top": game.top, "batting": bt,
 			"bases": occupied, "balls": balls, "strikes": strikes, "outs": mini(game.outs, 2),
+			"max_balls": _balls_needed() - 1, "max_strikes": _strikes_needed() - 1,
 		}, "%s 第 %d 棒　#%s %s　%s\n%s\n%s\n%s　用球數 %d%s" % [teams_def[bt]["name"], slot + 1, squad.number_of(bt, slot), teams_def[bt]["names"][slot], "右打" if batter_side > 0 else "左打",
 			_ratings_text(bt, slot), _today_text(bt, slot), _pitcher_text(1 - bt), pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
 		hud.set_stamina(_stamina_left(1 - bt))
@@ -2660,7 +2808,7 @@ func _refresh_hud() -> void:
 	if menu:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
-		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "hint": show_hint, "background_sound": background_sound})
+		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "hint": show_hint, "background_sound": background_sound})
 	if role == Role.PITCH:
 		var who := "投球模式" if game == null else "比賽　%d 局%s　你在守備" % [game.inning, "上" if game.top else "下"]
 		hud.set_settings("%s　難度：%s\n你是%s　對 %s打者" % [who, DIFFICULTIES[difficulty]["name"], "右投" if pitcher_hand > 0 else "左投", "右打" if batter_side > 0 else "左打"])
@@ -2888,6 +3036,8 @@ func _pitch_input(event: InputEvent) -> void:
 				_player_change_pitcher()
 			KEY_F:
 				_player_pickoff()
+			KEY_V:
+				_toggle_special()
 			KEY_SPACE:
 				_pitch_button()
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
@@ -2951,7 +3101,7 @@ func _update_meter() -> void:
 
 
 func _meter_quality(v: float) -> float:
-	return clampf(1.0 - absf(v - METER_SWEET) / 0.24, 0.0, 1.0)
+	return clampf(1.0 - absf(v - METER_SWEET) / (0.24 * _rule("meter")), 0.0, 1.0)
 
 
 func _meter_verdict() -> String:
@@ -2976,8 +3126,45 @@ func _finalize_player_pitch() -> void:
 	if pitch_key != "FF":
 		sd += 0.008    # 變化球比較難控
 	if game:
-		sd *= float(_my_pitcher_mults()["miss"])
+		sd *= float(_my_pitcher_mults()["miss"]) * float(park_def.get("control", 1.0))
+	if game:
+		if q >= 0.88:
+			_momentum("perfect")
+		if force_special:
+			special.value = SpecialPitch.FULL
+			special.armed = true
+		if special.spend():
+			special_type = _my_special()
+			var sp: Dictionary = SpecialPitch.TYPES[special_type]
+			pitch_mph += float(sp["mph"])
+			hud.popup(sp["name"] + "！", sp["color"])
+			hud.flash(0.2)
+			sfx.play_whoosh()
 	pitch_target = _inside_miss() if force_hbp else pitch_aim + Vector2(randfn(0.0, sd), randfn(0.0, sd))
+
+
+## 場上投手會的必殺球。
+func _my_special() -> String:
+	return SpecialPitch.type_of(_my_pitcher()["card"]["pit"])
+
+
+## 投球時的表現累積氣勢（key 見 SpecialPitch.GAINS）。
+func _momentum(key: String) -> void:
+	if game == null or role != Role.PITCH:
+		return
+	var was := special.full()
+	special.gain(key, _rule("momentum"))
+	if special.full() and not was:
+		hud.popup("氣勢集滿！可以投必殺球", Color("fde047"))
+
+
+func _can_special() -> bool:
+	return game != null and role == Role.PITCH and mode == Mode.PLAY and special.full() and (state == State.WAIT or _can_set_up_pitch())
+
+
+func _toggle_special() -> void:
+	if _can_special():
+		special.toggle()
 
 
 ## AI 打者在出手瞬間「看」這一球：決定要不要揮、揮的時機和位置。
@@ -2985,18 +3172,30 @@ func _finalize_player_pitch() -> void:
 ## 某一隊某一棒的能力倍率：{"power", "contact", "speed"}。電腦隊已經乘上球隊風格，玩家的含球隊加成、不含特殊能力。
 func _hitter(team: int, slot: int) -> Dictionary:
 	if team == GameState.HOME:
-		return CardRules.hitter_mults(my_hitters[slot]["stats"])
-	var base: Dictionary = CPU_LINEUP[slot]
+		var m := CardRules.hitter_mults(my_hitters[slot]["stats"])
+		m["speed"] = float(m["speed"]) * _rule("run_speed")
+		return m
+	var base := _cpu_batter(slot)
 	var mods: Dictionary = teams_def[0]["mods"]
 	return {"power": float(base["power"]) * float(mods["power"]), "contact": float(base["contact"]) * float(mods["contact"]),
 		"speed": float(base["speed"]) * float(mods["speed"])}
+
+
+## 電腦打線的第 slot 棒（明星隊有自己的打線）。
+func _cpu_batter(slot: int) -> Dictionary:
+	return teams_def[0].get("lineup", CPU_LINEUP)[slot]
 
 
 ## 玩家這一棒的能力，含目前局面觸發的特殊能力（練習模式與全壘打大賽是平均值，每一球條件都一樣）。
 func _my_hitter() -> Dictionary:
 	if game == null:
 		return {"power": 1.0, "contact": 1.0, "speed": 1.0}
-	return CardRules.hitter_mults(CardRules.stats_with(my_hitters[_batter_slot()]["stats"], _hitter_boost()))
+	var m := CardRules.hitter_mults(CardRules.stats_with(my_hitters[_batter_slot()]["stats"], _hitter_boost()))
+	if session:
+		var b := session.hitter_boost(game)
+		m["power"] = float(m["power"]) * float(b["power"]) * _rule("bat_power")
+		m["contact"] = float(m["contact"]) * float(b["contact"]) * _rule("bat_contact")
+	return m
 
 
 ## 打席中的玩家打者的特殊能力，沒有就是空字串。
@@ -3020,7 +3219,10 @@ func _pitcher_boost() -> Array:
 
 
 func _my_pitcher_mults() -> Dictionary:
-	return CardRules.pitcher_mults(CardRules.stats_with(_my_pitcher()["stats"], _pitcher_boost()))
+	var m := CardRules.pitcher_mults(CardRules.stats_with(_my_pitcher()["stats"], _pitcher_boost()))
+	for k: String in ["velo", "miss", "spin", "ev"]:
+		m[k] = float(m[k]) * _rule("pitch_" + k)
+	return m
 
 
 ## 玩家現在能投的球種（PitchLibrary.PITCHES 的 key）。
@@ -3087,7 +3289,7 @@ func _ratings_text(team: int, slot: int) -> String:
 func _ai_rating() -> Dictionary:
 	if game == null:
 		return {"eye": 1.0, "contact": 1.0, "power": 1.0}
-	var base: Dictionary = CPU_LINEUP[_batter_slot()]
+	var base := _cpu_batter(_batter_slot())
 	var mods: Dictionary = teams_def[0]["mods"]
 	return {"side": base["side"], "eye": float(base["eye"]) * float(mods["eye"]),
 		"contact": float(base["contact"]) * float(mods["contact"]), "power": float(base["power"]) * float(mods["power"])}
@@ -3122,7 +3324,8 @@ func _plan_ai_swing(release: Vector3) -> void:
 			p *= 1.5
 		if balls == 3:
 			p *= 0.5
-	var swing := randf() < clampf(p, 0.0, 0.97)
+	var magic: Dictionary = SpecialPitch.TYPES.get(special_type, {"timing": 1.0, "aim": 1.0, "chase": 0.0})
+	var swing := randf() < clampf(p + float(magic["chase"]), 0.0, 0.97)
 	# 時機：用上一球的速度去「等」這一球，速差越大越容易太早或太晚
 	var usual := minf(AI_EXPECT_MPH, _usual_mph())
 	var expect_mph := usual if last_pitch_mph <= 0.0 else lerpf(usual, last_pitch_mph, 0.6)
@@ -3131,11 +3334,11 @@ func _plan_ai_swing(release: Vector3) -> void:
 	var flight: float = BallPhysics.simulate_to_plane(release, ball.vel, ball.spin, BatModel.HANDS_Z)["t"]
 	var fooled_s := (flight - flight * pitch_mph / expect_mph) * 0.55
 	var arm := _my_pitcher_mults() if game else {"late": 1.0, "fool": 1.0}
-	var early := fooled_s + randfn(0.0, float(d["ai_timing"]) / float(rt["contact"]) * float(arm["late"]))
+	var early := fooled_s + randfn(0.0, float(d["ai_timing"]) / float(rt["contact"]) * float(arm["late"]) * float(magic["timing"]))
 	# 位置：把變化球看成速球的軌跡，差多少就被騙多少
 	var fool := randf_range(0.2, 1.0) * float(d["ai_fool"]) * (1.0 - read)
 	var guess := cross.lerp(looks_like, fool)
-	var noise := float(d["ai_aim"]) / float(rt["contact"]) * float(arm["fool"])
+	var noise := float(d["ai_aim"]) / float(rt["contact"]) * float(arm["fool"]) * float(magic["aim"])
 	var undercut := ai_undercut
 	if game and _my_pitcher()["card"].get("trait", "") == "sinker":
 		undercut -= SINKER_TRAIT_AIM
@@ -3152,6 +3355,8 @@ func _plan_ai_swing(release: Vector3) -> void:
 		ai_plan = {"swing": false, "bunt": true, "early": 0.0, "aim": Vector3.ZERO,
 			"bunt_y": 2.0 if pull else guess.y + randfn(0.0, bunt_noise),
 			"bunt_dir": randf_range(12.0, 30.0) * (1.0 if randf() < 0.5 else -1.0)}
+	if special_type != "":
+		_log("special %s" % special_type)
 	_log("ai %s cross (%.2f, %.2f) out %.2f p %.2f swing %s early %+.0f ms q %.2f" % [pitch_key, cross.x, cross.y, out, p, swing, early * 1000.0, meter_quality])
 
 
@@ -3180,6 +3385,8 @@ func _autoplay_pitcher() -> void:
 		else:
 			pitch_aim = Vector2(randf_range(-0.38, 0.38), randf_range(0.3, 1.25))
 		_auto_press = METER_SWEET + randfn(0.0, 0.08)
+		if special.full() and not special.armed:
+			special.toggle()
 		_refresh_hud()
 		_enter(State.WINDUP)
 	elif state == State.WINDUP and meter_locked < 0.0 and meter_value >= _auto_press:
@@ -3220,6 +3427,10 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 		ball_mesh.scale = Vector3.ONE
 	if show_ball:
 		ball_mesh.position = ball.pos
+		if special_type != "" and state == State.PITCH:
+			var k := inverse_lerp(_release_point().z, 0.0, ball.pos.z)
+			ball_mesh.position += SpecialPitch.wobble(special_type, k)
+			ball_mesh.visible = not SpecialPitch.hidden(special_type, k)
 		# 球離鏡頭很遠時放大，維持最小的可見尺寸
 		ball_mesh.scale = Vector3.ONE * maxf(1.0, cam.global_position.distance_to(ball.pos) * 0.045)
 		ball_shadow.position = Vector3(ball.pos.x, 0.03, ball.pos.z)
@@ -3231,7 +3442,9 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 		if made_contact and not play.is_empty() and int(play["fielder"]) >= 0 and play_t >= float(play["field_time"]):
 			trail.clear()
 		elif body_hit.is_empty():
-			trail.add_point(ball.pos)
+			trail.add_point(ball_mesh.position)
+			if not ball_mesh.visible:
+				trail.clear()
 	trail.rebuild(cam)
 	# 本壘板上的通過點標記
 	if cross_marker.visible:
@@ -3249,6 +3462,11 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	hud.set_bunt(at_plate and kind != GameKind.DERBY, bunting)
 	hud.sync_chart()
 	hud.set_pickoff(_can_pickoff())
+	if game and role == Role.PITCH:
+		var sp: Dictionary = SpecialPitch.TYPES[_my_special()]
+		hud.set_special(true, special.value / SpecialPitch.FULL, _can_special(), special.armed, sp["name"], sp["color"])
+	else:
+		hud.set_special(false)
 	hud.set_bullpen(_can_change_pitcher(), BULLPEN + 1 - pitchers_used[GameState.HOME])
 	var send := _send_option()
 	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT, _send_label(send))
@@ -3459,6 +3677,8 @@ func _update_camera(delta: float, real_dt: float) -> void:
 		else:
 			rig.move_to(v[0], v[1], v[2], v[3], delta)
 	_apply_rig()
+	Parks.follow(self, cam)
+	hud.turn_wind(role == Role.PITCH and shot == Shot.PLATE)
 	# 打擊視角不畫捕手（會擋住好球帶）
 	var hide_catcher := mode != Mode.MENU and role == Role.BAT and (not cam_follow or play_t < 0.6)
 	cam.cull_mask = 0xFFFFF & ~(1 << (Squad.BEHIND_PLATE_LAYER - 1)) if hide_catcher else 0xFFFFF
