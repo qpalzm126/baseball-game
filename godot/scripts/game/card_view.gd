@@ -2,6 +2,7 @@ extends Button
 ## 一張球員卡（也用來畫空的守備位置）。所有尺寸以 BASE 為準，依實際大小縮放。
 
 const CardRules := preload("res://scripts/cards/card_rules.gd")
+const Portraits := preload("res://scripts/game/portraits.gd")
 const BASE := Vector2(120, 156)
 
 var card := {}
@@ -101,8 +102,21 @@ func _draw() -> void:
 		_box(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.06), 10 * k)
 
 
+func _on_photo(id: String) -> void:
+	if not card.is_empty() and card["id"] == id:
+		queue_redraw()
+
+
 ## 球員背影：帽子、球衣和背號。只畫背面，不描繪任何真人的長相。
 func _draw_player(c: Vector2, k: float, league: Color) -> void:
+	var photo := Portraits.photo(card)
+	if photo:
+		draw_texture_rect(photo, Rect2(3 * k, 3 * k, size.x - 6 * k, 105 * k), false)
+		return
+	# 3D 照片還沒拍好之前先畫簡單的背影
+	var s := Portraits.studio()
+	if s and not s.ready_for.is_connected(_on_photo):
+		s.ready_for.connect(_on_photo)
 	var jersey := Color(0.95, 0.96, 0.98)
 	var skin := Color(0.80, 0.62, 0.48)
 	draw_rect(Rect2(c + Vector2(-7, -26) * k, Vector2(14, 14) * k), skin.darkened(0.12))

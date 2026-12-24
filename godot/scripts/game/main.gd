@@ -22,6 +22,7 @@ const Squad := preload("res://scripts/game/squad.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const TeamScreen := preload("res://scripts/game/team_screen.gd")
+const BatMesh := preload("res://scripts/game/bat_mesh.gd")
 const SwingFx := preload("res://scripts/game/swing_fx.gd")
 const CameraRig := preload("res://scripts/game/camera_rig.gd")
 
@@ -37,6 +38,7 @@ enum Role { BAT, PITCH }
 ## 目前用哪一種鏡頭。換鏡頭時如果要轉很大的角度就直接切（見 _update_camera）。
 enum Shot { MENU, PLATE, THROW, FOLLOW, HR_WIDE, REPLAY }
 ## 你在投球時，球被打出去後先停在投手視角這麼久，看得到擊球，再切到本壘後方追球。
+const MENU_SHOT_TIME := 9.0       # 選單背景每個鏡頭停多久（秒）
 const PITCH_CONTACT_HOLD := 0.2
 ## 球離本壘這麼近時，重播沿用本壘後方的追球鏡頭。
 const REPLAY_NEAR_HOME := 15.0
@@ -794,13 +796,6 @@ func _unshaded(color: Color) -> StandardMaterial3D:
 	return m
 
 
-func _lit(color: Color, rough := 0.7) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = rough
-	return m
-
-
 func _build_ball() -> void:
 	ball_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -859,26 +854,6 @@ func _build_zone() -> void:
 		zone_frame.add_child(mi)
 
 
-func _capsule(radius: float, height: float, mat: Material) -> MeshInstance3D:
-	var c := CapsuleMesh.new()
-	c.radius = radius
-	c.height = height
-	var mi := MeshInstance3D.new()
-	mi.mesh = c
-	mi.material_override = mat
-	return mi
-
-
-func _sphere(radius: float, mat: Material) -> MeshInstance3D:
-	var s := SphereMesh.new()
-	s.radius = radius
-	s.height = radius * 2.0
-	var mi := MeshInstance3D.new()
-	mi.mesh = s
-	mi.material_override = mat
-	return mi
-
-
 func _build_squad() -> void:
 	squad = Squad.new()
 	add_child(squad)
@@ -909,46 +884,8 @@ func _reset_pitcher() -> void:
 
 
 func _build_bat() -> void:
-	bat_node = Node3D.new()
+	bat_node = BatMesh.build()
 	add_child(bat_node)
-	# 球棒輪廓：握把細、往棒頭漸粗、圓頭。[離握把底的距離, 半徑]
-	var shape := [[-0.08, 0.016], [-0.02, 0.0135], [0.18, 0.0135], [0.34, 0.017], [0.48, 0.025], [0.60, 0.032],
-		[0.72, 0.0335], [0.81, 0.033], [0.835, 0.029], [0.848, 0.018], [0.852, 0.0]]
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var seg := 18
-	for i in shape.size():
-		for k in seg + 1:
-			var a := TAU * k / seg
-			var r: float = shape[i][1]
-			st.set_uv(Vector2(float(k) / seg, float(shape[i][0])))
-			st.add_vertex(Vector3(cos(a) * r, float(shape[i][0]), sin(a) * r))
-	for i in shape.size() - 1:
-		for k in seg:
-			var a := i * (seg + 1) + k
-			var b := a + seg + 1
-			for v in [a, a + 1, b + 1, a, b + 1, b]:
-				st.add_index(v)
-	st.generate_normals()
-	var bat_mesh := MeshInstance3D.new()
-	bat_mesh.mesh = st.commit()
-	var wood := ShaderMaterial.new()
-	wood.shader = preload("res://shaders/bat.gdshader")
-	bat_mesh.material_override = wood
-	bat_node.add_child(bat_mesh)
-	var knob := _sphere(0.024, _lit(Color(0.15, 0.1, 0.06), 0.5))
-	knob.position = Vector3(0, -0.07, 0)
-	knob.scale = Vector3(1, 0.5, 1)
-	bat_node.add_child(knob)
-	var tape := CylinderMesh.new()
-	tape.top_radius = BatModel.HANDLE_RADIUS + 0.002
-	tape.bottom_radius = BatModel.HANDLE_RADIUS + 0.003
-	tape.height = 0.2
-	var tape_mi := MeshInstance3D.new()
-	tape_mi.mesh = tape
-	tape_mi.material_override = _lit(Color(0.1, 0.1, 0.12), 0.8)
-	tape_mi.position = Vector3(0, 0.04, 0)
-	bat_node.add_child(tape_mi)
 
 
 func _release_point() -> Vector3:
@@ -3129,7 +3066,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 		m.albedo_color.a = clampf(1.6 - cross_marker_time, 0.0, 0.95)
 		if cross_marker_time > 1.6:
 			cross_marker.visible = false
-	zone_frame.visible = show_zone and not cam_follow and role == Role.BAT
+	zone_frame.visible = show_zone and not cam_follow and role == Role.BAT and cam_shot != Shot.MENU
 	# 打者與球棒
 	_update_batter()
 	swing_fx.update(real_dt, bat.active and bat.can_hit() and not _batter_running(), vis_hands, vis_hands + vis_dir * BatModel.LENGTH)
@@ -3214,7 +3151,7 @@ func _update_batter() -> void:
 	var body_x := BatModel.body_x_for(batter_side, st)
 	var dz := st.y
 	if _batter_running():
-		bat_node.global_transform = _bat_transform(Vector3(body_x * 0.55, 0.035, 0.5 + dz), Vector3(-side * 0.92, 0.0, 0.38).normalized())
+		bat_node.global_transform = BatMesh.aim(Vector3(body_x * 0.55, 0.035, 0.5 + dz), Vector3(-side * 0.92, 0.0, 0.38).normalized())
 		return
 	batter_char.position = Vector3(body_x, 0.0, 0.05 + dz)
 	batter_char.rotation.y = -side * PI * 0.5
@@ -3270,7 +3207,7 @@ func _update_batter() -> void:
 		var k := 1.0 - exp(-(14.0 if bunt_pose else 7.0) * get_process_delta_time())
 		vis_hands = vis_hands.lerp(hands, k)
 		vis_dir = vis_dir.slerp(dir, k).normalized()
-	bat_node.global_transform = _bat_transform(vis_hands, vis_dir)
+	bat_node.global_transform = BatMesh.aim(vis_hands, vis_dir)
 
 	var body_swing := clampf(progress / 0.42, 0.0, 1.0)
 	body_swing = body_swing * body_swing * (3.0 - 2.0 * body_swing)
@@ -3284,13 +3221,6 @@ func _update_batter() -> void:
 	batter_char.watch = null
 	batter_char.set_mood(Character.Mood.SAD if gloom > 0.3 else Character.Mood.FOCUS)
 	batter_char.apply_pose(pose)
-
-
-func _bat_transform(hands: Vector3, dir: Vector3) -> Transform3D:
-	var y := dir.normalized()
-	var x := y.cross(Vector3.FORWARD if absf(y.dot(Vector3.FORWARD)) < 0.95 else Vector3.RIGHT).normalized()
-	var z := x.cross(y)
-	return Transform3D(Basis(x, y, z), hands)
 
 
 func _animate_pitcher(t: float) -> void:
@@ -3314,8 +3244,18 @@ func _pitcher_ball_hand() -> Vector3:
 func _shot_view(shot: int) -> Array:
 	match shot:
 		Shot.MENU:
-			# 選單背景：鏡頭慢慢繞著球場轉
-			var a := clock * 0.06
+			# 選單背景：幾個慢慢推的定鏡輪流，主角放在右半邊，不會被左邊的選單擋住
+			var u := fmod(clock, MENU_SHOT_TIME) / MENU_SHOT_TIME - 0.5
+			var bx := batter_char.position.x
+			var sx := signf(bx)
+			match _menu_cut():
+				0:
+					return [Vector3(bx + 2.3 + u * 0.7, 1.15, -3.3), Vector3(bx + 1.05, 1.12, 0.1), 38.0, 1.5]
+				1:
+					return [Vector3(-2.6 + u * 0.6, 1.45, RUBBER_Z + 4.6), Vector3(-1.15, 1.35, RUBBER_Z), 36.0, 1.5]
+				2:
+					return [Vector3(-7.5, 2.4 + u * 0.8, 9.5), Vector3(-2.4 + sx * 0.2, 1.4, RUBBER_Z), 38.0, 1.5]
+			var a := clock * 0.05
 			return [Vector3(sin(a) * 38.0, 11.0 + sin(clock * 0.11) * 2.0, -22.0 + cos(a) * 38.0), Vector3(0.0, 1.0, -12.0), 50.0, 1.5]
 		Shot.THROW:
 			var bp := PlaySim.base_pos(int(play["runners"][0]["to"]))
@@ -3332,6 +3272,11 @@ func _shot_view(shot: int) -> Array:
 			# 全壘打之後：拉成本壘後方的大遠景，看外野上空的煙火
 			return [Vector3(0.0, 12.0, 22.0), Vector3(0.0, 30.0, -120.0), 55.0, 1.2]
 	return _plate_view() + [3.0]
+
+
+## 選單背景現在輪到第幾個鏡頭。
+func _menu_cut() -> int:
+	return int(clock / MENU_SHOT_TIME) % 4
 
 
 ## 現在該用哪一種鏡頭。
@@ -3352,6 +3297,7 @@ func _current_shot() -> int:
 func _update_camera(delta: float, real_dt: float) -> void:
 	var shot := _current_shot()
 	var changed := shot != cam_shot
+	var menu_cut := shot == Shot.MENU and (changed or fmod(clock, MENU_SHOT_TIME) < delta)
 	var from_follow := cam_shot == Shot.FOLLOW or cam_shot == Shot.HR_WIDE
 	cam_shot = shot
 	if shot == Shot.FOLLOW or (shot == Shot.REPLAY and replay_near_home):
@@ -3363,7 +3309,7 @@ func _update_camera(delta: float, real_dt: float) -> void:
 	else:
 		var v := _shot_view(shot)
 		# 追完球回到投打對決也直接切：鏡頭可能還在外野，拉回來會掃過整個球場
-		if changed and ((shot == Shot.PLATE and from_follow) or rig.should_cut(v[0], v[1])):
+		if menu_cut or changed and ((shot == Shot.PLATE and from_follow) or rig.should_cut(v[0], v[1])):
 			rig.snap(v[0], v[1], v[2])
 		else:
 			rig.move_to(v[0], v[1], v[2], v[3], delta)

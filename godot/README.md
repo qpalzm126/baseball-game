@@ -96,6 +96,7 @@ scripts/physics/   純物理，不依賴場景，可單獨測試
   ball_physics.gd    重力、阻力、Magnus、落地反彈、投球瞄準解算
   pitch_library.gd   球種定義（轉速、轉軸、有效轉速比例）
   bat_model.gd       揮棒運動學（握把支點、揮棒平面、時機）
+  bat_mesh.gd        球棒的外形
   contact.gd         球棒與球的碰撞偵測與衝量計算
   batter_body.gd     打者身體的碰撞範圍（觸身球判定）
 scripts/sim/       比賽邏輯，不依賴場景
@@ -111,6 +112,7 @@ scripts/game/      遊戲層
   squad.gd           兩隊 26 名球員的擺位與動作播放
   team_screen.gd     組隊畫面與賽後選卡
   card_view.gd       畫一張球員卡
+  portraits.gd       在幕後替每張卡的 3D 球員拍一張背面照，拍好就留著用
   radar.gd           能力雷達圖
   menu.gd            主選單、暫停、比賽結束畫面
   ui_font.gd         介面字型（網頁版用打包的中文子集）
