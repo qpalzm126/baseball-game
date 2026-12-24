@@ -214,12 +214,14 @@ func _selector(label: String, key: String) -> HBoxContainer:
 
 
 ## 難度、打擊方式、提示、左右打與左右投。wide：橫式主選單高度有限，兩個一列。
-func _add_batting_rows(col: VBoxContainer, wide: bool) -> void:
+func _add_batting_rows(col: VBoxContainer, wide: bool, title: bool) -> void:
 	var rows := {}
 	for item: Array in [["難度", "difficulty"], ["打擊方式", "bat_style"], ["打擊提示", "aids"], ["打者", "batter_side"], ["投手", "pitcher_hand"]]:
+		if _portrait and title and item[1] in ["aids", "batter_side", "pitcher_hand"]:
+			continue    # 直式主選單放不下，這幾項在暫停選單裡
 		rows[item[1]] = _selector(item[0], item[1])
-	_hint_rows.append(rows["bat_style"])
-	_hint_rows.append(rows["aids"])
+		if item[1] in ["bat_style", "aids"]:
+			_hint_rows.append(rows[item[1]])
 	if not wide:
 		for key: String in rows:
 			col.add_child(rows[key])
@@ -328,7 +330,7 @@ func _build_title_page() -> Control:
 	var opp_row := _selector("對手", "opponent")
 	_innings_rows.append(opp_row)
 	col.add_child(opp_row)
-	_add_batting_rows(col, not _portrait)
+	_add_batting_rows(col, not _portrait, true)
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 12)
 	bottom.add_child(_button("操作說明", func() -> void: _help_panel.visible = not _help_panel.visible))
@@ -403,7 +405,7 @@ func _build_pause_page() -> Control:
 	resume.name = "Resume"
 	col.add_child(resume)
 	# 手機沒有鍵盤快捷鍵，常用設定也放在暫停選單
-	_add_batting_rows(col, false)
+	_add_batting_rows(col, false, false)
 	col.add_child(_sound_button())
 	var restart := _button("重新開始（清除統計）", func() -> void: restart_requested.emit())
 	restart.name = "Restart"
