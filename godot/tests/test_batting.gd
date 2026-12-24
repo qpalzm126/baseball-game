@@ -2,6 +2,8 @@ extends SceneTree
 ## 打擊輔助的自動測試。執行：godot --headless --path godot -s res://tests/test_batting.gd
 
 const BattingAssist := preload("res://scripts/game/batting_assist.gd")
+const Extras := preload("res://scripts/game/batting_extras.gd")
+const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
 const BatModel := preload("res://scripts/physics/bat_model.gd")
 
 const TARGET := Vector3(0.1, 0.7, 0.0)
@@ -15,6 +17,8 @@ func _init() -> void:
 	_test_guide()
 	_test_timing_aim()
 	_test_sync()
+	_test_focus()
+	_test_guess()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -83,3 +87,34 @@ func _test_sync() -> void:
 	for i in 16:
 		b.note_swing(120.0)
 	expect(b.sync_ms <= BattingAssist.SYNC_MAX_MS, "校正有上限")
+
+
+func _test_focus() -> void:
+	print("\n[focus]")
+	var x := Extras.new()
+	expect(not x.toggle_focus(), "沒集滿不能用")
+	var filled := 0
+	for i in 8:
+		filled += int(x.gain("ball"))
+	expect(x.focus == 1.0 and filled == 1, "集滿只通知一次，不會超過 100%")
+	expect(x.toggle_focus() and x.armed, "滿了可以預約")
+	x.toggle_focus()
+	expect(not x.armed and x.focus == 1.0, "再按一次取消，不扣專注力")
+	x.toggle_focus()
+	x.release("FF")
+	expect(x.slowing and x.focus == 0.0 and not x.armed, "出手後慢動作，專注力用掉")
+	x.end_pitch()
+	expect(not x.slowing, "只有一球")
+
+
+func _test_guess() -> void:
+	print("\n[guess]")
+	for key: String in PitchLibrary.PITCHES:
+		expect(Extras.GROUPS.has(key), "%s 有分類" % key)
+	var x := Extras.new()
+	expect(x.release("FF") == 0 and x.reach == 1.0, "沒猜就沒有影響")
+	x.guess = Extras.Guess.CHANGE
+	expect(x.release("CH") == 1 and x.reach > 1.0 and x.power > 1.0, "猜中有獎勵")
+	expect(x.release("FF") == -1 and x.reach < 1.0 and x.power == 1.0, "猜錯比較難打")
+	x.end_pitch()
+	expect(x.reach == 1.0, "下一球恢復正常")

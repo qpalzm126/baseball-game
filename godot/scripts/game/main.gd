@@ -23,6 +23,7 @@ const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const TeamScreen := preload("res://scripts/game/team_screen.gd")
 const CameraRig := preload("res://scripts/game/camera_rig.gd")
+const BattingExtras := preload("res://scripts/game/batting_extras.gd")
 const BattingAssist := preload("res://scripts/game/batting_assist.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT, REPLAY }
@@ -230,6 +231,7 @@ var show_hint := false
 var show_ring := true          # 時機圈：外圈縮到內圈就是該揮棒的時候
 var bat_style: int = BattingAssist.Style.LOCK
 var batting := BattingAssist.new()
+var extras := BattingExtras.new()   # 專注力與猜球
 var show_zone := true
 var autoplay := false
 var debug_cam: Array = []   # 截圖除錯用的固定鏡頭
@@ -313,6 +315,7 @@ var _resimulate: Callable
 ## 量測難度用的模擬玩家（--bot=時機誤差ms,瞄準誤差cm,看球誤差cm,瞄球下緣的程度 0–1,固定晚按 ms；誤差都是標準差）：
 ## 用有誤差的時機與位置揮棒，並依「看到的」進壘點決定要不要揮。空陣列 = 原本的自動打者。
 var bot: Array[float] = []
+var bot_extras := false          # --extras：模擬玩家會用專注，也會猜球
 var _bot_pitch := -1
 var _bot_late := 0.0
 var _bot_seen := Vector2.ZERO
@@ -408,6 +411,8 @@ func _ready() -> void:
 			force_bunt = true
 		elif arg == "--hbp":   # 測試用：每一球都往打者身上投
 			force_hbp = true
+		elif arg == "--extras":
+			bot_extras = true
 		elif arg.begins_with("--bot="):
 			for v in arg.trim_prefix("--bot=").split(","):
 				bot.append(float(v))
@@ -483,6 +488,8 @@ func _ready() -> void:
 	hud.steal_pressed.connect(_steal_or_send)
 	hud.power_pressed.connect(_toggle_power)
 	hud.set_bat_style(bat_style)
+	hud.bat_buttons.focus_pressed.connect(_toggle_focus)
+	hud.bat_buttons.guess_pressed.connect(_next_guess)
 	hud.bunt_pressed.connect(_toggle_bunt)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
 	hud.pickoff_pressed.connect(_player_pickoff)
@@ -583,6 +590,9 @@ func _new_game() -> void:
 	recent_pitches.clear()
 	player_recent.clear()
 	power_swing = false
+	extras = BattingExtras.new()
+	if "--focus-full" in OS.get_cmdline_user_args():   # 截圖用
+		extras.focus = 1.0
 	bunting = false
 	ai_bunt = false
 	bunt_shown = false
@@ -1294,12 +1304,48 @@ func _release_pitch() -> void:
 		hud.set_pitch_info(info, pitch_def["color"])
 	else:
 		hud.set_pitch_info("", Color.WHITE)
+	if role == Role.BAT:
+		_release_extras()
 	stats["pitches"] += 1
 	trail.clear()
 	trail.width = 0.025
 	trail.color = Color(1.0, 1.0, 1.0, 0.75)
 	bunt_shown = bunting and squad.corners_set()
 	_enter(State.PITCH)
+
+
+## 球出手：結算猜球，有預約專注就進入慢動作。
+func _release_extras() -> void:
+	if kind == GameKind.DERBY:
+		extras.guess = BattingExtras.Guess.NONE
+	var g := extras.release(pitch_key)
+	if g != 0:
+		hud.popup("猜中了！" if g > 0 else "猜錯了…", Color("d8b4fe") if g > 0 else Color("9ca3af"))
+	if extras.slowing:
+		_set_time_scale(BattingExtras.SLOW)
+	if bot_extras:
+		_log("extras focus=%d guess=%d" % [int(extras.slowing), g])
+
+
+func _can_guess() -> bool:
+	return kind != GameKind.DERBY and (state == State.WAIT or state == State.RESULT or (state == State.WINDUP and state_time < 0.7))
+
+
+func _next_guess() -> void:
+	if role == Role.BAT and mode == Mode.PLAY and _can_guess():
+		extras.next_guess()
+
+
+func _toggle_focus() -> void:
+	if role != Role.BAT or mode != Mode.PLAY or state == State.PITCH:
+		return
+	if not extras.toggle_focus():
+		hud.popup("專注力還沒滿", Color("e5e7eb"))
+
+
+func _gain_focus(what: String) -> void:
+	if role == Role.BAT and extras.gain(what):
+		hud.popup("專注力滿了！", Color("93c5fd"))
 
 
 func _in_zone(p: Vector3) -> bool:
@@ -1426,6 +1472,10 @@ func _call_pitch() -> void:
 	result_hold = SWING_MISS_HOLD if swung else TAKE_HOLD
 	if title != "壞球":
 		stats["strike_pitches"] += 1
+	if strikes >= 3:
+		_gain_focus("k")
+	elif title == "壞球":
+		_gain_focus("ball")
 	var pitch_t := state_time
 	_chart_pitch(Vector2(crossing.x, crossing.y), "swing" if swung else ("strike" if title == "好球" else "ball"))
 	if strikes >= 3:
@@ -1509,8 +1559,10 @@ func _assist_swing() -> float:
 		return 0.0
 	var left := float(BallPhysics.simulate_to_plane(ball.pos, ball.vel, ball.spin, BatModel.contact_z_for(_stance()))["t"])
 	var late := (_press_lead() - left) * 1000.0
-	var fix := batting.sync_ms if HINT_ALLOWED[difficulty] else 0.0
-	batting.note_swing(late)
+	# 慢動作時同樣的反應時間在遊戲裡比較短，不拿來當樣本
+	var fix := (batting.sync_ms if HINT_ALLOWED[difficulty] else 0.0) * Engine.time_scale
+	if not extras.slowing:
+		batting.note_swing(late)
 	if bat_style == BattingAssist.Style.TIMING:
 		var d: Dictionary = DIFFICULTIES[difficulty]
 		aim = BattingAssist.timing_aim(predicted_cross, late - fix, difficulty, _reach(), float(d["lift"]), float(d["square"]), _outside_zone(), randfn(0.0, 1.0))
@@ -1555,7 +1607,7 @@ func _on_contact(c: Dictionary) -> void:
 		var perfect := absf(float(res["theta"]) / bat.angular_speed) * 1000.0 <= PERFECT_MS
 		res["perfect"] = perfect
 		var boost := PERFECT_BOOST_TRAIT if _my_trait() == "perfect" else PERFECT_BOOST
-		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (boost if perfect else 1.0)
+		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (boost if perfect else 1.0) * extras.power
 	elif game:
 		res["vel"] = (res["vel"] as Vector3) * float(_my_pitcher_mults()["ev"])
 	_apply_contact(res)
@@ -1831,6 +1883,7 @@ func _outs_text() -> String:
 
 func _finish_play() -> void:
 	_end_slowmo()
+	_gain_focus("hr" if play["result"] == "hr" else ("foul" if play["result"] == "foul" else ("hit" if play["hit"] else "out")))
 	if kind == GameKind.DERBY:
 		_derby_pitch_done(true, play["result"] == "hr")
 		return
@@ -2075,7 +2128,7 @@ func _can_call_steal() -> bool:
 func _power_forgive() -> float:
 	if role != Role.BAT:
 		return 1.0
-	return (POWER_FORGIVE if power_swing else 1.0) * float(_my_hitter()["contact"]) * (1.0 + float(DIFFICULTIES[difficulty]["assist"]) * assist)
+	return extras.reach * (POWER_FORGIVE if power_swing else 1.0) * float(_my_hitter()["contact"]) * (1.0 + float(DIFFICULTIES[difficulty]["assist"]) * assist)
 
 
 func _can_bunt() -> bool:
@@ -2524,6 +2577,10 @@ func _enter(s: int) -> void:
 	if (s == State.RESULT or s == State.IN_PLAY) and _pitch_info != "":
 		hud.set_pitch_info(_pitch_info, pitch_def["color"])
 		_pitch_info = ""
+	if extras.slowing and s != State.PITCH:
+		_set_time_scale(1.0)
+	if s != State.PITCH:
+		extras.end_pitch()
 	state = s
 	state_time = 0.0
 	match s:
@@ -2531,6 +2588,7 @@ func _enter(s: int) -> void:
 			_end_slowmo()
 			if pa_new:
 				pa_new = false
+				extras.guess = BattingExtras.Guess.NONE
 				_save_batting_prefs()
 				pickoffs_pa = 0
 				pa_pitches = []
@@ -2703,6 +2761,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				if HINT_ALLOWED[difficulty]:
 					_set_aids((_aids() + 1) % 4)
 					hud.popup(["提示：關", "時機圈", "進壘點", "時機圈＋進壘點"][_aids()], Color("fde68a"))
+			KEY_F:
+				_toggle_focus()
+			KEY_V:
+				_next_guess()
 			KEY_T:
 				_set_bat_style((bat_style + 1) % 3)
 				hud.popup("打擊方式：" + BattingAssist.STYLE_NAMES[bat_style], Color("a5f3fc"))
@@ -2805,6 +2867,11 @@ func _point_aim() -> void:
 
 
 func _autoplay() -> void:
+	if bot_extras and state == State.WINDUP:
+		if not extras.armed:
+			extras.toggle_focus()
+		if extras.guess == BattingExtras.Guess.NONE:
+			extras.guess = BattingExtras.GROUPS[PitchLibrary.random_key()]
 	if force_bunt and not bunting and strikes < 2 and (state == State.WAIT or state == State.WINDUP):
 		_toggle_bunt()
 	if state != State.PITCH or swung or not ball_active:
@@ -2829,7 +2896,7 @@ func _autoplay() -> void:
 	if _bot_pitch != stats["pitches"]:
 		_bot_pitch = stats["pitches"]
 		_bot_take = false
-		_bot_late = randfn(bot[4] if bot.size() > 4 else 0.0, bot[0]) / 1000.0
+		_bot_late = randfn(bot[4] if bot.size() > 4 else 0.0, bot[0]) / 1000.0 * Engine.time_scale
 		_bot_seen = Vector2(predicted_cross.x + randfn(0.0, bot[2] / 100.0), predicted_cross.y + randfn(0.0, bot[2] / 100.0))
 	if not _bot_take and time_to <= need - _bot_late:
 		var d: Dictionary = DIFFICULTIES[difficulty]
@@ -3230,6 +3297,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	var at_plate := role == Role.BAT and mode == Mode.PLAY and not cam_follow and not made_contact
 	hud.set_power(at_plate, power_swing)
 	hud.set_bunt(at_plate and kind != GameKind.DERBY, bunting)
+	hud.bat_buttons.sync(at_plate, _can_guess(), extras, real_dt)
 	hud.sync_chart()
 	hud.set_pickoff(_can_pickoff())
 	hud.set_bullpen(_can_change_pitcher(), BULLPEN + 1 - pitchers_used[GameState.HOME])
