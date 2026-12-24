@@ -88,6 +88,7 @@ scripts/sim/       比賽邏輯，不依賴場景
   game_state.gd      局數、出局、壘包、比分、打序、換局與比賽結束
 scripts/game/      遊戲層
   main.gd            狀態機（等待 → 投球動作 → 飛行 → 擊出 → 結果 → 重播）、鏡頭、輸入、AI 打者與投手
+  camera_rig.gd      鏡頭的平滑移動與追球（轉速有上限，不會亂轉）
   squad.gd           兩隊 26 名球員的擺位與動作播放
   menu.gd            主選單、暫停、比賽結束畫面
   ui_font.gd         介面字型（網頁版用打包的中文子集）
@@ -99,6 +100,7 @@ scripts/game/      遊戲層
   poses.gd           打者、投手、野手、跑者的程序動作
 tests/test_physics.gd    物理測試
 tests/test_play_sim.gd   守備與跑壘測試
+tests/test_camera.gd     追球鏡頭測試
 ```
 
 ## 測試
@@ -106,6 +108,7 @@ tests/test_play_sim.gd   守備與跑壘測試
 ```bash
 godot --headless --path godot -s res://tests/test_physics.gd
 godot --headless --path godot -s res://tests/test_play_sim.gd
+godot --headless --path godot -s res://tests/test_camera.gd
 ```
 
 `test_physics` 檢查各球種能投進目標位置、飛行時間與位移、擊球飛行距離，以及「早拉晚推、打上半部是滾地球」等擊球行為。
