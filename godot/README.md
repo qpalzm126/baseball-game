@@ -119,6 +119,7 @@ scripts/game/      遊戲層
   field_builder.gd   球場裡面：天空、燈光、草皮、紅土、壘包
   stadium.gd         球場外圈：牆與廣告、雙層看台、觀眾、燈塔、旗子、雲和城市（天色暗了會自動開燈）
   scoreboard.gd      中外野的大計分板
+  victory.gd         贏球後全隊衝進場慶祝
   sfx.gd             音效合成
   hud.gd             介面
   ball_trail.gd      球的軌跡

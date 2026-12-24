@@ -17,6 +17,7 @@ const Poses := preload("res://scripts/game/poses.gd")
 const Menu := preload("res://scripts/game/menu.gd")
 const PlaySim := preload("res://scripts/sim/play_sim.gd")
 const GameState := preload("res://scripts/sim/game_state.gd")
+const Victory := preload("res://scripts/game/victory.gd")
 const Fireworks := preload("res://scripts/game/fireworks.gd")
 const Squad := preload("res://scripts/game/squad.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
@@ -360,6 +361,7 @@ var bat_node: Node3D
 var struck_out := false        # 剛被三振，打者垂頭喪氣
 var squad: Squad
 var fireworks: Fireworks
+var victory: Victory
 var stadium: FieldBuilder.Stadium
 var batter_char: Character
 var pitcher_char: Character
@@ -551,6 +553,7 @@ func _start_game() -> void:
 
 
 func _new_game() -> void:
+	_end_celebration()
 	squad.clean_up()
 	hud.hide_bullpen()
 	batter_override = 0
@@ -735,6 +738,7 @@ func _open_main_menu() -> void:
 		return
 	hud.hide_bullpen()
 	mode = Mode.MENU
+	_end_celebration()
 	Engine.time_scale = 1.0
 	slowmo = false
 	steal_from = -1
@@ -859,6 +863,8 @@ func _build_squad() -> void:
 	add_child(squad)
 	fireworks = Fireworks.new()
 	add_child(fireworks)
+	victory = Victory.new()
+	add_child(victory)
 	fireworks.burst.connect(func(d: float) -> void: sfx.firework(d))
 	squad.build(teams_def)
 	for t in 2:
@@ -908,7 +914,10 @@ func _process(delta: float) -> void:
 		return
 	clock += delta
 	if mode == Mode.MENU:
-		_update_visuals(delta, real_dt)
+		if victory.active:
+			victory.update(delta)
+		else:
+			_update_visuals(delta, real_dt)
 		_update_camera(delta, real_dt)
 		return
 	state_time += delta
@@ -2230,6 +2239,7 @@ func _game_over(walkoff: bool) -> void:
 	if res > 0:
 		sfx.cheer(1.0, 3.0)
 		fireworks.launch(14, 6.0)
+		_celebrate()
 	elif res < 0:
 		sfx.groan()
 	var key := "wins" if res > 0 else ("losses" if res < 0 else "ties")
@@ -2250,10 +2260,38 @@ func _game_over(walkoff: bool) -> void:
 	records.save(RECORDS_PATH)
 	hud.visible = false
 	menu.show_game_over(title, sub + "\n" + _box_text(), _line_score_data(), res, kicker)
+	if victory.active and not autoplay:
+		# 先讓大家衝進場慶祝，再把成績單蓋上來
+		menu.visible = false
+		get_tree().create_timer(Victory.SHOW_TIME, true, false, true).timeout.connect(_show_result)
 	if not autoplay:
 		_offers = roster.offers("first" if first_win else ("win" if res > 0 else "other"), rng)
 		_offers_title = "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
 		menu.set_reward_pending(not _offers.is_empty())
+
+
+## 贏球：場上只留慶祝的球員，投打對決的東西全部收起來。
+func _celebrate() -> void:
+	victory.start(squad, GameState.HOME, squad.fielding == GameState.HOME)
+	stadium.scoreboard.flash("WHALES WIN", Color("fbbf24"), 14.0)
+	trail.clear()
+	for n: Node3D in [bat_node, ball_mesh, ball_shadow, cross_marker, zone_frame]:
+		n.visible = false
+	cam.cull_mask = 0xFFFFF
+
+
+func _show_result() -> void:
+	if victory.active and not menu.visible:
+		menu.visible = true
+		(menu.find_child("Again", true, false) as Button).grab_focus()
+
+
+## 收掉慶祝，場上恢復成投打對決的樣子。
+func _end_celebration() -> void:
+	if victory.active:
+		victory.stop()
+		bat_node.visible = true
+		_apply_sides()
 
 
 ## 還有賽後的卡沒挑就先去挑，回傳 true 代表已經打開挑卡畫面（挑完會回到比賽結束畫面）。
@@ -3245,6 +3283,8 @@ func _pitcher_ball_hand() -> Vector3:
 ## 固定（不追球）的鏡頭：[位置, 看的點, 視角, 移動速度]。
 func _shot_view(shot: int) -> Array:
 	match shot:
+		Shot.MENU when victory.active:
+			return victory.shot()
 		Shot.MENU:
 			# 選單背景：幾個慢慢推的定鏡輪流，主角放在右半邊，不會被左邊的選單擋住
 			var u := fmod(clock, MENU_SHOT_TIME) / MENU_SHOT_TIME - 0.5
@@ -3252,7 +3292,8 @@ func _shot_view(shot: int) -> Array:
 			var sx := signf(bx)
 			match _menu_cut():
 				0:
-					return [Vector3(bx + 2.3 + u * 0.7, 1.15, -3.3), Vector3(bx + 1.05, 1.12, 0.1), 38.0, 1.5]
+					# 左右打都從正面拍
+					return [Vector3(bx - sx * 2.3 + u * 0.7, 1.15, -3.3), Vector3(bx + (1.05 if sx < 0.0 else 0.75), 1.12, 0.1), 38.0, 1.5]
 				1:
 					return [Vector3(-2.6 + u * 0.6, 1.45, RUBBER_Z + 4.6), Vector3(-1.15, 1.35, RUBBER_Z), 36.0, 1.5]
 				2:
@@ -3299,7 +3340,7 @@ func _current_shot() -> int:
 func _update_camera(delta: float, real_dt: float) -> void:
 	var shot := _current_shot()
 	var changed := shot != cam_shot
-	var menu_cut := shot == Shot.MENU and (changed or fmod(clock, MENU_SHOT_TIME) < delta)
+	var menu_cut := shot == Shot.MENU and (changed or (fmod(clock, MENU_SHOT_TIME) < delta and not victory.active))
 	var from_follow := cam_shot == Shot.FOLLOW or cam_shot == Shot.HR_WIDE
 	cam_shot = shot
 	if shot == Shot.FOLLOW or (shot == Shot.REPLAY and replay_near_home):
