@@ -129,6 +129,14 @@ static func batter(side: float, load: float, swing: float, follow: float, grip_b
 	return pose
 
 
+## 被球打到：身體往後縮、轉開。amount：0 沒動 – 1 縮到底。
+static func flinch(pose: Dictionary, side: float, amount: float) -> void:
+	pose["pelvis"] += Vector3(0.0, -0.04, 0.1) * amount
+	pose["chest_yaw"] -= side * 0.35 * amount
+	pose["chest_tilt"] += 0.15 * amount
+	pose["head_pitch"] -= 0.3 * amount
+
+
 # ---------------------------------------------------------------- 守備與跑壘
 # 以下姿勢的座標都是角色本地座標（-Z 朝前、+X 是右手邊），手套戴在左手。
 

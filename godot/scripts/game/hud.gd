@@ -43,7 +43,7 @@ class Reticle:
 ## 本打席的配球圖：從捕手後方看的好球帶，每一球標上順序，顏色代表結果。
 class PitchChart:
 	extends Control
-	const KIND_COLORS := {"ball": Color("60a5fa"), "strike": Color("ef4444"), "swing": Color("f97316"), "foul": Color("facc15"), "play": Color("4ade80")}
+	const KIND_COLORS := {"ball": Color("60a5fa"), "strike": Color("ef4444"), "swing": Color("f97316"), "foul": Color("facc15"), "play": Color("4ade80"), "hbp": Color("c084fc")}
 	## 每一球：{"pos": Vector2（公尺，x 從捕手看出去往右為正）, "kind": KIND_COLORS 的 key}
 	var pitches: Array = []
 	var plate_half := 0.216
@@ -51,7 +51,7 @@ class PitchChart:
 
 	func _map(p: Vector2) -> Vector2:
 		var r := Rect2(Vector2(8, 8), size - Vector2(16, 16))
-		return Vector2(r.position.x + (p.x + 0.6) / 1.2 * r.size.x, r.position.y + (1.5 - p.y) / 1.35 * r.size.y)
+		return Vector2(r.position.x + (clampf(p.x, -0.6, 0.6) + 0.6) / 1.2 * r.size.x, r.position.y + (1.5 - p.y) / 1.35 * r.size.y)
 
 	func _draw() -> void:
 		var bg := StyleBoxFlat.new()
@@ -791,16 +791,19 @@ func _dots(n: int, total: int) -> String:
 
 
 func set_stats(st: Dictionary, pitching := false) -> void:
+	var walks := "保送 %d" % st["bb"]
+	if int(st["hbp"]) > 0:
+		walks += "　觸身球 %d" % st["hbp"]
 	if pitching:
 		var np: int = st["pitches"]
 		var spct := "--" if np == 0 else "%d%%" % roundi(100.0 * float(st["strike_pitches"]) / np)
-		_stats_label.text = "面對打者 %d　被安打 %d　被全壘打 %d\n三振 %d　保送 %d　用球數 %d　好球率 %s" % [st["pa"], st["hits"], st["hr"], st["k"], st["bb"], np, spct]
+		_stats_label.text = "面對打者 %d　被安打 %d　被全壘打 %d\n三振 %d　%s　用球數 %d　好球率 %s" % [st["pa"], st["hits"], st["hr"], st["k"], walks, np, spct]
 		return
 	var ab: int = st["ab"]
 	var avg := "---" if ab == 0 else ("%.3f" % (float(st["hits"]) / ab)).trim_prefix("0")
 	var ev_n: int = st["ev_n"]
 	var ev := "--" if ev_n == 0 else "%.1f" % (float(st["ev_sum"]) / ev_n)
-	_stats_label.text = "打席 %d　打擊率 %s　安打 %d　全壘打 %d\n三振 %d　保送 %d　平均擊球初速 %s mph" % [st["pa"], avg, st["hits"], st["hr"], st["k"], st["bb"], ev]
+	_stats_label.text = "打席 %d　打擊率 %s　安打 %d　全壘打 %d\n三振 %d　%s　平均擊球初速 %s mph" % [st["pa"], avg, st["hits"], st["hr"], st["k"], walks, ev]
 
 
 ## 全壘打大賽：左上角改顯示全壘打數與剩下的出局數。

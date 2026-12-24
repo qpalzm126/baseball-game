@@ -81,6 +81,11 @@ func play_thud() -> void:
 	_play(_thud, -10.0, randf_range(0.9, 1.1))
 
 
+## 球打到打者身體的悶響。
+func play_body_hit() -> void:
+	_play(_thud, 0.0, randf_range(0.7, 0.8))
+
+
 ## 觀眾歡呼：intensity 0–1。
 func cheer(intensity: float, hold := 1.5) -> void:
 	if _cheer_tween:

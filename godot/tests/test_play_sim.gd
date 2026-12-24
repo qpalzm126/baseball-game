@@ -17,6 +17,7 @@ func _init() -> void:
 	_test_moments()
 	_test_runner_speed()
 	_test_game_state()
+	_test_hit_by_pitch()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -357,3 +358,17 @@ func _test_game_state() -> void:
 	tie.end_half()
 	tie.outs = 3
 	expect(tie.end_half() and tie.inning == 2, "平手 → 延長賽")
+
+
+func _test_hit_by_pitch() -> void:
+	print("觸身球的跑壘")
+	var ends := func(p: Dictionary) -> Dictionary:
+		var out := {}
+		for r in p["runners"]:
+			out[int(r["from"])] = int(r["to"])
+		return out
+	expect(ends.call(PlaySim.hbp_play([-1, -1, -1], 0)) == {0: 1}, "壘上沒人 → 打者上一壘")
+	expect(ends.call(PlaySim.hbp_play([5, 4, 3], 6)) == {0: 1, 1: 2, 2: 3, 3: 4}, "滿壘 → 每人推進一個壘，三壘跑者得分")
+	expect(ends.call(PlaySim.hbp_play([-1, 4, -1], 6, {"from": 2, "start": -0.2})) == {0: 1, 2: 2}, "二壘跑者盜三壘、沒被迫進壘 → 回二壘")
+	expect(ends.call(PlaySim.hbp_play([5, -1, -1], 6, {"from": 1, "start": -0.2})) == {0: 1, 1: 2}, "一壘跑者盜壘 → 被迫進壘上二壘")
+	expect(ends.call(PlaySim.dead_ball_play([5, -1, -1], {"from": 1, "start": -0.2})) == {1: 1}, "揮棒時打到身體 → 死球，盜壘跑者回一壘")
