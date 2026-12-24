@@ -1636,7 +1636,7 @@ func _on_contact(c: Dictionary) -> void:
 		var perfect := absf(float(res["theta"]) / bat.angular_speed) * 1000.0 <= PERFECT_MS
 		res["perfect"] = perfect
 		var boost := PERFECT_BOOST_TRAIT if _my_trait() == "perfect" else PERFECT_BOOST
-		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (boost if perfect else 1.0) * extras.power * extras.heat_power()
+		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (boost if perfect else 1.0) * BattingAssist.STYLE_POWER[bat_style] * extras.power * extras.heat_power()
 	elif game:
 		res["vel"] = (res["vel"] as Vector3) * float(_my_pitcher_mults()["ev"])
 	_apply_contact(res)

@@ -9,14 +9,17 @@ const BatModel := preload("res://scripts/physics/bat_model.gd")
 enum Style { TIMING, LOCK, MANUAL }
 const STYLE_NAMES := ["抓時機", "輔助瞄準", "手動"]
 
+## 幫得越多，球飛得越不遠：擊球初速的倍率，依打擊方式。
+const STYLE_POWER := [0.94, 0.97, 1.0]
+
 ## 以下陣列都依難度（輕鬆／標準／職業）。
 const LOCK_PULL := [0.9, 0.75, 0.4]          # 揮棒前準星最多往球靠多少（1 = 完全對準）
 const LOCK_RADIUS := 0.55                    # 準星離球超過這個距離（公尺）就完全不幫忙
 const CHASE_PULL := 0.5                      # 壞球只幫一半
 ## 抓時機：最理想的擊中位置（rho，見 contact.gd），以及時間差、隨機誤差、追打壞球各讓它偏多少。
 const TIMING_IDEAL := 0.17
-const TIMING_TILT := [0.003, 0.0045, 0.007]   # 每毫秒：早了打到球的上半部（滾地），晚了打到下緣（高飛）
-const TIMING_SPREAD := [0.1, 0.15, 0.22]
+const TIMING_TILT := [0.003, 0.0045, 0.012]   # 每毫秒：早了打到球的上半部（滾地），晚了打到下緣（高飛）
+const TIMING_SPREAD := [0.1, 0.17, 0.38]
 const TIMING_CHASE := 1.1                    # 球離好球帶每一公尺，揮棒高度就差這麼多公尺
 
 const SYNC_SAMPLES := 16
