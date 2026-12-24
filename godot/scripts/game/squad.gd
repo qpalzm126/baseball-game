@@ -54,7 +54,7 @@ func _make_team(d: Dictionary) -> Dictionary:
 	for i in 9:
 		var c := Character.new()
 		add_child(c)
-		c.setup("pitcher", d["colors"], str(d["numbers"][(i + 3) % 9]))
+		c.setup("catcher" if i == PlaySim.C else "pitcher", d["colors"], str(d["numbers"][(i + 3) % 9]))
 		team["fielders"].append(c)
 	var b := Character.new()
 	add_child(b)

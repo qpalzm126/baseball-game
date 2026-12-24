@@ -99,7 +99,7 @@ const PITCH_KEYS := ["FF", "SI", "SL", "CU", "CH"]
 const OPPONENTS := [
 	{
 		"name": "赤狐", "short": "狐", "color": Color("dc2626"),
-		"colors": {
+		"colors": { "word": 1,
 			"jersey": Color(0.62, 0.64, 0.67), "pants": Color(0.62, 0.64, 0.67), "socks": Color(0.72, 0.1, 0.13),
 			"trim": Color(0.72, 0.1, 0.13), "skin": Color(0.74, 0.55, 0.42), "shoe": Color(0.08, 0.08, 0.1),
 			"hat": Color(0.72, 0.1, 0.13), "gloves": Color(0.72, 0.1, 0.13),
@@ -110,7 +110,7 @@ const OPPONENTS := [
 	},
 	{
 		"name": "黑熊", "short": "熊", "color": Color("a16207"),
-		"colors": {
+		"colors": { "word": 2,
 			"jersey": Color(0.12, 0.12, 0.13), "pants": Color(0.85, 0.83, 0.78), "socks": Color(0.85, 0.62, 0.1),
 			"trim": Color(0.85, 0.62, 0.1), "skin": Color(0.62, 0.45, 0.34), "shoe": Color(0.08, 0.08, 0.1),
 			"hat": Color(0.12, 0.12, 0.13), "gloves": Color(0.12, 0.12, 0.13),
@@ -121,7 +121,7 @@ const OPPONENTS := [
 	},
 	{
 		"name": "綠隼", "short": "隼", "color": Color("16a34a"),
-		"colors": {
+		"colors": { "word": 3,
 			"jersey": Color(0.95, 0.96, 0.94), "pants": Color(0.95, 0.96, 0.94), "socks": Color(0.06, 0.45, 0.22),
 			"trim": Color(0.06, 0.45, 0.22), "skin": Color(0.8, 0.62, 0.48), "shoe": Color(0.08, 0.08, 0.1),
 			"hat": Color(0.06, 0.45, 0.22), "gloves": Color(0.06, 0.45, 0.22),
@@ -132,7 +132,7 @@ const OPPONENTS := [
 	},
 	{
 		"name": "紫龍", "short": "龍", "color": Color("7c3aed"),
-		"colors": {
+		"colors": { "word": 4,
 			"jersey": Color(0.36, 0.2, 0.55), "pants": Color(0.9, 0.9, 0.92), "socks": Color(0.95, 0.75, 0.2),
 			"trim": Color(0.95, 0.75, 0.2), "skin": Color(0.7, 0.52, 0.4), "shoe": Color(0.08, 0.08, 0.1),
 			"hat": Color(0.36, 0.2, 0.55), "gloves": Color(0.95, 0.75, 0.2),
@@ -144,7 +144,7 @@ const OPPONENTS := [
 ]
 const HOME_TEAM := {
 		"name": "藍鯨", "short": "鯨", "color": Color("2563eb"),
-		"colors": {
+		"colors": { "word": 0, "pinstripe": true,
 			"jersey": Color(0.96, 0.96, 0.95), "pants": Color(0.93, 0.93, 0.92), "socks": Color(0.07, 0.13, 0.32),
 			"trim": Color(0.07, 0.13, 0.32), "skin": Color(0.78, 0.58, 0.44), "shoe": Color(0.08, 0.08, 0.1),
 			"hat": Color(0.07, 0.13, 0.32), "gloves": Color(0.85, 0.85, 0.88),

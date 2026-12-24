@@ -119,6 +119,8 @@ scripts/game/      遊戲層
   hud.gd             介面
   ball_trail.gd      球的軌跡
   skinned_character.gd  有骨架的球員模型與 IK
+  player_parts.gd    頭（臉、頭髮、球帽、頭盔、面罩）與手套的網格
+  player_look.gd     每個背號的膚色、髮型、鬍子、體型
   poses.gd           打者、投手、野手、跑者的程序動作
 tests/test_physics.gd    物理測試
 tests/test_play_sim.gd   守備與跑壘測試
@@ -142,6 +144,15 @@ godot --headless --path godot -s res://tests/test_camera.gd
 
 ```bash
 godot --headless --path godot --fixed-fps 60 --quit-after 40000 -- --autoplay
+```
+
+## 球員模型
+
+遊戲用的是 `assets/characters/player.scn`，由 `assets/characters/ubc/`（Quaternius，CC0，不會打包進網頁版）烤出來：把貼身的肌肉模型抹平、推成寬鬆的球衣球褲與球鞋，並產生遠處用的低面數版本。球衣配色、條紋、隊名、背號都在 `shaders/player_body.gdshader` 裡畫，顏色改 `main.gd` 的隊伍 `colors` 就好。
+
+```bash
+godot --headless --path godot -s res://tools/bake_player.gd        # 改了布料形狀之後
+python3 godot/tools/make_uniform_atlas.py <字型資料夾>               # 改了隊名或數字字型之後（Graduate、Lobster，都是 OFL）
 ```
 
 ## 中文字型
