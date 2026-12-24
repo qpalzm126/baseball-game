@@ -1,0 +1,325 @@
+extends RefCounted
+## 玩家的球隊：收藏、陣容、打序，以及自動編隊與存檔。純邏輯，畫面在 scripts/game/team_screen.gd。
+
+const Rules := preload("res://scripts/cards/card_rules.gd")
+
+const SAVE_PATH := "user://team.cfg"
+## 一開始就有的卡：全部 N 卡，加上這幾張。
+const STARTER_EXTRA := ["chen_cf", "altuve", "lin_1b", "chiang", "matsuzaka"]
+const OFFERS_WIN := 3
+const OFFERS_OTHER := 2
+## 比賽後出現的卡：各等級的相對機率。
+const OFFER_WEIGHTS := {
+	"win": {"SSR": 1.0, "SR": 3.0, "R": 5.0, "N": 1.0},
+	"other": {"SSR": 0.0, "SR": 1.0, "R": 6.0, "N": 1.0},
+	"first": {"SSR": 3.0, "SR": 3.0, "R": 0.05, "N": 0.05},
+}
+
+var owned := {}                 # id → true
+var all_open := false           # 自由模式：不管收藏，所有卡都能用
+var slots := {}                 # BAT_SLOTS + PIT_SLOTS → 卡片 id（"" = 空）
+var order: Array[String] = []   # 打序：九個 BAT_SLOTS
+
+
+func _init() -> void:
+	for c: Dictionary in Rules.Data.CARDS:
+		if Rules.rarity_of(c) == "N" or c["id"] in STARTER_EXTRA:
+			owned[c["id"]] = true
+	clear()
+
+
+func clear() -> void:
+	for s: String in all_slots():
+		slots[s] = ""
+	order.assign(Rules.BAT_SLOTS)
+
+
+static func all_slots() -> Array:
+	return Rules.BAT_SLOTS + Rules.PIT_SLOTS
+
+
+func usable(id: String) -> bool:
+	return all_open or owned.has(id)
+
+
+func locked_ids() -> Array:
+	return Rules.Data.CARDS.map(func(c: Dictionary) -> String: return c["id"]).filter(func(id: String) -> bool: return not owned.has(id))
+
+
+func cost() -> int:
+	return _cost_of(slots)
+
+
+static func _cost_of(p_slots: Dictionary) -> int:
+	var seen := {}
+	var sum := 0
+	for s in p_slots:
+		var id: String = p_slots[s]
+		if id != "" and not seen.has(id):
+			seen[id] = true
+			sum += Rules.cost_of(Rules.card(id))
+	return sum
+
+
+## 不能出賽的原因，可以出賽就回傳空字串。
+func problem() -> String:
+	var empty := 0
+	for s in slots:
+		if slots[s] == "":
+			empty += 1
+		elif not usable(slots[s]):
+			return "%s還沒收藏到" % Rules.card(slots[s])["name"]
+	if empty > 0:
+		return "還有 %d 個位置沒有人" % empty
+	if cost() > Rules.COST_CAP:
+		return "cost 超過上限 %d" % (cost() - Rules.COST_CAP)
+	return ""
+
+
+func slots_of(id: String) -> Array:
+	return slots.keys().filter(func(s: String) -> bool: return slots[s] == id)
+
+
+## 二刀流可以同時在先發投手和指定打擊，其他組合都不行。
+static func _can_share(c: Dictionary, a: String, b: String) -> bool:
+	return Rules.is_batter(c) and Rules.is_pitcher(c) and a in ["SP", "DH"] and b in ["SP", "DH"]
+
+
+## 把卡放進 slot。本來在別的位置就搬過來，原本在 slot 的人能守就換過去。放不進去回傳 false。
+func place(slot: String, id: String) -> bool:
+	var c := Rules.card(id)
+	if c.is_empty() or not usable(id) or not Rules.fits(c, slot):
+		return false
+	if slots[slot] == id:
+		return true
+	var old: String = slots[slot]
+	for s: String in slots_of(id):
+		if _can_share(c, s, slot):
+			continue
+		slots[s] = ""
+		if old != "" and Rules.fits(Rules.card(old), s) and slots_of(old) == [slot]:
+			slots[s] = old
+	slots[slot] = id
+	return true
+
+
+func remove(slot: String) -> void:
+	slots[slot] = ""
+
+
+## 打序第 i 棒往前（-1）或往後（1）移。
+func move_in_order(i: int, dir: int) -> void:
+	var j := i + dir
+	if j < 0 or j >= order.size():
+		return
+	var tmp := order[i]
+	order[i] = order[j]
+	order[j] = tmp
+
+
+# ---------------------------------------------------------------- 自動編隊
+
+## 這張卡放在這個位置的價值。
+static func _value(id: String, slot: String) -> float:
+	var c := Rules.card(id)
+	if slot in Rules.PIT_SLOTS:
+		if slot == "SP":
+			return Rules.pit_overall(c) * 1.6 - (40.0 if c["role"] == "後援" else 0.0)
+		return Rules.pit_overall(c) * 0.55 + (8.0 if c["role"] == "後援" else 0.0)
+	var v := Rules.bat_overall(c)
+	if slot == "DH":
+		return v - float(c["bat"][3]) * 0.14 + 7.0    # 指定打擊不守備，只看打擊
+	if not slot in c["pos"]:
+		v -= Rules.OUT_OF_POSITION * 0.6
+	return v
+
+
+## 在 cost 上限內組出整體最強的陣容。把「每 1 點 cost 值多少」當成價格 λ：λ 固定時逐步替換到不能再好，
+## 再用二分法找出剛好不超過上限的 λ，最後把剩下的 cost 用掉。
+func auto_build() -> void:
+	var ids: Array = Rules.Data.CARDS.map(func(c: Dictionary) -> String: return c["id"]).filter(usable)
+	var costs := {}
+	var values := {}                # id → {slot → 價值}，只列放得進去的位置
+	for id: String in ids:
+		var c := Rules.card(id)
+		costs[id] = Rules.cost_of(c)
+		values[id] = {}
+		for s: String in all_slots():
+			if Rules.fits(c, s):
+				values[id][s] = _value(id, s)
+	ids.sort_custom(func(a: String, b: String) -> bool: return costs[a] < costs[b])
+	var cheapest := {}
+	for s: String in all_slots():
+		cheapest[s] = ""
+	for primary: bool in [true, false]:      # 先找本職，再找誰都可以
+		for s: String in ["C", "SS", "CF", "2B", "3B", "RF", "LF", "1B", "SP", "RP1", "RP2", "RP3", "DH"]:
+			for id: String in ids:
+				if cheapest[s] == "" and not id in cheapest.values() and values[id].has(s) \
+						and (not primary or s in Rules.PIT_SLOTS or s in Rules.card(id)["pos"]):
+					cheapest[s] = id
+	var best := cheapest
+	var low := 0.0
+	var high := 12.0
+	for _i in 9:
+		var price := (low + high) * 0.5
+		var team := _climb(cheapest, ids, values, costs, price, 999)
+		if _cost_of(team) <= Rules.COST_CAP:
+			high = price
+			best = team
+		else:
+			low = price
+	slots = _climb(best, ids, values, costs, 0.0, Rules.COST_CAP)
+	auto_order()
+
+
+## 反覆做「價值 − price × cost」進步最多的一次替換（含兩人對調），直到沒有進步。cost 不超過 cap。
+static func _climb(start: Dictionary, ids: Array, values: Dictionary, costs: Dictionary, price: float, cap: int) -> Dictionary:
+	var team := start.duplicate()
+	while true:
+		var total := _cost_of(team)
+		var best := {}
+		var top := 0.001
+		for s: String in team:
+			var old: String = team[s]
+			var old_shared: bool = team.values().count(old) > 1
+			for id: String in ids:
+				if id == old or not values[id].has(s):
+					continue
+				var from := ""          # 這張卡現在在哪（二刀流另一邊的位置不算）
+				var shared := false
+				for t: String in team:
+					if team[t] == id:
+						if _can_share(Rules.card(id), t, s):
+							shared = true
+						else:
+							from = t
+				var gain: float = values[id][s] - values[old][s]
+				var extra := 0
+				if from != "":
+					if shared or old_shared or not values[old].has(from):
+						continue
+					gain += values[old][from] - values[id][from]
+				else:
+					extra = (0 if shared else int(costs[id])) - (0 if old_shared else int(costs[old]))
+				if total + extra <= cap and gain - price * extra > top:
+					top = gain - price * extra
+					best = {s: id}
+					if from != "":
+						best[from] = old
+		if best.is_empty():
+			return team
+		team.merge(best, true)
+	return team
+
+
+## 照能力排打序：快腿又會打的開路，最會打的放三四棒。
+func auto_order() -> void:
+	var left: Array = Rules.BAT_SLOTS.duplicate()
+	var stat := func(s: String, w: Array) -> float:
+		var c := Rules.card(slots[s])
+		return -1.0 if c.is_empty() else Rules._weighted(c["bat"], w)
+	var picks := {}
+	for step: Array in [[3, [0.6, 0.4, 0.0, 0, 0]], [2, [0.5, 0.5, 0.05, 0, 0]], [0, [0.0, 0.55, 0.45, 0, 0]], [1, [0.15, 0.6, 0.25, 0, 0]],
+			[4, [0.7, 0.3, 0, 0, 0]], [5, [0.5, 0.5, 0, 0, 0]], [6, [0.45, 0.55, 0, 0, 0]], [7, [0.4, 0.6, 0, 0, 0]], [8, [0.0, 0.5, 0.5, 0, 0]]]:
+		var best: String = left[0]
+		for s: String in left:
+			if stat.call(s, step[1]) > stat.call(best, step[1]):
+				best = s
+		picks[step[0]] = best
+		left.erase(best)
+	order.clear()
+	for i in 9:
+		order.append(picks[i])
+
+
+# ---------------------------------------------------------------- 比賽用的資料
+
+## 依打序的九位打者：{"card", "slot", "stats"}（stats 已含球隊加成）。
+func hitters() -> Array:
+	var bonus: Array = Rules.combo_bonus(slots)["bat"]
+	return order.map(func(s: String) -> Dictionary:
+		var c := Rules.card(slots[s])
+		return {"card": c, "slot": s, "stats": Rules.stats_with(c["bat"], bonus, s, c)})
+
+
+## 先發加三位後援：{"card", "slot", "stats"}。
+func pitchers() -> Array:
+	var bonus: Array = Rules.combo_bonus(slots)["pit"]
+	return Rules.PIT_SLOTS.map(func(s: String) -> Dictionary:
+		var c := Rules.card(slots[s])
+		return {"card": c, "slot": s, "stats": Rules.stats_with(c["pit"], bonus)})
+
+
+# ---------------------------------------------------------------- 收藏獎勵
+
+## 比賽後可以挑的卡（都是還沒有的）。kind：OFFER_WEIGHTS 的 key。
+func offers(kind: String, rng: RandomNumberGenerator) -> Array:
+	var pool := locked_ids()
+	var out := []
+	var n := OFFERS_OTHER if kind == "other" else OFFERS_WIN
+	while out.size() < n and not pool.is_empty():
+		var weights := pool.map(func(id: String) -> float: return OFFER_WEIGHTS[kind][Rules.rarity_of(Rules.card(id))])
+		var total: float = weights.reduce(func(a: float, b: float) -> float: return a + b, 0.0)
+		var pick := 0
+		if total <= 0.0:
+			pick = rng.randi() % pool.size()
+		else:
+			var r := rng.randf() * total
+			while pick < pool.size() - 1 and (r >= weights[pick] or weights[pick] <= 0.0):
+				r -= weights[pick]
+				pick += 1
+		out.append(pool[pick])
+		pool.remove_at(pick)
+	return out
+
+
+func unlock(id: String) -> void:
+	owned[id] = true
+
+
+# ---------------------------------------------------------------- 存檔
+
+func save(path := SAVE_PATH) -> void:
+	var f := ConfigFile.new()
+	f.set_value("team", "owned", owned.keys())
+	f.set_value("team", "all_open", all_open)
+	f.set_value("team", "slots", slots)
+	f.set_value("team", "order", order)
+	f.save(path)
+
+
+## 讀檔，沒有存檔就用現有的卡自動組一隊。存檔裡不認得的卡（改版拿掉的）會變成空位。
+func load_from(path := SAVE_PATH) -> void:
+	var f := ConfigFile.new()
+	var err := f.load(path)
+	if err != OK:
+		if err != ERR_FILE_NOT_FOUND:
+			DirAccess.copy_absolute(path, path + ".bak")    # 檔案壞了：先留一份，之後存檔會蓋掉原本的
+		auto_build()
+		return
+	var saved_owned: Variant = f.get_value("team", "owned", [])
+	for id in saved_owned if saved_owned is Array else []:
+		if not Rules.card(str(id)).is_empty():
+			owned[str(id)] = true
+	all_open = f.get_value("team", "all_open", false) == true
+	var saved: Variant = f.get_value("team", "slots", {})
+	if not saved is Dictionary:
+		auto_build()
+		return
+	clear()
+	for s: String in all_slots():
+		var id := str(saved.get(s, ""))
+		var c := Rules.card(id)
+		if c.is_empty() or not Rules.fits(c, s):
+			continue
+		if slots_of(id).all(func(other: String) -> bool: return _can_share(c, other, s)):
+			slots[s] = id
+	var o: Variant = f.get_value("team", "order", [])
+	if not o is Array:
+		return
+	var sorted: Array = o.duplicate()
+	sorted.sort()
+	var want: Array = Rules.BAT_SLOTS.duplicate()
+	want.sort()
+	if sorted == want:
+		order.assign(o)

@@ -96,6 +96,13 @@ func fielder(i: int) -> Character:
 	return teams[fielding]["fielders"][i]
 
 
+## 換背號：numbers 是九個棒次，field_numbers 是九個守備位置。
+func set_numbers(team: int, numbers: Array, field_numbers: Array) -> void:
+	teams[team]["numbers"] = numbers
+	for i in 9:
+		(teams[team]["fielders"][i] as Character).set_number(str(field_numbers[i]))
+
+
 func number_of(team: int, slot: int) -> String:
 	return str(teams[team]["numbers"][slot])
 
@@ -238,7 +245,7 @@ func animate_play(play: Dictionary, t: float, delta: float, rate := 1.0) -> void
 			continue
 		var from: Vector3 = m["from"]
 		var to: Vector3 = m["to"]
-		var k: Dictionary = PlaySim.FIELDER[PlaySim.kind_of(i)]
+		var k: Dictionary = PlaySim.fielder_def(i)
 		var total := Vector2(to.x - from.x, to.z - from.z).length()
 		var dist := minf(total, PlaySim.run_dist(t - float(m["start"]), k["vmax"], k["acc"]))
 		var p := from.lerp(to, dist / total) if total > 0.001 else to

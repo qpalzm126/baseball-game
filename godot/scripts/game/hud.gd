@@ -96,6 +96,23 @@ class Meter:
 		draw_string(get_theme_default_font(), Vector2(0, y - 14), "出手時機", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
 
 
+## 投手體力條：過半是綠色，低於一半開始變累（中間有刻度），越低越紅。
+class StaminaBar:
+	extends Control
+	var value := 1.0
+
+	func _draw() -> void:
+		var font := get_theme_default_font()
+		draw_string_outline(font, Vector2(0, 14), "體力", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.85))
+		draw_string(font, Vector2(0, 14), "體力", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.9))
+		var r := Rect2(38, 3, size.x - 38, 12)
+		draw_rect(r, Color(0.03, 0.06, 0.11, 0.8))
+		var c := Color("4ade80") if value > 0.5 else Color("ef4444").lerp(Color("facc15"), value * 2.0)
+		draw_rect(Rect2(r.position, Vector2(r.size.x * value, r.size.y)), c)
+		draw_line(Vector2(r.get_center().x, r.position.y), Vector2(r.get_center().x, r.end.y), Color(1, 1, 1, 0.6), 1.5)
+		draw_rect(r, Color(1, 1, 1, 0.5), false, 1.5)
+
+
 class MomentRing:
 	extends Control
 	const INNER := 30.0
@@ -211,10 +228,18 @@ signal pause_pressed
 signal steal_pressed
 signal power_pressed
 signal bullpen_pressed
+## 在牛棚清單點了一位投手，index 是呼叫 show_bullpen 時給的。
+signal reliever_chosen(index: int)
 signal pickoff_pressed
 signal bunt_pressed
 signal pitch_selected(index: int)
 
+const Radar := preload("res://scripts/game/radar.gd")
+const CardRules := preload("res://scripts/cards/card_rules.gd")
+var _stamina: StaminaBar
+var _radar: Radar
+var _bullpen_panel: PanelContainer
+var _bullpen_box: VBoxContainer
 var reticle: Reticle
 var _meter: Meter
 var _timing: TimingBar
@@ -311,6 +336,17 @@ func _ready() -> void:
 	_matchup_label.add_theme_constant_override("outline_size", 6)
 	_matchup_label.visible = false
 	root.add_child(_matchup_label)
+	_stamina = StaminaBar.new()
+	_stamina.size = Vector2(230, 18)
+	_stamina.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stamina.visible = false
+	root.add_child(_stamina)
+	_radar = Radar.new()
+	_radar.size = Vector2(190, 170)
+	_radar.backdrop = true
+	_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar.visible = false
+	root.add_child(_radar)
 	_line_holder = CenterContainer.new()
 	_line_holder.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_line_holder.offset_top = 120
@@ -496,6 +532,16 @@ func _ready() -> void:
 	_pickoff_button.pressed.connect(func() -> void: pickoff_pressed.emit())
 	_pickoff_button.visible = false
 	root.add_child(_pickoff_button)
+
+	_bullpen_panel = _panel(root)
+	_bullpen_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bullpen_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_bullpen_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_bullpen_panel.z_index = 20
+	_bullpen_box = VBoxContainer.new()
+	_bullpen_box.add_theme_constant_override("separation", 8)
+	_bullpen_panel.add_child(_bullpen_box)
+	_bullpen_panel.visible = false
 
 	_chart = PitchChart.new()
 	_chart.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -868,10 +914,53 @@ func set_pickoff(visible: bool) -> void:
 	_pickoff_button.text = "牽制" if _touch or _portrait else "牽制（F）"
 
 
-## 換投鍵：投手開始累了、而且牛棚還有 left 位投手時顯示。
+## 換投鍵：牛棚還有 left 位投手、可以換的時候顯示。
 func set_bullpen(visible: bool, left: int) -> void:
 	_bullpen_button.visible = visible
 	_bullpen_button.text = "換投（剩 %d）%s" % [left, "" if _touch or _portrait else " C"]
+
+
+func bullpen_open() -> bool:
+	return _bullpen_panel.visible
+
+
+func hide_bullpen() -> void:
+	_bullpen_panel.visible = false
+
+
+## 牛棚清單。items：{"index", "card", "stats"}，點了會發出 reliever_chosen(index)。
+func show_bullpen(items: Array) -> void:
+	for c in _bullpen_box.get_children():
+		_bullpen_box.remove_child(c)
+		c.queue_free()
+	var head := Label.new()
+	head.text = "牛棚：換誰上場？"
+	head.add_theme_font_size_override("font_size", 24)
+	_bullpen_box.add_child(head)
+	for item: Dictionary in items:
+		var card: Dictionary = item["card"]
+		var st: Array = item["stats"]
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(440, 74)
+		b.add_theme_font_size_override("font_size", 19)
+		var grades: Array[String] = []
+		for i in 5:
+			grades.append("%s %s" % [CardRules.Data.PIT_STATS[i], CardRules.grade(st[i])])
+		b.text = "%s　%s　%s\n%s" % [card["name"], "右投" if int(card["hand"]) > 0 else "左投",
+			CardRules.Data.TRAITS[card["trait"]]["name"] if card.has("trait") else "", "　".join(grades)]
+		b.pressed.connect(func() -> void: reliever_chosen.emit(int(item["index"])))
+		_bullpen_box.add_child(b)
+	var cancel := Button.new()
+	cancel.text = "先不換"
+	cancel.focus_mode = Control.FOCUS_NONE
+	cancel.custom_minimum_size = Vector2(0, 48)
+	cancel.pressed.connect(hide_bullpen)
+	_bullpen_box.add_child(cancel)
+	_bullpen_panel.visible = true
+	_bullpen_panel.reset_size()
+	_bullpen_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 
 
 ## 盜壘鍵：can = 現在可以喊盜壘，running = 這一球已經要跑了。
@@ -964,6 +1053,10 @@ func set_game_mode(on: bool) -> void:
 	_game = on
 	_scorebug.visible = on
 	_matchup_label.visible = on
+	_stamina.visible = on
+	if not on:
+		_radar.visible = false
+		hide_bullpen()
 	_top_left.visible = not on
 	_sync_settings_visible()
 	set_role(_pitching)
@@ -979,6 +1072,21 @@ func set_scoreboard(data: Dictionary, matchup: String) -> void:
 	_scorebug.data = data
 	_scorebug.queue_redraw()
 	_matchup_label.text = matchup
+	_matchup_label.reset_size()
+	_stamina.position = _matchup_label.position + Vector2(0, _matchup_label.get_minimum_size().y + 4)
+	_radar.position = _stamina.position + Vector2(0, 28)
+
+
+## 場上投手的體力，1 = 滿的。
+func set_stamina(value: float) -> void:
+	_stamina.value = value
+	_stamina.queue_redraw()
+
+
+## 自己場上球員的能力雷達圖（打擊時是打者，投球時是投手）。直式沒有空間就不顯示。
+func set_radar(names: Array, stats: Array) -> void:
+	_radar.visible = not _portrait
+	_radar.show_stats(names, stats)
 
 
 ## 畫面上方跳出一行短提示（出局、得分），往上飄後消失。同時跳好幾個會往下排。
