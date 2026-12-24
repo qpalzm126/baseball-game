@@ -712,7 +712,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_meter.offset_bottom = _meter.offset_top + 60.0
 	_timing.offset_left = -190.0
 	_timing.offset_right = 190.0
-	_timing.offset_top = _meter.offset_top - 20.0
+	_timing.offset_top = -400.0 if portrait else _meter.offset_top - 20.0    # 直式：放在右下那排按鈕上面
 	_timing.offset_bottom = _timing.offset_top + 58.0
 
 	# 球種選單
@@ -796,6 +796,31 @@ func show_timing(ms: float, perfect_ms: float) -> void:
 	_timing_tween = create_tween().set_ignore_time_scale()
 	_timing_tween.tween_interval(1.5)
 	_timing_tween.tween_property(_timing, "modulate:a", 0.0, 0.3)
+
+
+var _tip: Label
+
+
+## 教練的一句話建議，顯示在揮棒時機條上方。
+func show_tip(text: String) -> void:
+	if _tip == null:
+		_tip = Label.new()
+		_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_tip.add_theme_color_override("font_color", Color("fde68a"))
+		_tip.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_tip.add_theme_constant_override("outline_size", 8)
+		_tip.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_root.add_child(_tip)
+	_tip.text = text
+	_tip.add_theme_font_size_override("font_size", 26 if _portrait else 30)
+	_tip.offset_left = -270.0
+	_tip.offset_right = 270.0
+	_tip.offset_top = _timing.offset_top - 58.0
+	_tip.offset_bottom = _tip.offset_top + 44.0
+	_tip.modulate.a = 1.0
+	var tw := _tip.create_tween().set_ignore_time_scale()
+	tw.tween_interval(1.6)
+	tw.tween_property(_tip, "modulate:a", 0.0, 0.3)
 
 
 func set_pitch_menu_visible(show: bool) -> void:
@@ -1127,6 +1152,7 @@ func popup(text: String, color: Color) -> void:
 	l.add_theme_constant_override("outline_size", 10)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	l.grow_horizontal = Control.GROW_DIRECTION_BOTH    # 長的句子往兩邊延伸，不會偏右
 	l.offset_left = -200
 	l.offset_right = 200
 	var y := (300.0 if _portrait else 150.0) + _popup_y

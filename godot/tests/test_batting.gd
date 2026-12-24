@@ -3,6 +3,7 @@ extends SceneTree
 
 const BattingAssist := preload("res://scripts/game/batting_assist.gd")
 const Extras := preload("res://scripts/game/batting_extras.gd")
+const Coach := preload("res://scripts/game/batting_coach.gd")
 const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
 const BatModel := preload("res://scripts/physics/bat_model.gd")
 
@@ -19,6 +20,7 @@ func _init() -> void:
 	_test_sync()
 	_test_focus()
 	_test_guess()
+	_test_coach()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -118,3 +120,23 @@ func _test_guess() -> void:
 	expect(x.release("FF") == -1 and x.reach < 1.0 and x.power == 1.0, "猜錯比較難打")
 	x.end_pitch()
 	expect(x.reach == 1.0, "下一球恢復正常")
+
+
+func _test_coach() -> void:
+	print("\n[coach]")
+	var c := Coach.new()
+	c.note(true, false)
+	c.note(true, false)
+	expect(c.note(true, false) == 1 and c.level == Coach.START + 1, "三次打得好就加快")
+	var down := 0
+	for i in 60:
+		down += c.note(false, true)
+	expect(c.level == 1 and down == -Coach.START, "一直揮空會放慢，最低等級 1")
+	for i in 100:
+		c.note(true, false)
+	expect(c.level == Coach.LEVELS and is_equal_approx(c.speed(), 1.0), "最高等級是職業球速")
+	expect(Coach.advice(-60.0, 0.0, false, false, false).begins_with("太早"), "太早的建議")
+	expect(Coach.advice(60.0, 0.0, false, false, false).begins_with("太晚"), "太晚的建議")
+	expect(Coach.advice(0.0, 0.1, true, false, false).contains("瞄低") and Coach.advice(0.0, 0.1, false, false, false) == "", "只有自己瞄準才談高低")
+	expect(Coach.advice(-60.0, 0.0, false, true, false).contains("壞球"), "追打壞球先提醒選球")
+	expect(Coach.advice(-60.0, 0.0, false, false, true) == "", "打得好就不囉唆")

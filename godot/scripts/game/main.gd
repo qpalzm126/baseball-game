@@ -24,6 +24,7 @@ const Roster := preload("res://scripts/cards/roster.gd")
 const TeamScreen := preload("res://scripts/game/team_screen.gd")
 const CameraRig := preload("res://scripts/game/camera_rig.gd")
 const BattingExtras := preload("res://scripts/game/batting_extras.gd")
+const BattingCoach := preload("res://scripts/game/batting_coach.gd")
 const BattingAssist := preload("res://scripts/game/batting_assist.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT, REPLAY }
@@ -232,6 +233,8 @@ var show_ring := true          # 時機圈：外圈縮到內圈就是該揮棒�
 var bat_style: int = BattingAssist.Style.LOCK
 var batting := BattingAssist.new()
 var extras := BattingExtras.new()   # 專注力與猜球
+var coach := BattingCoach.new()     # 打擊練習的球速等級與建議
+var swing_late := 0.0               # 這次揮棒比理想晚幾毫秒（校正之後）
 var show_zone := true
 var autoplay := false
 var debug_cam: Array = []   # 截圖除錯用的固定鏡頭
@@ -796,13 +799,14 @@ func _load_batting_prefs() -> void:
 	bat_style = clampi(int(prefs.get_value("batting", "style", BattingAssist.Style.TIMING if touch else BattingAssist.Style.LOCK)), 0, 2)
 	show_ring = bool(prefs.get_value("batting", "ring", true))
 	show_hint = bool(prefs.get_value("batting", "hint", show_hint)) and HINT_ALLOWED[difficulty]
+	coach.level = clampi(int(prefs.get_value("batting", "coach_level", BattingCoach.START)), 1, BattingCoach.LEVELS)
 	batting.sync_ms = clampf(float(prefs.get_value("batting", "sync_ms", 0.0)), -BattingAssist.SYNC_MAX_MS, BattingAssist.SYNC_MAX_MS)
 
 
 func _save_batting_prefs() -> void:
 	if autoplay:
 		return
-	for kv: Array in [["difficulty", difficulty], ["style", bat_style], ["ring", show_ring], ["hint", show_hint], ["sync_ms", batting.sync_ms]]:
+	for kv: Array in [["difficulty", difficulty], ["style", bat_style], ["ring", show_ring], ["hint", show_hint], ["sync_ms", batting.sync_ms], ["coach_level", coach.level]]:
 		prefs.set_value("batting", kv[0], kv[1])
 	prefs.save(SETTINGS_PATH)
 
@@ -1153,7 +1157,7 @@ func _choose_pitch() -> void:
 	if recent_pitches.size() > 3:
 		recent_pitches.pop_front()
 	pitch_def = PitchLibrary.PITCHES[pitch_key]
-	var zone_prob := 0.6
+	var zone_prob := 0.75 if _coaching() else 0.6    # 練習時多投好球
 	if balls == 3:
 		zone_prob = 0.85
 	elif strikes == 2 and balls < 2:
@@ -1174,7 +1178,8 @@ func _choose_pitch() -> void:
 	pitch_target += Vector2(randfn(0.0, miss), randfn(0.0, miss))
 	if force_hbp or (game and randf() < CPU_WILD_INSIDE * (1.0 + tired) * float(mods["control"])):
 		pitch_target = _inside_miss()
-	pitch_mph = float(pitch_def["mph"]) * float(DIFFICULTIES[difficulty]["speed"]) * float(mods["velo"]) * (1.0 - 0.05 * tired) * randf_range(0.985, 1.01)
+	var pace := coach.speed() if _coaching() else float(DIFFICULTIES[difficulty]["speed"])
+	pitch_mph = float(pitch_def["mph"]) * pace * float(mods["velo"]) * (1.0 - 0.05 * tired) * randf_range(0.985, 1.01)
 
 
 ## 失控的內角球：往打者身上跑，高度避開頭部。
@@ -1384,7 +1389,7 @@ func _note_miss_timing() -> void:
 	var parts: Array[String] = []
 	if absf(bat_ms) > 25.0:
 		parts.append("%s %d ms" % ["太晚" if bat_ms > 0 else "太早", absi(roundi(bat_ms))])
-	if absf(dy) > 3.0:
+	if absf(dy) > 3.0 and not (role == Role.BAT and bat_style == BattingAssist.Style.TIMING):    # 抓時機不用自己瞄準
 		parts.append("揮棒位置偏%s %d cm" % ["高" if dy > 0 else "低", absi(roundi(dy))])
 	miss_note = "、".join(parts)
 
@@ -1472,6 +1477,8 @@ func _call_pitch() -> void:
 	result_hold = SWING_MISS_HOLD if swung else TAKE_HOLD
 	if title != "壞球":
 		stats["strike_pitches"] += 1
+	if swung and role == Role.BAT:
+		_coach_swing(false, true)
 	if strikes >= 3:
 		_gain_focus("k")
 	elif title == "壞球":
@@ -1539,8 +1546,8 @@ func _call_pitch() -> void:
 func _try_swing() -> void:
 	if swung or not (state == State.WINDUP or state == State.PITCH):
 		return
-	if role == Role.BAT and bat_style == BattingAssist.Style.TIMING and state == State.WINDUP:
-		return    # 只抓時機的時候，球還沒投出來就點不算揮棒
+	if role == Role.BAT and bat_style != BattingAssist.Style.MANUAL and state == State.WINDUP:
+		return    # 有輔助的時候，球還沒投出來就誤按不算揮棒
 	# 擺觸擊再揮棒（假觸擊真打）：內野已經前壓，強勁滾地球比較容易穿過
 	bunting = false
 	swung = true
@@ -1561,12 +1568,30 @@ func _assist_swing() -> float:
 	var late := (_press_lead() - left) * 1000.0
 	# 慢動作時同樣的反應時間在遊戲裡比較短，不拿來當樣本
 	var fix := (batting.sync_ms if HINT_ALLOWED[difficulty] else 0.0) * Engine.time_scale
+	swing_late = late - fix
 	if not extras.slowing:
 		batting.note_swing(late)
 	if bat_style == BattingAssist.Style.TIMING:
 		var d: Dictionary = DIFFICULTIES[difficulty]
 		aim = BattingAssist.timing_aim(predicted_cross, late - fix, difficulty, _reach(), float(d["lift"]), float(d["square"]), _outside_zone(), randfn(0.0, 1.0))
 	return fix / 1000.0
+
+
+## 打擊練習由教練決定球速；自動對戰（量測難度）照難度走。
+func _coaching() -> bool:
+	return kind == GameKind.BAT_PRACTICE and not autoplay
+
+
+func _coach_swing(good: bool, miss: bool) -> void:
+	if not _coaching() or bunt_play:
+		return
+	var tip := BattingCoach.advice(swing_late, aim.y - predicted_cross.y, bat_style != BattingAssist.Style.TIMING, _outside_zone() > 0.0, good)
+	if tip != "":
+		hud.show_tip(tip)
+	var change := coach.note(good, miss)
+	if change != 0:
+		hud.popup("球速%s！　等級 %d" % ["加快" if change > 0 else "放慢", coach.level], Color("86efac") if change > 0 else Color("93c5fd"))
+		_save_batting_prefs()
 
 
 func _press_lead() -> float:
@@ -1887,6 +1912,7 @@ func _finish_play() -> void:
 	if kind == GameKind.DERBY:
 		_derby_pitch_done(true, play["result"] == "hr")
 		return
+	_coach_swing(play["result"] != "foul" and float(hit["ev"]) > BattingCoach.GOOD_EV, false)
 	var r: String = play["result"]
 	var title: String = play["desc"]
 	var sub: String = play.get("sub", "")
@@ -2682,7 +2708,7 @@ func _refresh_hud() -> void:
 			items.append(_my_pitch(k))
 		hud.set_pitch_menu(items, sel_pitch)
 	else:
-		hud.set_settings("難度：%s　%s　對 %s\n站位：%s\n打擊方式：%s" % [DIFFICULTIES[difficulty]["name"], "右打" if batter_side > 0 else "左打", "右投" if pitcher_hand > 0 else "左投", _stance_text(), BattingAssist.STYLE_NAMES[bat_style]])
+		hud.set_settings("難度：%s　%s　對 %s\n站位：%s\n打擊方式：%s" % [DIFFICULTIES[difficulty]["name"] + ("　球速等級 %d / %d" % [coach.level, BattingCoach.LEVELS] if _coaching() else ""), "右打" if batter_side > 0 else "左打", "右投" if pitcher_hand > 0 else "左投", _stance_text(), BattingAssist.STYLE_NAMES[bat_style]])
 
 
 # ---------------------------------------------------------------- 輸入
