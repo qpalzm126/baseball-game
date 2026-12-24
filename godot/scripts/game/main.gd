@@ -31,6 +31,7 @@ enum GameKind { GAME, BAT_PRACTICE, PITCH_PRACTICE, DERBY }
 ## 全壘打大賽：沒打成全壘打的揮棒都算出局，幾個出局結束。
 const DERBY_OUTS := 10
 const RECORDS_PATH := "user://records.cfg"
+const SETTINGS_PATH := "user://settings.cfg"
 enum Role { BAT, PITCH }
 ## 目前用哪一種鏡頭。換鏡頭時如果要轉很大的角度就直接切（見 _update_camera）。
 enum Shot { MENU, PLATE, THROW, FOLLOW, HR_WIDE, REPLAY }
@@ -274,6 +275,8 @@ var derby_hr := 0
 var derby_outs := 0
 var derby_longest := 0.0
 var records := ConfigFile.new()
+var prefs := ConfigFile.new()
+var background_sound := true     # 觀眾聲、歡呼與風琴；記在 SETTINGS_PATH
 
 # 擊出去的球：PlaySim 算好的整個 play 與播放時間
 var hit := {}
@@ -372,6 +375,8 @@ func _ready() -> void:
 	randomize()
 	rng.randomize()
 	records.load(RECORDS_PATH)
+	prefs.load(SETTINGS_PATH)
+	background_sound = bool(prefs.get_value("audio", "background", true))
 	roster.load_from()
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--autoplay":
@@ -438,6 +443,7 @@ func _ready() -> void:
 	_build_bat()
 	sfx = Sfx.new()
 	add_child(sfx)
+	sfx.set_background_enabled(background_sound)
 	hud = Hud.new()
 	add_child(hud)
 	trail = Trail.new()
@@ -750,7 +756,16 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 			innings = int(value)
 		"opponent":
 			opponent = int(value)
+		"background_sound":
+			_set_background_sound(bool(value))
 	_refresh_hud()
+
+
+func _set_background_sound(on: bool) -> void:
+	background_sound = on
+	sfx.set_background_enabled(on)
+	prefs.set_value("audio", "background", on)
+	prefs.save(SETTINGS_PATH)
 
 
 # ---------------------------------------------------------------- 建立場景
@@ -2512,7 +2527,7 @@ func _refresh_hud() -> void:
 	if menu:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
-		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "hint": show_hint})
+		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "hint": show_hint, "background_sound": background_sound})
 	if role == Role.PITCH:
 		var who := "投球模式" if game == null else "比賽　%d 局%s　你在守備" % [game.inning, "上" if game.top else "下"]
 		hud.set_settings("%s　難度：%s\n你是%s　對 %s打者" % [who, DIFFICULTIES[difficulty]["name"], "右投" if pitcher_hand > 0 else "左投", "右打" if batter_side > 0 else "左打"])
@@ -2532,6 +2547,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pause()
 		elif mode == Mode.PAUSED:
 			_resume()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
+		_set_background_sound(not background_sound)
+		if mode == Mode.PLAY:
+			hud.popup("背景音效：%s" % ("開" if background_sound else "關"), Color("e5e7eb"))
+		_refresh_hud()
 		return
 	if mode != Mode.PLAY:
 		return

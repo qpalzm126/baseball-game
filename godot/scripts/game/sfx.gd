@@ -3,6 +3,8 @@ extends Node
 ## 擊球聲（依擊球品質從清脆「鏗」到悶悶的「咚」）、捕手手套、揮棒風聲、觀眾背景聲與歡呼。
 
 const RATE := 44100
+## 觀眾聲、歡呼與風琴走這條匯流排，可以整組靜音，不影響擊球、手套等音效。
+const BACKGROUND_BUS := &"Background"
 
 var _crack_good: AudioStreamWAV
 var _crack_ok: AudioStreamWAV
@@ -21,6 +23,9 @@ var _cheer_tween: Tween
 
 
 func _ready() -> void:
+	if AudioServer.get_bus_index(BACKGROUND_BUS) < 0:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, BACKGROUND_BUS)
 	_crack_good = _make_crack(1.0)
 	_crack_ok = _make_crack(0.5)
 	_crack_bad = _make_crack(0.1)
@@ -37,24 +42,32 @@ func _ready() -> void:
 	_crowd_player = AudioStreamPlayer.new()
 	_crowd_player.stream = _crowd
 	_crowd_player.volume_db = -20.0
+	_crowd_player.bus = BACKGROUND_BUS
 	add_child(_crowd_player)
 	_crowd_player.play()
 	_cheer_player = AudioStreamPlayer.new()
 	_cheer_player.stream = _crowd
 	_cheer_player.pitch_scale = 1.25
 	_cheer_player.volume_db = -60.0
+	_cheer_player.bus = BACKGROUND_BUS
 	add_child(_cheer_player)
 
 
-func _play(stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> void:
+func set_background_enabled(on: bool) -> void:
+	AudioServer.set_bus_mute(AudioServer.get_bus_index(BACKGROUND_BUS), not on)
+
+
+func _play(stream: AudioStream, volume_db := 0.0, pitch := 1.0, bus := &"Master") -> void:
 	for p in _players:
 		if not p.playing:
 			p.stream = stream
+			p.bus = bus
 			p.volume_db = volume_db
 			p.pitch_scale = pitch
 			p.play()
 			return
 	_players[0].stream = stream
+	_players[0].bus = bus
 	_players[0].play()
 
 
@@ -107,7 +120,7 @@ func firework(distance: float) -> void:
 
 ## 球場風琴的「Charge!」，奏完觀眾跟著喊。
 func charge() -> void:
-	_play(_charge, -7.0)
+	_play(_charge, -7.0, 1.0, BACKGROUND_BUS)
 	get_tree().create_timer(1.45).timeout.connect(func() -> void: cheer(0.75, 0.5))
 
 
