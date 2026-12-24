@@ -44,10 +44,23 @@
 
 <https://qpalzm126.github.io/baseball-game/>（用電腦的 Chrome、Edge 或 Firefox 開最順）
 
-手機也能玩：直拿時會切換成直式介面（字比較大、鏡頭往下壓讓好球帶在畫面中間），按住畫面拖曳是瞄準、手指放開的瞬間揮棒；瞄準框在手指上方一段距離，不會被手指擋住，右上的「暫停」可以換難度、左右打與投手；投球模式點左下的清單選球種。
+手機也能玩：直拿時會切換成直式介面（字比較大、鏡頭往下壓讓好球帶在畫面中間），打擊預設是「抓時機」，外圈縮到內圈的瞬間點一下就揮棒；換成其他打擊方式時，按住畫面拖曳是瞄準、手指放開的瞬間揮棒，右上的「暫停」可以換打擊方式、難度、左右打與投手；投球模式點左下的清單選球種。
 
 每次推到 `main` 或 `claude/project-thread-ifi91e`，GitHub Actions（`.github/workflows/deploy-web.yml`）會自動匯出 Web 版並更新 `gh-pages` 分支。
 匯出時關閉了多執行緒，所以 GitHub Pages 不需要額外的 COOP/COEP 標頭也能跑。網頁版用的是 Compatibility 渲染器，畫面會比桌面版的 Forward+ 稍微簡單一點。
+
+## 打擊方式
+
+主選單和暫停選單都能換，也可以按 T。選擇會記住。
+
+| 打擊方式 | 你要做的事 | 特性 |
+| --- | --- | --- |
+| 抓時機（手機預設） | 只要按對時間 | 準星自己跟球。早了是滾地球、晚了是高飛球，追打壞球會揮空 |
+| 輔助瞄準（滑鼠預設） | 大概指到球的附近，再按對時間 | 球進來時準星會往球靠：輕鬆靠很多、職業只靠一點，壞球只幫一半 |
+| 手動 | 自己瞄準、自己抓時機 | 完全沒有輔助 |
+
+- **時機圈**：外圈縮到內圈的瞬間就是該按下去的時間（已經把揮棒需要的時間算進去）。輕鬆和標準難度提供。
+- **自動校正**：手機和藍牙裝置常常固定慢幾十毫秒。遊戲會看你最近 16 次揮棒，如果固定偏早或偏晚就自動補回來（最多 45 毫秒）。忽早忽晚不會被校正，職業難度也不校正。
 
 ## 操作
 
@@ -60,7 +73,8 @@
 | X | 回到預設站位 |
 | B | 換左右打（比賽中只換這個打席） |
 | P | 換左右投（練習模式） |
-| H | 顯示進壘點提示（輕鬆預設開、標準預設關，職業不提供） |
+| T | 換打擊方式：抓時機／輔助瞄準／手動 |
+| H | 換打擊提示：關／時機圈／進壘點／都開（職業不提供）。進壘點金色是好球、藍色是壞球 |
 | Z | 顯示 / 隱藏好球帶 |
 | E / 右鍵 | 擺出／收回觸擊（手機點「觸擊」）。準星的高度要對準來球，準星往左右放決定點向三壘或一壘；兩好球觸擊界外算三振。擺觸擊再按空白鍵揮棒＝假觸擊真打 |
 | F | 比賽中投球時牽制壘上跑者（手機點右邊的「牽制」）；牽制過的電腦跑者比較不敢盜壘 |
@@ -107,6 +121,7 @@ scripts/cards/     球員卡，不依賴場景
   roster.gd          玩家的收藏與陣容、自動編隊、賽後選卡、存檔
 scripts/game/      遊戲層
   main.gd            狀態機（等待 → 投球動作 → 飛行 → 擊出 → 結果 → 重播）、鏡頭、輸入、AI 打者與投手
+  batting_assist.gd  打擊方式、時機圈的時間點、自動校正
   camera_rig.gd      鏡頭的平滑移動與追球（轉速有上限，不會亂轉）
   squad.gd           兩隊 26 名球員的擺位與動作播放
   team_screen.gd     組隊畫面與賽後選卡
@@ -124,6 +139,7 @@ tests/test_physics.gd    物理測試
 tests/test_play_sim.gd   守備與跑壘測試
 tests/test_cards.gd      球員卡與組隊規則測試
 tests/test_camera.gd     追球鏡頭測試
+tests/test_batting.gd    打擊輔助測試
 ```
 
 ## 測試
@@ -133,6 +149,7 @@ godot --headless --path godot -s res://tests/test_physics.gd
 godot --headless --path godot -s res://tests/test_play_sim.gd
 godot --headless --path godot -s res://tests/test_cards.gd
 godot --headless --path godot -s res://tests/test_camera.gd
+godot --headless --path godot -s res://tests/test_batting.gd
 ```
 
 `test_physics` 檢查各球種能投進目標位置、飛行時間與位移、擊球飛行距離，以及「早拉晚推、打上半部是滾地球」等擊球行為。
@@ -142,6 +159,12 @@ godot --headless --path godot -s res://tests/test_camera.gd
 
 ```bash
 godot --headless --path godot --fixed-fps 60 --quit-after 40000 -- --autoplay
+```
+
+量測打擊難度（模擬玩家：時機誤差 70 ms、瞄準誤差 14 cm、看球誤差 14 cm、不會瞄下緣、固定晚按 40 ms；`--style=` 0 抓時機、1 輔助瞄準、2 手動）：
+
+```bash
+godot --headless --path godot --fixed-fps 60 --quit-after 20000 -- --autoplay --role=bat --difficulty=1 --style=1 --bot=70,14,14,0,40
 ```
 
 ## 中文字型

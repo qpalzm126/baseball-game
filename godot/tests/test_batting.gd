@@ -1,0 +1,85 @@
+extends SceneTree
+## 打擊輔助的自動測試。執行：godot --headless --path godot -s res://tests/test_batting.gd
+
+const BattingAssist := preload("res://scripts/game/batting_assist.gd")
+const BatModel := preload("res://scripts/physics/bat_model.gd")
+
+const TARGET := Vector3(0.1, 0.7, 0.0)
+const ZONE := Vector3(0.216, 0.48, 1.07)
+
+var failures := 0
+
+
+func _init() -> void:
+	_test_press_lead()
+	_test_guide()
+	_test_timing_aim()
+	_test_sync()
+	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
+	quit(1 if failures > 0 else 0)
+
+
+func expect(ok: bool, what: String) -> void:
+	if not ok:
+		failures += 1
+	print("  %s %s" % ["ok  " if ok else "FAIL", what])
+
+
+## 時機圈說「現在按」的那一刻揮棒，球到擊球點時球棒要剛好正對投手。
+func _test_press_lead() -> void:
+	print("\n[press lead]")
+	for sc: float in [0.72, 0.86, 1.0]:
+		var bat := BatModel.new()
+		bat.swing_scale = sc
+		bat.start(TARGET, 1)
+		bat.advance(BattingAssist.press_lead(sc))
+		expect(absf(bat.theta()) < 0.001, "揮棒速度 %.2f：到點時球棒正對投手" % sc)
+
+
+func _test_guide() -> void:
+	print("\n[guide]")
+	var raw := Vector3(-0.1, 0.8, 0.0)
+	var S := BattingAssist.Style
+	expect(BattingAssist.guide(S.MANUAL, raw, TARGET, 1.0, 0, 0.0) == raw, "手動：準星不會自己動")
+	expect(BattingAssist.guide(S.LOCK, raw, TARGET, 0.0, 0, 0.0) == raw, "輔助瞄準：剛出手時還沒開始靠")
+	expect(BattingAssist.guide(S.TIMING, raw, TARGET, 1.0, 0, 0.0).is_equal_approx(TARGET), "抓時機：揮棒時準星在球上")
+	var gap := func(d: int, out: float) -> float:
+		return BattingAssist.guide(S.LOCK, raw, TARGET, 1.0, d, out).distance_to(TARGET)
+	expect(gap.call(0, 0.0) < gap.call(1, 0.0) and gap.call(1, 0.0) < gap.call(2, 0.0), "輔助瞄準：難度越低靠得越近")
+	expect(gap.call(1, 0.1) > gap.call(1, 0.0), "輔助瞄準：壞球幫得比較少")
+	var far := TARGET + Vector3(0.6, 0.0, 0.0)
+	expect(BattingAssist.guide(S.LOCK, far, TARGET, 1.0, 0, 0.0).is_equal_approx(far), "輔助瞄準：差太遠就不幫")
+
+
+func _test_timing_aim() -> void:
+	print("\n[timing aim]")
+	var reach := 0.12
+	var at := func(late: float, out: float) -> float:
+		return TARGET.y - BattingAssist.timing_aim(TARGET, late, 1, reach, 0.1, 0.68, out, 0.0).y
+	expect(at.call(-50.0, 0.0) < 0.0, "早了：球棒在球上面（滾地球）")
+	expect(at.call(50.0, 0.0) > at.call(0.0, 0.0), "晚了：球棒更低（高飛球）")
+	expect(absf(at.call(120.0, 0.0)) < reach, "好球不會因為高度揮空")
+	expect(absf(at.call(0.0, 0.12)) > reach, "追打離好球帶很遠的球會揮空")
+	expect(BattingAssist.outside(Vector3(0.0, 0.8, 0.0), ZONE) == 0.0, "好球帶內的距離是 0")
+	expect(absf(BattingAssist.outside(Vector3(0.0, 1.07 + 0.0366 + 0.1, 0.0), ZONE) - 0.1) < 0.001, "偏高 10 公分")
+
+
+func _test_sync() -> void:
+	print("\n[timing sync]")
+	var a := BattingAssist.new()
+	for i in 5:
+		a.note_swing(40.0)
+	expect(a.sync_ms == 0.0, "揮棒次數太少先不校正")
+	for i in 11:
+		a.note_swing(40.0 + (5.0 if i % 2 == 0 else -5.0))
+	expect(a.sync_ms > 33.0 and a.sync_ms <= 40.0, "固定晚 40 ms 會被校正（%.0f）" % a.sync_ms)
+	for i in 16:
+		a.note_swing(400.0)
+	expect(a.sync_ms > 33.0, "差太多的揮棒不列入")
+	var b := BattingAssist.new()
+	for i in 16:
+		b.note_swing(60.0 if i % 2 == 0 else -50.0)
+	expect(b.sync_ms == 0.0, "忽早忽晚的人不亂校正")
+	for i in 16:
+		b.note_swing(120.0)
+	expect(b.sync_ms <= BattingAssist.SYNC_MAX_MS, "校正有上限")
