@@ -40,6 +40,10 @@ const MIN_REACT := 0.22
 ## 捕手處理滾地球（觸擊）要先從蹲姿站起來、拿掉面罩。
 const CATCHER_RISE := 0.4
 const DIVE_REACH := 1.7
+## 補壘的人比處理球的人晚這麼久起跑；接到球之後決定自己踩壘，到起跑要這麼久。
+const COVER_DELAY := 0.1
+const CARRY_DELAY := 0.25
+const YIELD_DIST := 4.0
 const DIVE_CATCH := 0.42
 ## 高飛球伸手跳起來能接到的高度、滾地球能處理的高度。
 const CATCH_HEIGHT := 2.45
@@ -550,7 +554,7 @@ static func pickoff_play(bases: Array[int], base: int, side: int, rng: RandomNum
 		"fielder": P, "field_time": 0.0, "field_index": 0, "field_pos": from_pos, "ball_end": 0,
 		"dive": false, "dropped": -1, "error": result == "pickoff_error",
 		"moves": [{"fielder": P, "from": fielders[P], "to": fielders[P], "start": 0.0, "arrive": 0.0, "role": "field"},
-			_move(cover, fielders[cover], cover_at, -1.0, "cover")],
+			_cover_by(cover, fielders[cover], cover_at, -1.0, t1)],
 		"throws": [{"from": from_pos, "to": target, "t0": t0, "t1": t1, "by": P, "to_fielder": cover}],
 		"runners": runners, "outs": outs, "runs": 0, "bases_after": after,
 		"result": result, "desc": desc, "sub": "", "notation": "PO", "hit": false,
@@ -601,7 +605,7 @@ static func steal_play(bases: Array[int], from: int, start: float, side: int, ca
 	after[from - 1] = -1
 	if not out:
 		after[to - 1] = bases[from - 1]
-	var cover_move := _move(cover, fielders[cover], cover_at, -0.4, "cover")
+	var cover_move := _cover_by(cover, fielders[cover], cover_at, -0.4, t1)
 	var catcher_move := {"fielder": C, "from": fielders[C], "to": fielders[C], "start": 0.0, "arrive": 0.0, "role": "field"}
 	var base_name := "二壘" if to == 2 else "三壘"
 	return {
@@ -678,19 +682,69 @@ static func _last_arrival(runners: Array) -> float:
 	return t
 
 
-## 誰去補哪個壘：處理球的人以外，一壘手補一壘（他去接球就換投手）、二游看球往哪邊決定誰補二壘、
-## 三壘手補三壘（他去接球就由游擊補）、捕手守本壘。
-static func _coverage(fielder: int, spray: float) -> Array[int]:
-	var cov: Array[int] = [C, B1, SS if spray > 0.0 else B2, B3]
-	if fielder == B1:
-		cov[1] = P
-	if fielder == cov[2]:
-		cov[2] = B2 if cov[2] == SS else SS
-	if fielder == B3:
-		cov[3] = SS if cov[2] != SS else P
-	if fielder == C:
-		cov[0] = P
+## 誰去補哪個壘（索引 0 = 本壘），一個人只補一個壘。平常一壘手補一壘、二游看球往哪邊決定誰補二壘、三壘手補三壘、
+## 捕手守本壘；busy 是去處理球或正趴在地上的人，他的壘由名單上的下一個人補（例如一壘手去接球就換投手）。
+static func _coverage(busy: Array, spray: float) -> Array[int]:
+	var mid := [SS, B2] if spray > 0.0 else [B2, SS]
+	var lists := {1: [B1, P, B2], 2: mid + [P], 0: [C, P, B1], 3: [B3, SS, P, B2]}
+	var cov: Array[int] = [-1, -1, -1, -1]
+	for b: int in lists:
+		for who: int in lists[b] + [B2, SS, P, B1, B3, C]:
+			if not busy.has(who) and not cov.has(who):
+				cov[b] = who
+				break
 	return cov
+
+
+## 補壘的人站的位置：壘包靠內野的那一側。
+static func _cover_spot(base: int) -> Vector3:
+	var b := base % 4
+	var bp := base_pos(b)
+	return bp + ((Vector3(0, 0, -19.4) - bp).normalized() * 0.6 if b != 0 else Vector3(0, 0, -0.6))
+
+
+## 補壘的人什麼時候跑到壘上。
+static func _cover_time(play: Dictionary, who: int, base: int) -> float:
+	return float(_move(who, (play["fielders"] as Array[Vector3])[who], _cover_spot(base), COVER_DELAY, "cover")["arrive"])
+
+
+## 處理球的野手停下來的位置：球前面一點，讓伸出去的手套剛好碰到球。
+static func _field_spot(play: Dictionary) -> Vector3:
+	var f: int = play["fielder"]
+	var q: Vector3 = play["field_pos"]
+	var from: Vector3 = (play["after_drop"] if f == int(play["dropped"]) else play["fielders"])[f]
+	var back := Vector3(from.x - q.x, 0.0, from.z - q.z)
+	return Vector3(q.x, 0.0, q.z) + back.normalized() * minf(float(fielder_def(f)["reach"]) * 0.6, back.length())
+
+
+## 野手 f 在 field_time 拿到球、最快 release 出手，球要怎麼到 base 壘：傳給補位的人，或自己跑去踩壘（carry）比較快就自己踩。
+## 補位的人還沒到就先抓著球，算準他踩到壘的時候球剛好到。回傳 {"t": 球到壘的時間, "t0": 出手（或起跑）的時間, "carry"}。
+static func _ball_to_base(play: Dictionary, f: int, base: int, release: float) -> Dictionary:
+	var k: Dictionary = fielder_def(f)
+	var flight := throw_time(play["field_pos"], base_pos(base), k["throw"])
+	var t := maxf(release + flight, _cover_time(play, play["cover"][base % 4], base))
+	if f <= SS:
+		var spot := _field_spot(play)
+		var go := release - float(k["transfer"]) + CARRY_DELAY
+		var d := spot.distance_to(_cover_spot(base))
+		var on_foot := go + run_time(d, k["vmax"], k["acc"])
+		if on_foot <= t:
+			return {"t": on_foot, "t0": go, "carry": true}
+	return {"t": t, "t0": t - flight, "carry": false}
+
+
+## 牽制與盜壘的補位：平常在 delay 起跑，來不及在 by 之前到就提早起跑（跟投手套好的暗號、看到跑者動就跟著動）。
+static func _cover_by(who: int, from: Vector3, to: Vector3, delay: float, by: float) -> Dictionary:
+	var m := _move(who, from, to, delay, "cover")
+	var late := maxf(0.0, float(m["arrive"]) - by)
+	m["start"] -= late
+	m["arrive"] -= late
+	return m
+
+
+## 自己踩壘的跑位紀錄。
+static func _carry_move(play: Dictionary, base: int, way: Dictionary) -> Dictionary:
+	return {"fielder": play["fielder"], "from": _field_spot(play), "to": _cover_spot(base), "start": way["t0"], "arrive": way["t"], "role": "carry"}
 
 
 static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], batter: int, outs: int, path: Dictionary, la: float, steal := {}) -> void:
@@ -723,10 +777,13 @@ static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 	var throw_target := -1
 	var sb: int = int(steal["from"]) - 1 if not steal.is_empty() else -1
 	var doubled_off := false
+	var release := t + float(k["transfer"])
+	var cov := _coverage([f], 0.0)
+	play["cover"] = cov
 	if sb >= 0:
 		# 盜壘中的跑者看到球被接要折返原壘，球先回到就是雙殺
 		var back := _back_run(bases[sb], sb + 1, steal, minf(t, 1.0))
-		var ball_back := t + float(k["transfer"]) + throw_time(q, base_pos(sb + 1), k["throw"]) + TAG_TIME
+		var ball_back: float = _ball_to_base(play, f, sb + 1, release)["t"] + TAG_TIME
 		if outs + 1 < 3 and ball_back < float(back["arrive"]):
 			back["out"] = true
 			back["out_time"] = ball_back
@@ -753,7 +810,7 @@ static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 				continue
 			var next: int = b + 2   # 壘號：一壘上的跑者下一個是二壘
 			var r_t := _arrive(b + 1, next, t, 0.0, bases[b])
-			var b_t := t + float(k["transfer"]) + throw_time(q, base_pos(next), k["throw"])
+			var b_t: float = _ball_to_base(play, f, next, release)["t"]
 			if next < blocked and r_t + SAFE_MARGIN < b_t and f >= LF and not dive:
 				runners.append(_run(bases[b], b + 1, next, t, 0.0))
 				after[b] = -1
@@ -787,16 +844,24 @@ static func _fly_out(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		play["result"] = "dp"
 		play["desc"] = "%s接殺雙殺" % POS_NAMES[f]
 		play["sub"] = "盜壘的跑者來不及回壘"
-	var to_base := throw_target if throw_target > 0 else 2
-	var cov := _coverage(f, 0.0)
-	var receiver := cov[to_base % 4]
-	var t0 := t + float(k["transfer"])
-	var tgt := base_pos(to_base) + Vector3(0, 1.2, 0)
-	if f <= SS:
-		receiver = P
-		tgt = (play["fielders"] as Array[Vector3])[P] + Vector3(0, 1.2, 0)
-	play["throws"] = [{"from": q, "to": tgt, "t0": t0, "t1": t0 + throw_time(q, tgt, k["throw"]), "by": f, "to_fielder": receiver}]
-	play["cover"] = cov
+	var t0 := release
+	if f <= SS and not doubled_off:
+		# 內野接殺：回傳給留在投手丘的投手；投手自己接到就不用傳
+		if f != P:
+			cov = _coverage([f, P], 0.0)
+			play["cover"] = cov
+			var mound: Vector3 = (play["fielders"] as Array[Vector3])[P]
+			var tgt := mound + Vector3(0, 1.2, 0)
+			play["moves"] = [_move(P, mound, mound, COVER_DELAY, "cover")]
+			play["throws"] = [{"from": q, "to": tgt, "t0": t0, "t1": t0 + throw_time(q, tgt, k["throw"]), "by": f, "to_fielder": P}]
+	else:
+		var to_base := throw_target if throw_target > 0 else 2
+		var way := _ball_to_base(play, f, to_base, release)
+		t0 = way["t0"]
+		if way["carry"]:
+			play["moves"] = [_carry_move(play, to_base, way)]
+		else:
+			play["throws"] = [{"from": q, "to": base_pos(to_base) + Vector3(0, 1.2, 0), "t0": t0, "t1": way["t"], "by": f, "to_fielder": cov[to_base % 4]}]
 	play["end_time"] = maxf(t0 + 1.6, _last_arrival(runners) + 0.6)
 
 
@@ -847,9 +912,8 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 	play["field_index"] = i
 	play["field_pos"] = q
 	play["ball_end"] = i
-	var cov := _coverage(f, spray)
+	var cov := _coverage([f, play["dropped"]], spray)
 	play["cover"] = cov
-	var throw_speed: float = k["throw"]
 	var release := t + transfer
 
 	# 每個跑者：出發時間與離壘距離。兩出局或被迫進壘的跑者一打出去就跑；
@@ -861,7 +925,7 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 	var leads: Array[float] = jumps["leads"]
 
 	var ball_at := func(base: int) -> float:
-		return release + throw_time(q, base_pos(base), throw_speed)
+		return _ball_to_base(play, f, base, release)["t"]
 	var runner_at := func(from: int, to: int) -> float:
 		if from == 0:
 			return _arrive(0, to, batter_delay, 0.0, batter)
@@ -899,30 +963,41 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		if target < 0 and not bobble:
 			target = 1
 			target_from = 0
-		var t_first: float = ball_at.call(target) if target > 0 else -1.0
+		var way := _ball_to_base(play, f, target, release) if target > 0 else {"t": -1.0, "t0": -1.0, "carry": false}
+		var t_first: float = way["t"]
+		var carry: bool = way["carry"]
 		var jitter := rng.randf_range(-INFIELD_JITTER, INFIELD_JITTER)
+		if carry or target != 1:
+			jitter = 0.0    # 自己踩壘沒有傳球誤差；封殺前面的跑者有把握才傳，不受誤差影響
 		# 只有傳一壘才會真的來不及；封殺前面的跑者是有把握（out_margin）才傳的
-		if target == 1 and absf(t_first - runner_at.call(target_from, target)) < CLOSE_INFIELD:
-			play["throw_moment"] = {"t": release, "fielder": f}
+		if target == 1 and not carry and absf(t_first - runner_at.call(target_from, target)) < CLOSE_INFIELD:
+			play["throw_moment"] = {"t": way["t0"], "fielder": f}
 			if force.has("throw"):
 				jitter = -CLOSE_INFIELD if force["throw"] else CLOSE_INFIELD
-		var target_out: bool = target > 0 and t_first + jitter < runner_at.call(target_from, target)
+		# 球真正到壘的時間含傳球誤差，畫面照這個時間播，誰先到才會跟判定一致
+		if target > 0:
+			t_first = maxf(t_first + jitter, float(way["t0"]) + 0.05)
+		var target_out: bool = target > 0 and t_first < runner_at.call(target_from, target)
 		var dp := false
 		var dp_time := -1.0
 		if target_out and target >= 2 and outs + 1 < 3:
-			var relay_from := cov[target % 4]
-			var t_relay := t_first + 0.4 + throw_time(base_pos(target), base_pos(1), 32.0)
+			var relay_from := f if carry else cov[target % 4]
+			var relay_flight := throw_time(base_pos(target), base_pos(1), 32.0)
+			var t_relay := maxf(t_first + 0.4 + relay_flight, _cover_time(play, cov[1], 1))
+			var t_turn := t_relay - relay_flight
 			if not play.has("throw_moment") and absf(t_relay - runner_at.call(0, 1)) < CLOSE_DP:
-				play["throw_moment"] = {"t": t_first + 0.4, "fielder": relay_from}
+				play["throw_moment"] = {"t": t_turn, "fielder": relay_from}
 				if force.has("throw"):
 					t_relay = runner_at.call(0, 1) + (-0.05 if force["throw"] else 0.05)
 			if t_relay < runner_at.call(0, 1):
 				dp = true
 				dp_time = t_relay
 				throws.append({"from": base_pos(target) + Vector3(0, 1.2, 0), "to": base_pos(1) + Vector3(0, 1.2, 0),
-					"t0": t_first + 0.4, "t1": t_relay, "by": relay_from, "to_fielder": cov[1]})
-		if target > 0:
-			throws.push_front({"from": q + Vector3(0, 1.0, 0), "to": base_pos(target) + Vector3(0, 1.2, 0), "t0": release,
+					"t0": t_turn, "t1": t_relay, "by": relay_from, "to_fielder": cov[1]})
+		if carry:
+			(play["moves"] as Array).append(_carry_move(play, target, way))
+		elif target > 0:
+			throws.push_front({"from": q + Vector3(0, 1.0, 0), "to": base_pos(target) + Vector3(0, 1.2, 0), "t0": way["t0"],
 				"t1": t_first, "by": f, "to_fielder": cov[target % 4]})
 		# 球傳去別的壘之後，其他跑者要再被傳殺得多花一段時間
 		var threat_at := func(x: int) -> float:
@@ -961,17 +1036,19 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 		if dp:
 			result = "dp"
 			desc = "雙殺打"
-			notation = "%d-%d-%d" % [f + 1, cov[target % 4] + 1, cov[1] + 1]
+			notation = "%d-%d" % [f + 1, cov[1] + 1] if carry else "%d-%d-%d" % [f + 1, cov[target % 4] + 1, cov[1] + 1]
 			sub = "%s滾地球 %s" % [POS_NAMES[f], notation]
 		elif target == 1 and target_out:
 			result = "out"
 			desc = "%s滾地球出局" % POS_NAMES[f]
-			notation = "%d-%d" % [f + 1, cov[1] + 1]
+			notation = "%dU" % (f + 1) if carry else "%d-%d" % [f + 1, cov[1] + 1]
+			if carry:
+				sub = "%s自己踩壘" % POS_NAMES[f]
 		elif target > 1 and target_out:
 			result = "fc"
 			desc = "野手選擇"
-			notation = "%d-%d" % [f + 1, cov[target % 4] + 1]
-			sub = "%s傳%s封殺" % [POS_NAMES[f], ["", "一壘", "二壘", "三壘", "本壘"][target]]
+			notation = "%dU" % (f + 1) if carry else "%d-%d" % [f + 1, cov[target % 4] + 1]
+			sub = ("%s自己踩%s封殺" if carry else "%s傳%s封殺") % [POS_NAMES[f], ["", "一壘", "二壘", "三壘", "本壘"][target]]
 		elif bobble:
 			result = "error"
 			desc = "失誤上壘"
@@ -1019,18 +1096,22 @@ static func _fielded(play: Dictionary, catch: Dictionary, bases: Array[int], bat
 			limit = 5 if to >= 4 else to
 		# 外野回傳：有人衝就傳那個壘，否則傳到領先跑者要去的壘（只有打者就傳二壘）
 		var throw_base := risky_target if risky >= 0 else clampi(int(plan[0]["to"]), 2, 4)
-		var t_throw: float = ball_at.call(throw_base)
-		throws.append({"from": q + Vector3(0, 1.4, 0), "to": base_pos(throw_base) + Vector3(0, 1.2, 0), "t0": release,
+		var back_way := _ball_to_base(play, f, throw_base, release)
+		var t_throw: float = back_way["t"]
+		throws.append({"from": q + Vector3(0, 1.4, 0), "to": base_pos(throw_base) + Vector3(0, 1.2, 0), "t0": back_way["t0"],
 			"t1": t_throw, "by": f, "to_fielder": cov[throw_base % 4]})
 		for p in plan:
 			var r := _run(p["id"], p["from"], p["to"], p["start"], p["lead"])
 			if p["from"] == risky:
 				var jitter := rng.randf_range(-OUTFIELD_JITTER, OUTFIELD_JITTER) - rng.randf_range(0.0, RUSHED_THROW_LOSS)
 				if absf(float(r["arrive"]) - t_throw) < CLOSE_OUTFIELD:
-					play["throw_moment"] = {"t": release, "fielder": f}
+					play["throw_moment"] = {"t": back_way["t0"], "fielder": f}
 					if force.has("throw"):
 						jitter = CLOSE_OUTFIELD if force["throw"] else -CLOSE_OUTFIELD
-				if float(r["arrive"]) + jitter > t_throw:
+				# 傳偏了球就晚到，畫面也照晚到的時間播
+				t_throw -= jitter
+				throws[0]["t1"] = t_throw
+				if float(r["arrive"]) > t_throw:
 					r["out"] = true
 					r["out_time"] = t_throw + 0.15
 					new_outs += 1
@@ -1104,29 +1185,24 @@ static func _field_name(spray: float) -> String:
 ## role：field（去接球）、dive（去接但掉了）、cover（補壘）、backup（外野手往球的方向補位）。
 static func _finish(play: Dictionary) -> Dictionary:
 	var fielders: Array[Vector3] = play["fielders"]
-	var moves: Array = []
+	var moves: Array = play["moves"]   # 自己踩壘、留在投手丘的投手已經先放進來了
 	var f: int = play["fielder"]
 	var cov: Array = play.get("cover", [])
 	var used := {}
+	for m in moves:
+		used[m["fielder"]] = true
 	var df: int = play["dropped"]
 	if df >= 0:
 		var dq: Vector3 = (play["after_drop"] as Array[Vector3])[df]
 		moves.append(_move(df, fielders[df], dq, 0.0, "dive"))
 		used[df] = true
 	if f >= 0:
-		var q: Vector3 = play["field_pos"]
 		var from := fielders[f]
 		var start := 0.0
 		if f == df:
 			from = (play["after_drop"] as Array[Vector3])[df]
 			start = float(play["drop_time"]) + 0.5
-		var tgt := Vector3(q.x, 0.0, q.z)
-		var d := Vector2(q.x - from.x, q.z - from.z).length()
-		if d > 0.01:
-			# 停在球前面一點，讓伸出去的手套剛好碰到球
-			var back := Vector3(from.x - q.x, 0.0, from.z - q.z).normalized()
-			tgt += back * minf(float(fielder_def(f)["reach"]) * 0.6, d)
-		moves.append(_move(f, from, tgt, start, "field"))
+		moves.append(_move(f, from, _field_spot(play), start, "field"))
 		used[f] = true
 	if not cov.is_empty():
 		for b in 4:
@@ -1134,9 +1210,10 @@ static func _finish(play: Dictionary) -> Dictionary:
 			if used.has(who):
 				continue
 			used[who] = true
-			var bp := base_pos(b)
-			var inward := (Vector3(0, 0, -19.4) - bp).normalized() * 0.6 if b != 0 else Vector3(0, 0, -0.6)
-			moves.append(_move(who, fielders[who], bp + inward, 0.1, "cover"))
+			var spot := _cover_spot(b)
+			if moves.any(func(m: Dictionary) -> bool: return m["role"] == "carry" and spot.is_equal_approx(m["to"])):
+				spot = spot.move_toward(fielders[who], YIELD_DIST)   # 處理球的人自己來踩壘，補位的人讓出壘包
+			moves.append(_move(who, fielders[who], spot, COVER_DELAY, "cover"))
 	if f >= 0:
 		var q: Vector3 = play["field_pos"]
 		for o in [LF, CF, RF]:

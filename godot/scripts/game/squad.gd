@@ -249,6 +249,8 @@ func animate_play(play: Dictionary, t: float, delta: float, rate := 1.0) -> void
 		var total := Vector2(to.x - from.x, to.z - from.z).length()
 		var dist := minf(total, PlaySim.run_dist(t - float(m["start"]), k["vmax"], k["acc"]))
 		var p := from.lerp(to, dist / total) if total > 0.001 else to
+		if float(m["start"]) < 0.0:
+			p = _catch_up(c, p, delta, rate)   # play 開始之前就起跑的補位，畫面從原地追上去
 		var moving := dist < total - 0.02
 		var speed := _advance_phase(c, p, delta)
 		if moving:
@@ -271,8 +273,8 @@ func _fielder_action(play: Dictionary, i: int, c: Character, p: Vector3, m: Dict
 	var my_throw := {}
 	var incoming := {}
 	for th in play["throws"]:
-		if th["by"] == i and t < float(th["t1"]) + 0.6 and my_throw.is_empty() and (role == "field" and t >= ft or role == "cover"):
-			if role != "cover" or t >= float(th["t0"]) - 0.6:
+		if th["by"] == i and t < float(th["t1"]) + 0.6 and my_throw.is_empty() and (role == "field" and t >= ft or role == "cover" or role == "carry"):
+			if role == "field" or t >= float(th["t0"]) - 0.6:
 				my_throw = th
 		if th["to_fielder"] == i and t < float(th["t1"]) + 0.3 and incoming.is_empty():
 			incoming = th
@@ -285,6 +287,11 @@ func _fielder_action(play: Dictionary, i: int, c: Character, p: Vector3, m: Dict
 		_put(c, p, target if t > ft - 0.6 else ball_now)
 		var w := clampf(1.0 - (ft - t) / 0.55, 0.0, 1.0)
 		c.apply_pose(Poses.catch_ball(c.to_local(target), w))
+		return
+	# 抓著球等補位的人到壘：先面向要傳的方向
+	if role == "field" and not my_throw.is_empty():
+		_put(c, p, my_throw["to"])
+		c.apply_pose(Poses.ready(0.2, t * 2.0))
 		return
 	if not incoming.is_empty() and t >= float(incoming["t0"]):
 		_put(c, p, incoming["from"])
@@ -323,28 +330,27 @@ func _animate_runners(play: Dictionary, t: float, delta: float, rate: float) -> 
 		if from == 0 and t < float(r["start"]):
 			continue
 		if r.get("hold", false):
-			var hp := PlaySim.base_path_pos(from, 0.6)
-			_put(c, hp, Vector3.ZERO)
-			c.apply_pose(Poses.ready(0.3, t))
+			# 離壘的跑者用跑的回到壘包旁，不要瞬移
+			var hp := _catch_up(c, PlaySim.base_path_pos(from, 0.6), delta, rate)
+			var back_speed := _advance_phase(c, hp, delta)
+			_put(c, hp, PlaySim.base_pos(from) if back_speed > 0.6 else Vector3.ZERO)
+			c.apply_pose(Poses.run(_phase[c], 0.5, false) if back_speed > 0.6 else Poses.ready(0.3, t))
 			continue
 		var to: int = r["to"]
 		var lead: float = r.get("lead", 0.0)
 		var total := (to - from) * PlaySim.BASE_DIST
-		var tt := t
-		if r["out"]:
-			tt = minf(t, float(r["out_time"]))
-		var dist := _runner_dist(r, tt, total, lead)
+		var dist := _runner_dist(r, t, total, lead)   # 出局了也繼續跑完，不會在半路定住
 		var p := PlaySim.base_path_pos(from, dist)
 		var ahead := PlaySim.base_path_pos(from, minf(dist + 0.5, total + 0.5))
 		if dist >= total - 0.01:
 			ahead = p + (PlaySim.base_path_pos(from, total) - PlaySim.base_path_pos(from, total - 1.0))
 		if r.has("back"):
-			dist = _back_dist(r, tt)
+			dist = _back_dist(r, t)
 			p = PlaySim.base_path_pos(from, dist)
-			var returning := tt >= float(r["turn"])
+			var returning := t >= float(r["turn"])
 			ahead = PlaySim.base_path_pos(from, dist + (-0.5 if returning else 0.5))
 		var gone := false
-		if r["out"] and t > float(r["out_time"]) + 1.4:
+		if r["out"] and t > maxf(float(r["out_time"]) + 1.4, float(r["arrive"]) + 0.6):
 			gone = true
 		if r["scored"] and t > float(r["arrive"]) + 1.6:
 			gone = true
