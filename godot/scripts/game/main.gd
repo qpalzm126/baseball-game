@@ -22,6 +22,7 @@ const Squad := preload("res://scripts/game/squad.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const TeamScreen := preload("res://scripts/game/team_screen.gd")
+const CameraRig := preload("res://scripts/game/camera_rig.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT, REPLAY }
 enum Mode { MENU, PLAY, PAUSED }
@@ -31,6 +32,12 @@ enum GameKind { GAME, BAT_PRACTICE, PITCH_PRACTICE, DERBY }
 const DERBY_OUTS := 10
 const RECORDS_PATH := "user://records.cfg"
 enum Role { BAT, PITCH }
+## 目前用哪一種鏡頭。換鏡頭時如果要轉很大的角度就直接切（見 _update_camera）。
+enum Shot { MENU, PLATE, THROW, FOLLOW, HR_WIDE, REPLAY }
+## 你在投球時，球被打出去後先停在投手視角這麼久，看得到擊球，再切到本壘後方追球。
+const PITCH_CONTACT_HOLD := 0.2
+## 球離本壘這麼近時，重播沿用本壘後方的追球鏡頭。
+const REPLAY_NEAR_HOME := 15.0
 
 const SIM_DT := 1.0 / 960.0
 const MAX_SIM_STEPS := 64
@@ -280,6 +287,7 @@ var half_break := false       # 這個 RESULT 結束後要換局
 var replay_pending := false   # 結果顯示一下之後播精彩重播
 var replay_end := 0.0
 var replay_cam := Vector3.ZERO
+var replay_near_home := false
 var replay_land := Vector3.ZERO
 var play_speed := 1.0         # 守備動畫被點一下就快轉
 ## 關鍵時刻：玩家的操作寫進 play_force，再用擊球當下的亂數狀態重算整個 play（_resimulate）。
@@ -306,7 +314,6 @@ var box := {}
 var today := {}                  # 本場每位打者的成績：key = 隊伍 * 9 + 棒次
 var _last_cue := ""
 var pa_pitches: Array = []
-var cam_on_throw := false
 var pickoffs_pa := 0     # 這個打席牽制過幾次：電腦跑者會變保守
 var pa_new := false   # 下一球是新打席：進 WAIT 時清空配球圖
 ## 投手用球數（依球隊），換投就歸零。體力用到六成以後球速和控球開始變差。
@@ -352,7 +359,8 @@ var vis_hands := Vector3.ZERO
 var vis_dir := Vector3.UP
 var pitcher_anim_t := -1.0
 var shake := 0.0
-var cam_look := BAT_CAM_LOOK
+var rig := CameraRig.new()
+var cam_shot: int = Shot.PLATE
 var portrait := false
 var touch_ui := false
 var _layout_ready := false
@@ -669,16 +677,24 @@ func _my_fielder_mods() -> Array:
 
 ## 進入比賽時鏡頭直接就位（不從選單的環繞鏡頭慢慢飛過來）。
 func _snap_camera() -> void:
+	cam_shot = Shot.PLATE
+	var v := _plate_view()
+	rig.snap(v[0], v[1], v[2])
+	_apply_rig()
+
+
+## 投打對決的鏡頭：[位置, 看的點, 視角]。
+func _plate_view() -> Array:
 	if role == Role.PITCH:
-		cam.position = PITCH_CAM_POS * Vector3(float(pitcher_hand), 1.0, 1.0)
-		cam_look = PITCH_CAM_LOOK
-		cam.fov = _pitch_cam_fov()
-	else:
-		var mirror := Vector3(float(batter_side), 1.0, 1.0)
-		cam.position = _bat_cam_pos() * mirror
-		cam_look = _bat_cam_look() * mirror
-		cam.fov = _bat_cam_fov()
-	cam.look_at(cam_look)
+		return [PITCH_CAM_POS * Vector3(float(pitcher_hand), 1.0, 1.0), PITCH_CAM_LOOK, _pitch_cam_fov()]
+	var mirror := Vector3(float(batter_side), 1.0, 1.0)
+	return [_bat_cam_pos() * mirror, _bat_cam_look() * mirror, _bat_cam_fov()]
+
+
+func _apply_rig() -> void:
+	cam.position = rig.pos
+	cam.look_at(rig.pos + rig.direction())
+	cam.fov = rig.fov
 
 
 func _restart() -> void:
@@ -741,12 +757,11 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 
 func _build_camera() -> void:
 	cam = Camera3D.new()
-	cam.fov = BAT_CAM_FOV
 	cam.near = 0.05
 	cam.far = 900.0
 	add_child(cam)
-	cam.position = BAT_CAM_POS
-	cam.look_at(BAT_CAM_LOOK)
+	rig.snap(BAT_CAM_POS, BAT_CAM_LOOK, BAT_CAM_FOV)
+	_apply_rig()
 
 
 func _unshaded(color: Color) -> StandardMaterial3D:
@@ -1895,6 +1910,7 @@ func _start_replay() -> void:
 	trail.clear()
 	var r: String = play["result"]
 	replay_end = float(play["end_time"])
+	replay_near_home = false
 	var samples: PackedVector3Array = play["path"]["samples"]
 	if r == "hr":
 		var hr_i: int = play["path"]["hr_index"]
@@ -1909,14 +1925,21 @@ func _start_replay() -> void:
 		focus.y = 0.0
 		var to_home := (Vector3.ZERO - focus).normalized()
 		var side := to_home.cross(Vector3.UP)
-		replay_cam = focus + to_home * 9.0 + side * 5.0 + Vector3(0, 2.2, 0)
+		# 從野手的外野側往本壘拍：球迎面飛來、傳球往前離開，都在鏡頭前方，不會從頭上越過去。
+		# 靠近全壘打牆時鏡頭不退進牆裡，改成升高。
+		var back := clampf(FieldBuilder.outer_wall_radius(rad_to_deg(atan2(focus.x, -focus.z))) - focus.length() - 1.5, 2.0, 9.0)
+		replay_cam = focus - to_home * back + side * 5.0 + Vector3(0, 2.2 + (9.0 - back) * 0.5, 0)
+		replay_near_home = focus.length() < REPLAY_NEAR_HOME
 		var last_throw := float(play["field_time"]) + 1.0
 		for th in play["throws"]:
 			last_throw = maxf(last_throw, float(th["t1"]) + 0.6)
 		replay_end = minf(float(play["end_time"]), last_throw)
-	cam.position = replay_cam
-	cam_look = squad.ball_pos(play, play_t)
-	cam.fov = 38.0
+	cam_shot = Shot.REPLAY
+	var start := squad.ball_pos(play, play_t)
+	if replay_near_home:
+		rig.snap_follow(start)
+	else:
+		rig.snap(replay_cam, start, 38.0)
 	hud.set_replay(true)
 
 
@@ -1925,6 +1948,7 @@ func _end_replay() -> void:
 	play_t = float(play["end_time"])
 	result_hold = 0.6
 	_enter(State.RESULT)
+	cam_follow = false   # 重播完直接回到投打對決的鏡頭，不再追球
 	_snap_camera()
 
 
@@ -3223,64 +3247,64 @@ func _pitcher_ball_hand() -> Vector3:
 
 
 
-func _update_camera(delta: float, real_dt: float) -> void:
-	var on_throw: bool = state == State.RESULT and play.get("throw_play", false)
-	# 投手視角在投手丘後方，用平移的會掃過地面；跟傳球鏡頭之間直接切換
-	var cut := on_throw != cam_on_throw and role == Role.PITCH
-	cam_on_throw = on_throw
-	var mirror := Vector3(float(batter_side), 1.0, 1.0)
-	var desired_pos := _bat_cam_pos() * mirror
-	var desired_look := _bat_cam_look() * mirror
-	var desired_fov := _bat_cam_fov()
-	var speed := 3.0
+## 固定（不追球）的鏡頭：[位置, 看的點, 視角, 移動速度]。
+func _shot_view(shot: int) -> Array:
+	match shot:
+		Shot.MENU:
+			# 選單背景：鏡頭慢慢繞著球場轉
+			var a := clock * 0.06
+			return [Vector3(sin(a) * 38.0, 11.0 + sin(clock * 0.11) * 2.0, -22.0 + cos(a) * 38.0), Vector3(0.0, 1.0, -12.0), 50.0, 1.5]
+		Shot.THROW:
+			var bp := PlaySim.base_pos(int(play["runners"][0]["to"]))
+			var from: Vector3 = play["throws"][0]["from"] if not play["throws"].is_empty() else Vector3.ZERO
+			return [Vector3(bp.x * 0.15, 7.5, 10.0), Vector3(from.x, 0.0, from.z).lerp(bp, 0.6) + Vector3(0, 1.0, 0), 40.0, 3.0]
+		Shot.REPLAY:
+			if play["result"] == "hr":
+				# 從牆後看台往回看：畫面同時框住球跟落點，球飛進來的過程都看得到
+				var look: Vector3 = ball.pos.lerp(replay_land, 0.45)
+				var span := ball.pos.distance_to(replay_land) * 0.35 + 8.0
+				return [replay_cam, look, clampf(rad_to_deg(2.0 * atan(span / maxf(replay_cam.distance_to(look), 1.0))), 14.0, 70.0), 6.0]
+			return [replay_cam, ball.pos, clampf(rad_to_deg(2.0 * atan(9.0 / maxf(replay_cam.distance_to(ball.pos), 1.0))), 10.0, 50.0), 6.0]
+		Shot.HR_WIDE:
+			# 全壘打之後：拉成本壘後方的大遠景，看外野上空的煙火
+			return [Vector3(0.0, 12.0, 22.0), Vector3(0.0, 30.0, -120.0), 55.0, 1.2]
+	return _plate_view() + [3.0]
+
+
+## 現在該用哪一種鏡頭。
+func _current_shot() -> int:
 	if mode == Mode.MENU:
-		# 選單背景：鏡頭慢慢繞著球場轉
-		var a := clock * 0.06
-		desired_pos = Vector3(sin(a) * 38.0, 11.0 + sin(clock * 0.11) * 2.0, -22.0 + cos(a) * 38.0)
-		desired_look = Vector3(0.0, 1.0, -12.0)
-		desired_fov = 50.0
-		speed = 1.5
-	elif on_throw:
-		var bp := PlaySim.base_pos(int(play["runners"][0]["to"]))
-		var from: Vector3 = play["throws"][0]["from"] if not play["throws"].is_empty() else Vector3.ZERO
-		desired_pos = Vector3(bp.x * 0.15, 7.5, 10.0)
-		desired_look = Vector3(from.x, 0.0, from.z).lerp(bp, 0.6) + Vector3(0, 1.0, 0)
-		desired_fov = 40.0
-		speed = 3.0
-	elif role == Role.PITCH and not cam_follow:
-		desired_pos = PITCH_CAM_POS * Vector3(float(pitcher_hand), 1.0, 1.0)
-		desired_look = PITCH_CAM_LOOK
-		desired_fov = _pitch_cam_fov()
-	elif state == State.REPLAY:
-		desired_pos = replay_cam
-		if play["result"] == "hr":
-			# 從牆後看台往回看：畫面同時框住球跟落點，球飛進來的過程都看得到
-			desired_look = ball.pos.lerp(replay_land, 0.45)
-			var span := ball.pos.distance_to(replay_land) * 0.35 + 8.0
-			desired_fov = clampf(rad_to_deg(2.0 * atan(span / maxf(replay_cam.distance_to(desired_look), 1.0))), 14.0, 70.0)
+		return Shot.MENU
+	if state == State.RESULT and play.get("throw_play", false):
+		return Shot.THROW
+	if state == State.REPLAY:
+		return Shot.REPLAY
+	if not cam_follow or (role == Role.PITCH and state == State.IN_PLAY and play_t < PITCH_CONTACT_HOLD):
+		return Shot.PLATE
+	if made_contact and not play.is_empty() and play["result"] == "hr" and _events.has("hr"):
+		return Shot.HR_WIDE
+	return Shot.FOLLOW
+
+
+func _update_camera(delta: float, real_dt: float) -> void:
+	var shot := _current_shot()
+	var changed := shot != cam_shot
+	var from_follow := cam_shot == Shot.FOLLOW or cam_shot == Shot.HR_WIDE
+	cam_shot = shot
+	if shot == Shot.FOLLOW or (shot == Shot.REPLAY and replay_near_home):
+		# 從投手視角（面向本壘）換過來要轉半圈，直接切
+		if changed and rig.should_cut(CameraRig.follow_pos(ball.pos), ball.pos):
+			rig.snap_follow(ball.pos)
 		else:
-			desired_look = ball.pos
-			desired_fov = clampf(rad_to_deg(2.0 * atan(9.0 / maxf(replay_cam.distance_to(ball.pos), 1.0))), 10.0, 50.0)
-		speed = 6.0
-	elif made_contact and not play.is_empty() and play["result"] == "hr" and _events.has("hr") and state != State.REPLAY:
-		# 全壘打之後：拉成本壘後方的大遠景，看外野上空的煙火
-		desired_pos = Vector3(0.0, 12.0, 24.0)
-		desired_look = Vector3(0.0, 30.0, -120.0)
-		desired_fov = 55.0
-		speed = 1.2
-	elif cam_follow:
-		# 從本壘後上方追球：球越遠鏡頭越高、視角越窄，讓接球的野手看得清楚
-		var horiz := Vector3(ball.pos.x, 0.0, ball.pos.z)
-		var dist := horiz.length()
-		desired_pos = Vector3(0.0, 5.5, 11.0) + horiz * 0.42 + Vector3(0.0, dist * 0.12 + ball.pos.y * 0.25, dist * 0.05)
-		desired_look = ball.pos.lerp(horiz, 0.35)
-		desired_fov = clampf(50.0 - dist * 0.34, 19.0, 50.0)
-		speed = 2.0
-	var k := 1.0 if cut else 1.0 - exp(-speed * delta)
-	cam.position = cam.position.lerp(desired_pos, k)
-	cam_look = desired_look if cut else cam_look.lerp(desired_look, 1.0 - exp(-(10.0 if cam_follow else speed) * delta))
-	cam.look_at(cam_look)
-	cam.fov = lerpf(cam.fov, desired_fov, k)
+			rig.follow(ball.pos, delta)
+	else:
+		var v := _shot_view(shot)
+		# 追完球回到投打對決也直接切：鏡頭可能還在外野，拉回來會掃過整個球場
+		if changed and ((shot == Shot.PLATE and from_follow) or rig.should_cut(v[0], v[1])):
+			rig.snap(v[0], v[1], v[2])
+		else:
+			rig.move_to(v[0], v[1], v[2], v[3], delta)
+	_apply_rig()
 	# 打擊視角不畫捕手（會擋住好球帶）
 	var hide_catcher := mode != Mode.MENU and role == Role.BAT and (not cam_follow or play_t < 0.6)
 	cam.cull_mask = 0xFFFFF & ~(1 << (Squad.BEHIND_PLATE_LAYER - 1)) if hide_catcher else 0xFFFFF

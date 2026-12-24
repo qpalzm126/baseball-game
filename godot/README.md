@@ -106,6 +106,7 @@ scripts/cards/     球員卡，不依賴場景
   roster.gd          玩家的收藏與陣容、自動編隊、賽後選卡、存檔
 scripts/game/      遊戲層
   main.gd            狀態機（等待 → 投球動作 → 飛行 → 擊出 → 結果 → 重播）、鏡頭、輸入、AI 打者與投手
+  camera_rig.gd      鏡頭的平滑移動與追球（轉速有上限，不會亂轉）
   squad.gd           兩隊 26 名球員的擺位與動作播放
   team_screen.gd     組隊畫面與賽後選卡
   card_view.gd       畫一張球員卡
@@ -121,6 +122,7 @@ scripts/game/      遊戲層
 tests/test_physics.gd    物理測試
 tests/test_play_sim.gd   守備與跑壘測試
 tests/test_cards.gd      球員卡與組隊規則測試
+tests/test_camera.gd     追球鏡頭測試
 ```
 
 ## 測試
@@ -129,6 +131,7 @@ tests/test_cards.gd      球員卡與組隊規則測試
 godot --headless --path godot -s res://tests/test_physics.gd
 godot --headless --path godot -s res://tests/test_play_sim.gd
 godot --headless --path godot -s res://tests/test_cards.gd
+godot --headless --path godot -s res://tests/test_camera.gd
 ```
 
 `test_physics` 檢查各球種能投進目標位置、飛行時間與位移、擊球飛行距離，以及「早拉晚推、打上半部是滾地球」等擊球行為。
