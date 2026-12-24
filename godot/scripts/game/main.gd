@@ -35,7 +35,25 @@ const PLATE_HALF := 0.216
 const ZONE_BOTTOM := 0.48
 const ZONE_TOP := 1.07
 const CATCHER_Z := 0.95
-const WAIT_TIME := 1.2
+const WAIT_TIME := 1.2          # 新打者上場到投手開始動作
+const WAIT_TIME_NEXT_PITCH := 0.7
+## 觸控時瞄準點在手指上方多遠（畫面高度的比例），手指才不會擋住球和瞄準框。
+const TOUCH_AIM_LIFT := 0.12
+## 完美時機：球棒到擊球點的時間差在這麼多毫秒以內，擊球初速乘上 PERFECT_BOOST。
+const PERFECT_MS := 7.0
+const PERFECT_BOOST := 1.05
+const HINT_ALLOWED := [true, true, false]
+const ASSIST_PER_STRIKEOUT := 0.34
+const ASSIST_PER_HIT := 0.5
+const TAKE_HOLD := 0.75
+## 關鍵時刻：提示提早多久出現、各難度的判定時間（前後各這麼多秒）、飛撲前的慢動作。
+const BASE_NAMES := ["", "一壘", "二壘", "三壘", "本壘"]
+const MOMENT_LEAD := 1.0
+const MOMENT_WINDOW := {"catch": [0.16, 0.11, 0.075], "throw": [0.2, 0.14, 0.09]}
+const DIVE_SLOW_TIME := 0.45
+const DIVE_SLOW_SCALE := 0.45
+const SWING_MISS_HOLD := 1.1   # 比沒揮棒久：留時間看揮空的原因
+const FOUL_HOLD := 1.0
 const RELEASE_TIME := 1.0
 const BAT_CAM_POS := Vector3(0.32, 1.78, 4.1)
 const BAT_CAM_LOOK := Vector3(0.12, 0.92, RUBBER_Z)
@@ -70,7 +88,8 @@ const OPPONENTS := [
 			"hat": Color(0.72, 0.1, 0.13), "gloves": Color(0.72, 0.1, 0.13),
 		},
 		"numbers": [2, 8, 31, 44, 25, 13, 6, 19, 5],
-		"style": "均衡", "mods": {"eye": 1.0, "contact": 1.0, "power": 1.0, "steal": 1.0, "velo": 1.0, "control": 1.0},
+		"names": ["高嘉佑", "方子軒", "石磊", "羅一鳴", "葉承恩", "蘇威", "白宇", "簡廷", "曾立"],
+		"style": "均衡", "mods": {"eye": 1.0, "contact": 1.0, "power": 1.0, "steal": 1.0, "velo": 1.0, "control": 1.0, "speed": 1.0},
 	},
 	{
 		"name": "黑熊", "short": "熊", "color": Color("a16207"),
@@ -80,7 +99,8 @@ const OPPONENTS := [
 			"hat": Color(0.12, 0.12, 0.13), "gloves": Color(0.12, 0.12, 0.13),
 		},
 		"numbers": [34, 12, 50, 27, 3, 22, 17, 41, 11],
-		"style": "強打", "mods": {"eye": 0.9, "contact": 0.94, "power": 1.07, "steal": 0.5, "velo": 0.99, "control": 1.1},
+		"names": ["江河", "雷鎮東", "莊厚德", "郭鐵山", "馬大維", "范剛", "杜漢", "邱石", "戴勇"],
+		"style": "強打", "mods": {"eye": 0.9, "contact": 0.94, "power": 1.07, "steal": 0.5, "velo": 0.99, "control": 1.1, "speed": 0.985},
 	},
 	{
 		"name": "綠隼", "short": "隼", "color": Color("16a34a"),
@@ -90,7 +110,8 @@ const OPPONENTS := [
 			"hat": Color(0.06, 0.45, 0.22), "gloves": Color(0.06, 0.45, 0.22),
 		},
 		"numbers": [7, 1, 4, 18, 26, 9, 14, 21, 3],
-		"style": "速度", "mods": {"eye": 1.1, "contact": 1.06, "power": 0.93, "steal": 2.6, "velo": 0.98, "control": 1.0},
+		"names": ["柳迅", "燕青", "沈飛", "凌雲", "池遠", "祁風", "穆安", "童捷", "夏羽"],
+		"style": "速度", "mods": {"eye": 1.1, "contact": 1.06, "power": 0.93, "steal": 2.6, "velo": 0.98, "control": 1.0, "speed": 1.02},
 	},
 	{
 		"name": "紫龍", "short": "龍", "color": Color("7c3aed"),
@@ -100,7 +121,8 @@ const OPPONENTS := [
 			"hat": Color(0.36, 0.2, 0.55), "gloves": Color(0.95, 0.75, 0.2),
 		},
 		"numbers": [18, 5, 30, 55, 8, 16, 2, 24, 6],
-		"style": "王牌投手", "mods": {"eye": 1.0, "contact": 0.98, "power": 0.98, "steal": 0.8, "velo": 1.04, "control": 0.7},
+		"names": ["段雲", "慕容楓", "歐陽烈", "上官青", "鍾離", "華岳", "秦川", "韓墨", "顏朔"],
+		"style": "王牌投手", "mods": {"eye": 1.0, "contact": 0.98, "power": 0.98, "steal": 0.8, "velo": 1.04, "control": 0.7, "speed": 1.0},
 	},
 ]
 const HOME_TEAM := {
@@ -111,23 +133,44 @@ const HOME_TEAM := {
 			"hat": Color(0.07, 0.13, 0.32), "gloves": Color(0.85, 0.85, 0.88),
 		},
 		"numbers": [1, 7, 27, 10, 33, 23, 9, 15, 4],
+		"names": ["林翔", "陳以安", "張浩然", "王震", "黃柏鈞", "李哲", "吳冠宇", "周岳", "許小飛"],
 	}
 ## 比賽中的兩隊：[客隊（電腦對手）, 主隊（玩家）]。
 var teams_def: Array = [OPPONENTS[0], HOME_TEAM]
 var opponent := 0
 var _built_opponent := 0
-## 電腦打線：左右打、選球眼（越高越不追壞球）、擊球準度、力量（乘在揮棒速度上）。
+## 電腦打線：左右打、選球眼（越高越不追壞球）、擊球準度、力量（乘在揮棒速度上）、腳程（乘在跑壘極速上）。
 const CPU_LINEUP := [
-	{"side": -1, "eye": 1.25, "contact": 1.15, "power": 0.93},
-	{"side": 1, "eye": 1.1, "contact": 1.08, "power": 0.97},
-	{"side": -1, "eye": 1.15, "contact": 1.12, "power": 1.05},
-	{"side": 1, "eye": 0.95, "contact": 1.0, "power": 1.1},
-	{"side": 1, "eye": 0.9, "contact": 0.98, "power": 1.07},
-	{"side": -1, "eye": 1.0, "contact": 0.95, "power": 1.0},
-	{"side": 1, "eye": 0.9, "contact": 0.92, "power": 0.98},
-	{"side": 1, "eye": 0.85, "contact": 0.9, "power": 0.95},
-	{"side": -1, "eye": 0.85, "contact": 0.88, "power": 0.92},
+	{"side": -1, "eye": 1.25, "contact": 1.15, "power": 0.93, "speed": 1.034},
+	{"side": 1, "eye": 1.1, "contact": 1.08, "power": 0.97, "speed": 1.017},
+	{"side": -1, "eye": 1.15, "contact": 1.12, "power": 1.05, "speed": 1.0},
+	{"side": 1, "eye": 0.95, "contact": 1.0, "power": 1.1, "speed": 0.972},
+	{"side": 1, "eye": 0.9, "contact": 0.98, "power": 1.07, "speed": 0.977},
+	{"side": -1, "eye": 1.0, "contact": 0.95, "power": 1.0, "speed": 1.0},
+	{"side": 1, "eye": 0.9, "contact": 0.92, "power": 0.98, "speed": 1.006},
+	{"side": 1, "eye": 0.85, "contact": 0.9, "power": 0.95, "speed": 0.966},
+	{"side": -1, "eye": 0.85, "contact": 0.88, "power": 0.92, "speed": 1.028},
 ]
+## 玩家的打線。power 乘在擊球初速上，contact 乘在擊球判定的寬度上，speed 乘在跑壘極速上。
+## 平均值都接近 1.0：整隊的強度不變，只是每一棒的打法不一樣。
+## 腳程的範圍比較窄：盜壘成功率對它很敏感（0.96 約四成、1.04 約九成）。
+const HOME_LINEUP := [
+	{"power": 0.94, "contact": 1.12, "speed": 1.04},
+	{"power": 0.97, "contact": 1.08, "speed": 1.017},
+	{"power": 1.04, "contact": 1.06, "speed": 1.0},
+	{"power": 1.09, "contact": 0.92, "speed": 0.972},
+	{"power": 1.06, "contact": 0.95, "speed": 0.977},
+	{"power": 1.0, "contact": 1.0, "speed": 1.0},
+	{"power": 0.98, "contact": 0.98, "speed": 1.011},
+	{"power": 0.98, "contact": 0.94, "speed": 0.96},
+	{"power": 0.94, "contact": 0.95, "speed": 1.034},
+]
+## 腳程倍率換算成跟力量、接觸同一把尺再評等級。
+const SPEED_GRADE_SCALE := 1.75
+## 電腦跑者盜壘的意願 ∝ 腳程的這個次方：1.04 的快腿約 1.6 倍，0.96 的慢腿約 0.6 倍。
+const CPU_STEAL_SPEED_POWER := 12.0
+## 能力倍率對應的等級：倍率 ≥ 門檻就是那一級，由高到低比對。
+const GRADES := [[1.07, "S"], [1.03, "A"], [0.99, "B"], [0.95, "C"], [0.0, "D"]]
 
 ## 打者在打擊區內可以移動的範圍（公尺，相對預設站位）。
 ## x：負 = 靠近本壘板，正 = 站遠；y：負 = 往投手方向（站前面），正 = 往捕手方向（站後面）。
@@ -135,12 +178,16 @@ const STANCE_MIN := Vector2(-0.20, -0.50)
 const STANCE_MAX := Vector2(0.30, 0.40)
 const STANCE_SPEED := 0.6      # 按住方向鍵時每秒移動的距離
 
-## 打擊模式用 speed / forgive / swing（玩家的投手與球棒）；
+## 打擊模式用 speed / forgive / swing（玩家的投手與球棒），以及三種輔助：
+##   lift：把擊中位置往球的下緣修正多少（rho），瞄準球心也打得出平飛球，不用自己學會瞄球的下緣；
+##   square：擊中位置偏離球心的程度乘上這個比例，越小越容易打得紮實（少一點滾地球和內野高飛球）；
+##   assist：連續被三振時擊球判定最多再放寬的比例；
+##   reveal：投手出手時就顯示球種與球速（否則等這一球結束才顯示）。
 ## 投球模式用 ai_*（AI 打者的擊球判定、時機誤差、追打壞球、被變化球騙的程度）。
 const DIFFICULTIES := [
-	{"name": "輕鬆", "speed": 0.80, "forgive": 2.4, "swing": 0.72, "ai_forgive": 0.9, "ai_timing": 0.034, "ai_aim": 0.065, "ai_chase": 1.5, "ai_fool": 0.55},
-	{"name": "標準", "speed": 0.92, "forgive": 1.7, "swing": 0.86, "ai_forgive": 1.15, "ai_timing": 0.026, "ai_aim": 0.05, "ai_chase": 1.0, "ai_fool": 0.38},
-	{"name": "職業", "speed": 1.00, "forgive": 1.15, "swing": 1.0, "ai_forgive": 1.4, "ai_timing": 0.018, "ai_aim": 0.036, "ai_chase": 0.6, "ai_fool": 0.24},
+	{"name": "輕鬆", "speed": 0.80, "forgive": 2.4, "swing": 0.72, "lift": 0.16, "square": 0.45, "assist": 0.35, "reveal": true, "ai_forgive": 0.9, "ai_timing": 0.034, "ai_aim": 0.065, "ai_chase": 1.5, "ai_fool": 0.55},
+	{"name": "標準", "speed": 0.92, "forgive": 1.7, "swing": 0.86, "lift": 0.1, "square": 0.68, "assist": 0.2, "reveal": true, "ai_forgive": 1.15, "ai_timing": 0.026, "ai_aim": 0.05, "ai_chase": 1.0, "ai_fool": 0.38},
+	{"name": "職業", "speed": 1.00, "forgive": 1.15, "swing": 1.0, "lift": 0.0, "square": 1.0, "assist": 0.0, "reveal": false, "ai_forgive": 1.4, "ai_timing": 0.018, "ai_aim": 0.036, "ai_chase": 0.6, "ai_fool": 0.24},
 ]
 
 var state: int = State.WAIT
@@ -226,6 +273,23 @@ var replay_end := 0.0
 var replay_cam := Vector3.ZERO
 var replay_land := Vector3.ZERO
 var play_speed := 1.0         # 守備動畫被點一下就快轉
+## 關鍵時刻：玩家的操作寫進 play_force，再用擊球當下的亂數狀態重算整個 play（_resimulate）。
+## 時刻之前的部分重算後不變，所以畫面可以直接換成新的 play 接著播。
+## 連續被三振時偷偷放寬擊球判定（0 = 沒有放寬，1 = 放到該難度的上限），打出安打就收回來。
+var assist := 0.0
+var _pitch_info := ""          # 這一球的球種與球速；不提早顯示的難度等球結束才放上去
+var play_force := {}
+var moment_used := {}          # 這個 play 已經按過的時刻（"catch" / "throw" / "send"）
+var moment_slow := false
+var _resimulate: Callable
+## 量測難度用的模擬玩家（--bot=時機誤差ms,瞄準誤差cm,看球誤差cm,瞄球下緣的程度 0–1；誤差都是標準差）：
+## 用有誤差的時機與位置揮棒，並依「看到的」進壘點決定要不要揮。空陣列 = 原本的自動打者。
+var bot: Array[float] = []
+var _bot_pitch := -1
+var _bot_late := 0.0
+var _bot_seen := Vector2.ZERO
+var _bot_take := false
+var moments_auto := ""         # 除錯用（--moments=good / bad）：自動對戰時替玩家按關鍵時刻
 var recent_pitches: Array[String] = []
 ## 比賽中玩家自己的成績，分打擊和投球（stats 是練習模式的累計，兩邊混在一起）。
 var box := {}
@@ -309,6 +373,13 @@ func _ready() -> void:
 			force_steal = true
 		elif arg == "--bunt":
 			force_bunt = true
+		elif arg.begins_with("--bot="):
+			for v in arg.trim_prefix("--bot=").split(","):
+				bot.append(float(v))
+		elif arg.begins_with("--difficulty="):
+			difficulty = int(arg.trim_prefix("--difficulty="))
+		elif arg.begins_with("--moments="):
+			moments_auto = arg.get_slice("=", 1)
 		elif arg == "--derby":
 			kind = GameKind.DERBY
 		elif arg.begins_with("--opponent="):
@@ -356,7 +427,7 @@ func _ready() -> void:
 		if mode == Mode.PLAY:
 			_pause())
 	hud.pitch_selected.connect(_select_pitch)
-	hud.steal_pressed.connect(_call_steal)
+	hud.steal_pressed.connect(_steal_or_send)
 	hud.power_pressed.connect(_toggle_power)
 	hud.bunt_pressed.connect(_toggle_bunt)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
@@ -502,6 +573,10 @@ func _setup_plate_appearance() -> void:
 		if balls + strikes == 0:
 			_log("up: team %d slot %d — %s" % [game.batting_team(), game.current_batter(), _today_text(game.batting_team(), game.current_batter())])
 	var slot := _batter_slot()
+	PlaySim.runner_speed = {}
+	if game:
+		for s in 9:
+			PlaySim.runner_speed[s] = _hitter(game.batting_team(), s)["speed"]
 	if role == Role.PITCH:
 		pitcher_hand = pref_pitcher_hand
 		batter_side = int(CPU_LINEUP[slot]["side"]) if game else pref_batter_side
@@ -561,7 +636,7 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 		_enter(State.WAIT)
 	match key:
 		"difficulty":
-			difficulty = int(value)
+			_set_difficulty(int(value))
 		"batter_side":
 			pref_batter_side = int(value)
 			_setup_plate_appearance()
@@ -569,7 +644,7 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 			pref_pitcher_hand = int(value)
 			_setup_plate_appearance()
 		"hint":
-			show_hint = bool(value)
+			show_hint = bool(value) and HINT_ALLOWED[difficulty]
 		"mode":
 			kind = int(value)
 		"innings":
@@ -785,7 +860,7 @@ func _process(delta: float) -> void:
 		State.WAIT:
 			if autoplay and state_time >= 0.3 and state_time - delta < 0.3 and _can_call_steal() and (force_steal or randf() < 0.3):
 				_call_steal()
-			if role == Role.BAT and state_time > (0.7 if kind == GameKind.DERBY else WAIT_TIME):
+			if role == Role.BAT and state_time > _wait_time():
 				if not _cpu_pickoff():
 					_enter(State.WINDUP)
 		State.WINDUP:
@@ -1006,7 +1081,11 @@ func _release_pitch() -> void:
 		_plan_ai_swing(release)
 		if not ai_plan.get("bunt", false) and bunting:
 			bunting = false
-	hud.set_pitch_info(info, pitch_def["color"])
+	_pitch_info = info
+	if role == Role.PITCH or bool(DIFFICULTIES[difficulty]["reveal"]):
+		hud.set_pitch_info(info, pitch_def["color"])
+	else:
+		hud.set_pitch_info("", Color.WHITE)
 	stats["pitches"] += 1
 	trail.clear()
 	trail.width = 0.025
@@ -1028,6 +1107,12 @@ func _show_cross_marker() -> void:
 	cross_marker.visible = true
 
 
+func _wait_time() -> float:
+	if kind == GameKind.DERBY:
+		return 0.7
+	return WAIT_TIME if balls + strikes == 0 else WAIT_TIME_NEXT_PITCH
+
+
 ## 球通過擊球平面時記錄揮棒時機，揮空時告訴玩家差在哪裡。
 func _note_miss_timing() -> void:
 	if made_contact or bunting:
@@ -1035,14 +1120,12 @@ func _note_miss_timing() -> void:
 	if not swung:
 		miss_note = ""
 		return
-	var bat_ms := 0.0
-	if bat.finished:
-		miss_note = "太早出棒"
+	if bat.finished or bat.t < BatModel.BLEND_TIME:
+		miss_note = "太早出棒" if bat.finished else "太晚出棒"
+		_show_swing_timing(-INF if bat.finished else INF)
 		return
-	if bat.t < BatModel.BLEND_TIME:
-		miss_note = "太晚出棒"
-		return
-	bat_ms = bat.theta() / bat.angular_speed * 1000.0
+	var bat_ms := bat.theta() / bat.angular_speed * 1000.0
+	_show_swing_timing(bat_ms)
 	var dy := (aim.y - ball.pos.y) * 100.0
 	var parts: Array[String] = []
 	if absf(bat_ms) > 25.0:
@@ -1050,6 +1133,11 @@ func _note_miss_timing() -> void:
 	if absf(dy) > 3.0:
 		parts.append("揮棒位置偏%s %d cm" % ["高" if dy > 0 else "低", absi(roundi(dy))])
 	miss_note = "、".join(parts)
+
+
+func _show_swing_timing(ms: float) -> void:
+	if role == Role.BAT:
+		hud.show_timing(ms, PERFECT_MS)
 
 
 func _on_catcher() -> void:
@@ -1075,7 +1163,7 @@ func _on_catcher() -> void:
 		balls += 1
 		title = "壞球"
 		color = Color("93c5fd")
-	result_hold = 1.3
+	result_hold = SWING_MISS_HOLD if swung else TAKE_HOLD
 	if title != "壞球":
 		stats["strike_pitches"] += 1
 	var pitch_t := state_time
@@ -1149,8 +1237,22 @@ func _try_swing() -> void:
 	sfx.play_whoosh()
 
 
+## 換難度時進壘點提示跟著回到該難度的預設：輕鬆開、標準關（都可以再自己切換），職業不提供。
+func _set_difficulty(d: int) -> void:
+	difficulty = d
+	show_hint = d == 0
+
+
 func _on_contact(c: Dictionary) -> void:
-	_apply_contact(Contact.resolve(bat, ball.vel, c))
+	if role == Role.BAT:
+		var d: Dictionary = DIFFICULTIES[difficulty]
+		c["rho"] = clampf(float(c["rho"]) * float(d["square"]) + float(d["lift"]), -1.0, 1.0)
+	var res := Contact.resolve(bat, ball.vel, c)
+	if role == Role.BAT:
+		var perfect := absf(float(res["theta"]) / bat.angular_speed) * 1000.0 <= PERFECT_MS
+		res["perfect"] = perfect
+		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (PERFECT_BOOST if perfect else 1.0)
+	_apply_contact(res)
 
 
 func _apply_contact(res: Dictionary) -> void:
@@ -1176,7 +1278,22 @@ func _apply_contact(res: Dictionary) -> void:
 	if steal_from > 0:
 		steal = {"from": steal_from, "start": steal_jump - state_time}
 		steal_from = -1
-	play = PlaySim.simulate(ball.pos, ball.vel, ball.spin, bases, _batter_slot(), game.outs if game else 0, batter_side, rng, steal, bunt_play, bunt_shown, squad.positions())
+	var human := not autoplay or moments_auto != ""
+	play_force = {"send": false} if game != null and role == Role.BAT and human else {}
+	moment_used = {}
+	var rng_state := rng.state
+	var p0 := ball.pos
+	var v0 := ball.vel
+	var s0 := ball.spin
+	var bases0: Array[int] = bases.duplicate()
+	var slot := _batter_slot()
+	var outs0 := game.outs if game else 0
+	var fielders0 := squad.positions()
+	_resimulate = func() -> Dictionary:
+		rng.state = rng_state
+		return PlaySim.simulate(p0, v0, s0, bases0, slot, outs0, batter_side, rng, steal, bunt_play, bunt_shown, fielders0, play_force)
+	play = _resimulate.call()
+	squad.allow_catch_up()
 	play_t = 0.0
 	_events = {}
 	var q: float = res["quality"]
@@ -1194,9 +1311,17 @@ func _apply_contact(res: Dictionary) -> void:
 	trail.width = 0.07
 	trail.color = Color(1.0, 0.93, 0.55, 0.9)
 	_enter(State.IN_PLAY)
+	if hit.get("perfect", false):
+		hud.popup("完美時機！", Color("fde047"))
+		hud.flash(0.3)
+		shake = 1.0
+		trail.color = Color(1.0, 0.82, 0.2, 1.0)
+		trail.width = 0.11
+	if not bunt_play:
+		_show_swing_timing(hit["timing_ms"])
 	_update_hit_panel()
 	_chart_pitch(at_contact, "foul" if play["result"] == "foul" else "play")
-	_log(("bunt " if bunt_play else "") + "contact %s ev %.1f mph la %.1f spray %.1f q %.2f timing %+.0f ms → %s %s" % [pitch_key, ev * MPH, hit["la"], hit["spray"], q, hit["timing_ms"], play["result"], play["desc"]])
+	_log(("bunt " if bunt_play else "") + ("perfect " if hit.get("perfect", false) else "") + "contact %s ev %.1f mph la %.1f spray %.1f q %.2f timing %+.0f ms → %s %s" % [pitch_key, ev * MPH, hit["la"], hit["spray"], q, hit["timing_ms"], play["result"], play["desc"]])
 	if autoplay:
 		var th := ""
 		for t in play["throws"]:
@@ -1216,7 +1341,8 @@ func _force_contact() -> void:
 	swung = true
 	bat.start(Vector3(0, 0.8, 0), batter_side, _stance())
 	bat.t = BatModel.BLEND_TIME + BatModel.THETA_START / bat.angular_speed
-	var res := {"vel": ball.vel, "spin": ball.spin, "quality": 0.9, "restitution": 0.5, "s": 0.66, "rho": 0.2, "theta": 0.0}
+	var res := {"vel": ball.vel, "spin": ball.spin, "quality": 0.9, "restitution": 0.5, "s": 0.66, "rho": 0.2, "theta": 0.0,
+		"perfect": "--perfect" in OS.get_cmdline_user_args()}
 	_apply_contact(res)
 
 
@@ -1250,6 +1376,7 @@ func _advance_play(delta: float) -> void:
 		if play_t >= hr_t and not _events.has("hr"):
 			_events["hr"] = true
 			_on_home_run()
+	_update_moments()
 	_play_events()
 	# 全壘打大賽不等沒飛出去的球落地，節奏快一點
 	var end := float(play["end_time"])
@@ -1257,6 +1384,97 @@ func _advance_play(delta: float) -> void:
 		end = minf(end, 1.6)
 	if play_t >= end:
 		_finish_play()
+
+
+## 守備方還沒按、也還沒過時的關鍵時刻：{"key": "catch" / "throw", "t", "fielder", "window"}，沒有就是空字典。
+func _pending_moment() -> Dictionary:
+	if role != Role.PITCH or state != State.IN_PLAY or play.is_empty():
+		return {}
+	for key: String in ["catch", "throw"]:
+		var m: Dictionary = play.get(key + "_moment", {})
+		var window: float = MOMENT_WINDOW[key][difficulty]
+		if not m.is_empty() and not moment_used.has(key) and play_t < float(m["t"]) + window:
+			return {"key": key, "t": m["t"], "fielder": m["fielder"], "window": window}
+	return {}
+
+
+func _moment_showing(m: Dictionary) -> bool:
+	return not m.is_empty() and play_t >= float(m["t"]) - MOMENT_LEAD
+
+
+## 玩家在關鍵時刻按下去。抓到時機就保證接到／傳得又快又準，沒抓到就保證失手；回傳這一下有沒有被當成關鍵時刻的操作。
+func _moment_press() -> bool:
+	var m := _pending_moment()
+	if not _moment_showing(m):
+		return false
+	var key: String = m["key"]
+	var good := absf(play_t - float(m["t"])) <= float(m["window"])
+	moment_used[key] = true
+	play_force[key] = good
+	play = _resimulate.call()
+	squad.allow_catch_up()
+	if key == "catch":
+		hud.popup("美技！" if good else "沒撲到…", Color("86efac") if good else Color("f87171"))
+	else:
+		hud.popup("強肩！" if good else "傳偏了…", Color("86efac") if good else Color("f87171"))
+	_log("  moment %s %s at %.2f (t %.2f ± %.2f) → %s %s" % [key, "good" if good else "bad", play_t, m["t"], m["window"], play["result"], play["desc"]])
+	return true
+
+
+## 打擊方：外野安打時領先的跑者還來得及決定要不要多衝一個壘。
+func _send_option() -> Dictionary:
+	if role != Role.BAT or state != State.IN_PLAY or play.is_empty() or moment_used.has("send"):
+		return {}
+	var o: Dictionary = play.get("send_option", {})
+	if o.is_empty() or play_t > float(o["deadline"]):
+		return {}
+	return o
+
+
+## 多衝一個壘的按鈕文字。職業難度不提示風險，要自己看球判斷。
+func _send_label(o: Dictionary) -> String:
+	if o.is_empty():
+		return ""
+	var text := "衝%s" % BASE_NAMES[int(o["to"])]
+	if difficulty >= 2:
+		return text
+	var gap: float = o["gap"]
+	return text + ("・有機會" if gap > -0.05 else ("・冒險" if gap > -0.25 else "・很冒險"))
+
+
+func _send_runner() -> void:
+	var o := _send_option()
+	if o.is_empty():
+		return
+	moment_used["send"] = true
+	play_force["send"] = true
+	play = _resimulate.call()
+	squad.allow_catch_up()
+	hud.popup("衝%s！" % BASE_NAMES[int(o["to"])], Color("fde68a"))
+	_log("  moment send %d→%d → %s %s" % [o["from"], o["to"], play["result"], play.get("sub", "")])
+
+
+func _steal_or_send() -> void:
+	if _send_option().is_empty():
+		_call_steal()
+	else:
+		_send_runner()
+
+
+func _update_moments() -> void:
+	var m := _pending_moment()
+	if _moment_showing(m) or not _send_option().is_empty():
+		play_speed = 1.0
+	var slow: bool = not m.is_empty() and m["key"] == "catch" and play_t > float(m["t"]) - DIVE_SLOW_TIME and play_t < float(m["t"])
+	if slow != moment_slow:
+		moment_slow = slow
+		_set_time_scale(DIVE_SLOW_SCALE if slow else 1.0)
+	if moments_auto == "":
+		return
+	if not _send_option().is_empty() and moments_auto == "good":
+		_send_runner()
+	elif not m.is_empty() and play_t >= float(m["t"]) - (0.0 if moments_auto == "good" else 0.5):
+		_moment_press()
 
 
 ## 跑者被觸殺／封殺、跑回本壘的瞬間跳出提示。被第三個出局取消的分數不提示。
@@ -1330,7 +1548,7 @@ func _finish_play() -> void:
 		color = Color("fde68a")
 		if strikes < 2:
 			strikes += 1
-		result_hold = 1.3
+		result_hold = FOUL_HOLD
 	else:
 		var is_hit: bool = play["hit"]
 		var runs: int = play["runs"]
@@ -1538,8 +1756,11 @@ func _can_call_steal() -> bool:
 	return state == State.WAIT or (state == State.RESULT and not half_break) or (state == State.WINDUP and state_time < 0.15)
 
 
+## 玩家擊球判定寬度的倍率：強力揮棒比較難碰到球，接觸型的打者比較容易。
 func _power_forgive() -> float:
-	return POWER_FORGIVE if power_swing and role == Role.BAT else 1.0
+	if role != Role.BAT:
+		return 1.0
+	return (POWER_FORGIVE if power_swing else 1.0) * float(_my_hitter()["contact"]) * (1.0 + float(DIFFICULTIES[difficulty]["assist"]) * assist)
 
 
 func _can_bunt() -> bool:
@@ -1669,7 +1890,8 @@ func _cpu_steal() -> void:
 	var b := _steal_candidate()
 	if b < 0 or game.outs >= 2 or (balls == 3 and strikes == 2):
 		return
-	if rng.randf() < (0.11 if b == 1 else 0.035) * float(teams_def[0]["mods"]["steal"]) * pow(0.5, pickoffs_pa):
+	var legs := pow(float(_hitter(GameState.AWAY, game.bases[b - 1])["speed"]), CPU_STEAL_SPEED_POWER)
+	if rng.randf() < (0.11 if b == 1 else 0.035) * float(teams_def[0]["mods"]["steal"]) * legs * pow(0.5, pickoffs_pa):
 		steal_from = b
 		steal_jump = PlaySim.steal_jump(rng) + 0.1 * mini(pickoffs_pa, 2)
 		hud.popup("跑者起跑了！", Color("fbbf24"))
@@ -1761,6 +1983,8 @@ func _end_plate_appearance(at_bat: bool) -> void:
 	_tally("pa")
 	if at_bat:
 		_tally("ab")
+	if not bot.is_empty() and role == Role.BAT:
+		_log("botstats pa %d ab %d hits %d hr %d k %d bb %d assist %.2f" % [stats["pa"], stats["ab"], stats["hits"], stats["hr"], stats["k"], stats["bb"], assist])
 	balls = 0
 	strikes = 0
 	if game:
@@ -1835,6 +2059,10 @@ func _game_over(walkoff: bool) -> void:
 
 func _tally(key: String) -> void:
 	stats[key] += 1
+	if role == Role.BAT and key == "k":
+		assist = minf(1.0, assist + ASSIST_PER_STRIKEOUT)
+	elif role == Role.BAT and key == "hits":
+		assist = maxf(0.0, assist - ASSIST_PER_HIT)
 	if game:
 		var who := game.batting_team() * 9 + game.current_batter()
 		var line: Dictionary = today.get(who, {})
@@ -1949,6 +2177,9 @@ func _update_hit_panel() -> void:
 # ---------------------------------------------------------------- 狀態
 
 func _enter(s: int) -> void:
+	if (s == State.RESULT or s == State.IN_PLAY) and _pitch_info != "":
+		hud.set_pitch_info(_pitch_info, pitch_def["color"])
+		_pitch_info = ""
 	state = s
 	state_time = 0.0
 	match s:
@@ -1963,6 +2194,7 @@ func _enter(s: int) -> void:
 			replay_pending = false
 			hud.set_replay(false)
 			play_speed = 1.0
+			moment_slow = false
 			ball_active = false
 			made_contact = false
 			swung = false
@@ -2003,6 +2235,7 @@ func _enter(s: int) -> void:
 
 
 func _reset_stats() -> void:
+	assist = 0.0
 	stats = {"pa": 0, "ab": 0, "hits": 0, "hr": 0, "k": 0, "bb": 0, "ev_sum": 0.0, "ev_n": 0, "pitches": 0, "strike_pitches": 0}
 	last_pitch_mph = 0.0
 	balls = 0
@@ -2027,8 +2260,8 @@ func _refresh_hud() -> void:
 			"colors": [teams_def[0]["color"], teams_def[1]["color"]],
 			"score": game.score, "inning": game.inning, "top": game.top, "batting": bt,
 			"bases": occupied, "balls": balls, "strikes": strikes, "outs": mini(game.outs, 2),
-		}, "%s 第 %d 棒　#%s　%s\n%s\n%s投手　用球數 %d%s" % [teams_def[bt]["name"], slot + 1, squad.number_of(bt, slot), "右打" if batter_side > 0 else "左打",
-			_today_text(bt, slot), teams_def[1 - bt]["short"], pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
+		}, "%s 第 %d 棒　#%s %s　%s\n%s\n%s\n%s投手　用球數 %d%s" % [teams_def[bt]["name"], slot + 1, squad.number_of(bt, slot), teams_def[bt]["names"][slot], "右打" if batter_side > 0 else "左打",
+			_ratings_text(bt, slot), _today_text(bt, slot), teams_def[1 - bt]["short"], pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
 	if menu:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
@@ -2060,7 +2293,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		if tap:
 			_end_replay()
 		return
-	if state == State.IN_PLAY and made_contact and tap and play_t > 0.8 and play["result"] != "hr":
+	if state == State.IN_PLAY and made_contact:
+		if tap and _moment_press():
+			return
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G and not _send_option().is_empty():
+			_send_runner()
+			return
+	if state == State.IN_PLAY and made_contact and tap and play_t > 0.8 and play["result"] != "hr" \
+			and _pending_moment().is_empty() and _send_option().is_empty():
 		if play_speed == 1.0:
 			play_speed = 3.0
 			hud.popup("▶▶ 快轉", Color("e5e7eb"))
@@ -2070,10 +2310,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		mouse_pos = event.position
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		# 觸控：按住拖曳是瞄準，手指放開才揮棒（點一下就是在放開的瞬間揮）。滑鼠本來就能先移動瞄準，按下去就揮。
 		mouse_pos = event.position
 		_update_aim()
-		if not bunting:
+		if event.pressed != touch_ui and not bunting:
 			_try_swing()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G and _can_call_steal():
 		_call_steal()
@@ -2088,7 +2329,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_SPACE:
 				_try_swing()
 			KEY_1, KEY_2, KEY_3:
-				difficulty = event.keycode - KEY_1
+				_set_difficulty(event.keycode - KEY_1)
 			KEY_B:
 				if between:
 					pref_batter_side = -pref_batter_side
@@ -2098,7 +2339,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					pref_pitcher_hand = -pref_pitcher_hand
 					_setup_plate_appearance()
 			KEY_H:
-				show_hint = not show_hint
+				show_hint = not show_hint and HINT_ALLOWED[difficulty]
 			KEY_Z:
 				show_zone = not show_zone
 			KEY_R:
@@ -2164,8 +2405,11 @@ func _update_aim() -> void:
 		return
 	if bat.active or bat.finished:
 		return    # 揮棒後瞄準點鎖定
-	var o := cam.project_ray_origin(mouse_pos)
-	var d := cam.project_ray_normal(mouse_pos)
+	var at := mouse_pos
+	if touch_ui:
+		at.y -= get_viewport().get_visible_rect().size.y * TOUCH_AIM_LIFT
+	var o := cam.project_ray_origin(at)
+	var d := cam.project_ray_normal(at)
 	if absf(d.z) < 0.0001:
 		return
 	var pz := _aim_plane_z()
@@ -2190,10 +2434,26 @@ func _autoplay() -> void:
 	var time_to := (BatModel.contact_z_for(_stance()) - ball.pos.z) / ball.vel.z
 	var sc := float(DIFFICULTIES[difficulty]["swing"])
 	var need := BatModel.BLEND_TIME + (BatModel.TIME_TO_CONTACT - BatModel.BLEND_TIME) / sc
-	if time_to <= need + randf_range(-0.03, 0.03):
-		aim = Vector3(predicted_cross.x + randfn(0.0, 0.05), predicted_cross.y + randfn(0.0, 0.03), _aim_plane_z())
-		if absf(predicted_cross.x) < 0.45 and predicted_cross.y > 0.35 and predicted_cross.y < 1.25:
+	if bot.is_empty():
+		if time_to <= need + randf_range(-0.03, 0.03):
+			aim = Vector3(predicted_cross.x + randfn(0.0, 0.05), predicted_cross.y + randfn(0.0, 0.03), _aim_plane_z())
+			if absf(predicted_cross.x) < 0.45 and predicted_cross.y > 0.35 and predicted_cross.y < 1.25:
+				_try_swing()
+		return
+	if _bot_pitch != stats["pitches"]:
+		_bot_pitch = stats["pitches"]
+		_bot_take = false
+		_bot_late = randfn(0.0, bot[0] / 1000.0)
+		_bot_seen = Vector2(predicted_cross.x + randfn(0.0, bot[2] / 100.0), predicted_cross.y + randfn(0.0, bot[2] / 100.0))
+	if not _bot_take and time_to <= need - _bot_late:
+		var d: Dictionary = DIFFICULTIES[difficulty]
+		var ideal_under := (0.2 - float(d["lift"])) / float(d["square"]) * (BallPhysics.RADIUS + BatModel.BARREL_RADIUS) * float(d["forgive"])
+		aim = Vector3(predicted_cross.x + randfn(0.0, bot[1] / 100.0), predicted_cross.y - ideal_under * bot[3] + randfn(0.0, bot[1] / 100.0), _aim_plane_z())
+		var reach := 0.06 if strikes == 2 else 0.0    # 兩好球之後護好球帶
+		if absf(_bot_seen.x) < PLATE_HALF + 0.04 + reach and _bot_seen.y > ZONE_BOTTOM - 0.04 - reach and _bot_seen.y < ZONE_TOP + 0.04 + reach:
 			_try_swing()
+		else:
+			_bot_take = true
 
 
 func _log(msg: String) -> void:
@@ -2263,8 +2523,13 @@ func _pitch_button() -> void:
 		sfx.play_whoosh()
 
 
+## 上一球的結果還在畫面上、鏡頭仍是投手視角時，可以先選球種和瞄準下一球。
+func _can_set_up_pitch() -> bool:
+	return state == State.RESULT and not half_break and not made_contact and not play.get("throw_play", false)
+
+
 func _update_pitch_aim() -> void:
-	if state != State.WAIT or mouse_pos.x < 0.0:
+	if not (state == State.WAIT or _can_set_up_pitch()) or mouse_pos.x < 0.0:
 		return    # 開始投球動作之後瞄準點就固定了
 	var o := cam.project_ray_origin(mouse_pos)
 	var d := cam.project_ray_normal(mouse_pos)
@@ -2310,6 +2575,35 @@ func _finalize_player_pitch() -> void:
 
 ## AI 打者在出手瞬間「看」這一球：決定要不要揮、揮的時機和位置。
 ## 它以為每一球都是速球的軌跡和上一球的速度，所以變化球的位移和速差會騙到它。
+## 某一隊某一棒的能力倍率：{"power", "contact", "speed"}。電腦隊已經乘上球隊風格。
+func _hitter(team: int, slot: int) -> Dictionary:
+	if team == GameState.HOME:
+		return HOME_LINEUP[slot]
+	var base: Dictionary = CPU_LINEUP[slot]
+	var mods: Dictionary = teams_def[0]["mods"]
+	return {"power": float(base["power"]) * float(mods["power"]), "contact": float(base["contact"]) * float(mods["contact"]),
+		"speed": float(base["speed"]) * float(mods["speed"])}
+
+
+## 玩家這一棒的能力（練習模式與全壘打大賽是平均值，每一球條件都一樣）。
+func _my_hitter() -> Dictionary:
+	if game == null:
+		return {"power": 1.0, "contact": 1.0, "speed": 1.0}
+	return HOME_LINEUP[_batter_slot()]
+
+
+static func _grade(mult: float) -> String:
+	for g in GRADES:
+		if mult >= float(g[0]):
+			return g[1]
+	return "D"
+
+
+func _ratings_text(team: int, slot: int) -> String:
+	var h := _hitter(team, slot)
+	return "力量 %s　接觸 %s　腳程 %s" % [_grade(h["power"]), _grade(h["contact"]), _grade(1.0 + (float(h["speed"]) - 1.0) * SPEED_GRADE_SCALE)]
+
+
 ## 目前 AI 打者的能力（練習模式是平均值）。
 func _ai_rating() -> Dictionary:
 	if game == null:
@@ -2410,7 +2704,7 @@ func _update_pitch_overlay(r) -> void:
 	var z0 := cam.unproject_position(Vector3(-PLATE_HALF, ZONE_TOP, 0.0))
 	var z1 := cam.unproject_position(Vector3(PLATE_HALF, ZONE_BOTTOM, 0.0))
 	r.zone_rect = Rect2(z0, z1 - z0).abs()
-	r.reticle_visible = state == State.WAIT or state == State.WINDUP
+	r.reticle_visible = state == State.WAIT or state == State.WINDUP or _can_set_up_pitch()
 	r.locked = state == State.WINDUP
 	# 瞄準圈的大小約等於完美出手時的控球誤差範圍
 	var c := Vector3(pitch_aim.x, pitch_aim.y, 0.0)
@@ -2419,7 +2713,7 @@ func _update_pitch_overlay(r) -> void:
 	r.rect = Rect2(a, b - a).abs()
 	r.queue_redraw()
 	hud.set_meter(state == State.WINDUP, meter_value, meter_locked, METER_SWEET)
-	hud.set_pitch_menu_visible(state == State.WAIT or state == State.WINDUP)
+	hud.set_pitch_menu_visible(state == State.WAIT or state == State.WINDUP or _can_set_up_pitch())
 
 
 # ---------------------------------------------------------------- 畫面更新
@@ -2468,7 +2762,15 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	hud.sync_chart()
 	hud.set_pickoff(_can_pickoff())
 	hud.set_bullpen(_can_change_pitcher() and _fatigue(GameState.HOME) > 0.0, BULLPEN + 1 - pitchers_used[GameState.HOME])
-	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT)
+	var send := _send_option()
+	hud.set_steal(_can_call_steal(), steal_from > 0 and role == Role.BAT, _send_label(send))
+	var moment := _pending_moment()
+	if _moment_showing(moment):
+		var at := squad.fielder(int(moment["fielder"])).global_position + Vector3(0, 1.0, 0)
+		var left := float(moment["t"]) - play_t
+		hud.set_moment(true, cam.unproject_position(at), left / MOMENT_LEAD, absf(left) <= float(moment["window"]), "接！" if moment["key"] == "catch" else "傳！")
+	else:
+		hud.set_moment(false)
 	var r := hud.reticle
 	r.zone_visible = false
 	if role == Role.PITCH:
@@ -2492,7 +2794,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 ## 野手與跑者：播放 play 的時候照 play 擺，其他時候待機。
 func _update_squad(delta: float) -> void:
 	if not play.is_empty() and (state == State.IN_PLAY or state == State.RESULT or state == State.REPLAY):
-		squad.animate_play(play, play_t, delta)
+		squad.animate_play(play, play_t, delta, play_speed)
 		if made_contact or play.get("throw_play", false):
 			ball.pos = squad.ball_pos(play, play_t)
 		return

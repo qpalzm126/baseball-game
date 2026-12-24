@@ -12,11 +12,19 @@ const CATCHER_POS := Vector3(0.0, 0.0, 1.2)
 const BEHIND_PLATE_LAYER := 2
 const RUNNER_LEAD := 2.6
 const STRIDE := 2.3      # 一個完整步伐週期跑多遠（公尺）
+## 跑者該在的位置突然跳開時用跑的追上去：跳了 CATCH_UP_MIN 公尺以上才算，追到剩 CATCH_UP_DONE 公尺就算追上。
+const CATCH_UP_MIN := 1.0
+const CATCH_UP_DONE := 0.3
+const CATCH_UP_MAX := 30.0
+const CATCH_UP_SPEED := 13.0
+const CATCH_UP_WATCH := 0.3   # allow_catch_up 之後多久內的跳動算數（秒）
 
 var teams: Array = []    # 每隊 {fielders: Array, batter: Character, runners: Array, numbers: Array}
 var fielding := 1
 var batting := 0
 var home: Array[Vector3] = []
+var _catch_up_watch := 0.0
+var _chasing := {}
 var _phase := {}
 var _last := {}
 
@@ -206,7 +214,8 @@ func run_runner(run: Dictionary, t: float, delta: float) -> void:
 # ---------------------------------------------------------------- 播放一個 play
 
 ## 在 t 秒（從擊球瞬間起算）擺好所有人。投手在還沒開始跑位之前交給投球動作，打者在起跑前交給打擊動作。
-func animate_play(play: Dictionary, t: float, delta: float) -> void:
+func animate_play(play: Dictionary, t: float, delta: float, rate := 1.0) -> void:
+	_catch_up_watch = maxf(0.0, _catch_up_watch - delta)
 	var by := _moves_by_fielder(play)
 	var ball_now := ball_on_path(play, t)
 	for i in 9:
@@ -245,7 +254,7 @@ func animate_play(play: Dictionary, t: float, delta: float) -> void:
 			c.apply_pose(pose)
 			continue
 		_fielder_action(play, i, c, p, m, t, ball_now)
-	_animate_runners(play, t, delta)
+	_animate_runners(play, t, delta, rate)
 
 
 ## 跑到定位之後：等球、接球、傳球或補壘。
@@ -299,7 +308,7 @@ func _moves_by_fielder(play: Dictionary) -> Dictionary:
 	return by
 
 
-func _animate_runners(play: Dictionary, t: float, delta: float) -> void:
+func _animate_runners(play: Dictionary, t: float, delta: float, rate: float) -> void:
 	var team: Dictionary = teams[batting]
 	for r in play["runners"]:
 		var from: int = r["from"]
@@ -339,12 +348,36 @@ func _animate_runners(play: Dictionary, t: float, delta: float) -> void:
 		c.visible = not gone
 		if gone:
 			continue
+		p = _catch_up(c, p, delta, rate)
 		var speed := _advance_phase(c, p, delta)
 		_put(c, p, ahead)
 		if speed > 0.6:
 			c.apply_pose(Poses.run(_phase[c], clampf(speed / 8.0, 0.35, 1.0), false))
 		else:
 			c.apply_pose(Poses.ready(0.2, t))
+
+
+## play 剛開始或剛被換掉（關鍵時刻改了結果）時呼叫：接下來跑者的位置如果跳開，用跑的追上去而不是瞬移。
+func allow_catch_up() -> void:
+	_catch_up_watch = CATCH_UP_WATCH
+
+
+## rate：play 的播放倍率，快轉時追的速度跟著變快，才追得上。
+func _catch_up(c: Character, target: Vector3, delta: float, rate: float) -> Vector3:
+	var gap := target - c.position
+	gap.y = 0.0
+	var d := gap.length()
+	if _catch_up_watch > 0.0 and d >= CATCH_UP_MIN:
+		_chasing[c] = true
+	if d > CATCH_UP_MAX:
+		_chasing.erase(c)    # 換局之類的重新站位，不是要追的距離
+	if not _chasing.has(c):
+		return target
+	var step := CATCH_UP_SPEED * maxf(rate, 1.0) * delta
+	if d <= maxf(step, CATCH_UP_DONE):
+		_chasing.erase(c)
+		return target
+	return Vector3(c.position.x + gap.x / d * step, target.y, c.position.z + gap.z / d * step)
 
 
 ## 盜壘折返的跑者：turn 之前照真實加速往前跑，之後停一下再往回跑，回到壘包就站著。

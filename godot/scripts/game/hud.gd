@@ -96,6 +96,61 @@ class Meter:
 		draw_string(get_theme_default_font(), Vector2(0, y - 14), "出手時機", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
 
 
+class MomentRing:
+	extends Control
+	const INNER := 30.0
+	var at := Vector2.ZERO
+	var closing := 0.0
+	var in_window := false
+	var label := ""
+
+	func _draw() -> void:
+		var c := Color(0.45, 1.0, 0.5) if in_window else Color(1.0, 0.9, 0.3)
+		draw_arc(at, INNER, 0.0, TAU, 40, c, 4.0, true)
+		draw_arc(at, INNER + 90.0 * maxf(closing, 0.0), 0.0, TAU, 48, Color(1, 1, 1, 0.9), 3.0, true)
+		var font := get_theme_default_font()
+		draw_string_outline(font, at + Vector2(-60, -INNER - 14), label, HORIZONTAL_ALIGNMENT_CENTER, 120, 30, 8, Color(0, 0, 0, 0.9))
+		draw_string(font, at + Vector2(-60, -INNER - 14), label, HORIZONTAL_ALIGNMENT_CENTER, 120, 30, c)
+
+
+## 揮棒時機條：左邊是太早、右邊是太晚，中間綠色區是 ±SWEET_MS 以內。
+class TimingBar:
+	extends Control
+	const RANGE_MS := 80.0
+	const SWEET_MS := 18.0
+	var ms := 0.0
+	var perfect_ms := 0.0
+
+	func _draw() -> void:
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.04, 0.07, 0.12, 0.78)
+		bg.set_corner_radius_all(10)
+		draw_style_box(bg, Rect2(Vector2(-16, -8), size + Vector2(32, 20)))
+		var w := size.x
+		var h := 16.0
+		var y := size.y - h
+		var font := get_theme_default_font()
+		draw_rect(Rect2(0, y, w, h), Color(0.0, 0.0, 0.0, 0.5))
+		var half := w * 0.5 * SWEET_MS / RANGE_MS
+		draw_rect(Rect2(w * 0.5 - half, y, half * 2.0, h), Color(0.2, 0.75, 0.35, 0.85))
+		var core := w * 0.5 * perfect_ms / RANGE_MS
+		draw_rect(Rect2(w * 0.5 - core, y, core * 2.0, h), Color(1.0, 0.88, 0.25, 0.95))
+		draw_rect(Rect2(0, y, w, h), Color(1, 1, 1, 0.5), false, 2.0)
+		var good := absf(ms) <= SWEET_MS
+		var perfect := absf(ms) <= perfect_ms
+		var c := Color(1.0, 0.88, 0.25) if perfect else (Color(0.55, 1.0, 0.55) if good else Color(1.0, 0.85, 0.25))
+		var x := w * (0.5 + 0.5 * clampf(ms / RANGE_MS, -1.0, 1.0))
+		draw_rect(Rect2(x - 3, y - 7, 6, h + 14), c)
+		draw_string(font, Vector2(0, y - 12), "早", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.75))
+		draw_string(font, Vector2(w - 40, y - 12), "晚", HORIZONTAL_ALIGNMENT_RIGHT, 40, 18, Color(1, 1, 1, 0.75))
+		var text := "完美時機！" if perfect else "時機剛好"
+		if absf(ms) > RANGE_MS:
+			text = "太早出棒" if ms < 0.0 else "太晚出棒"
+		elif not good:
+			text = "%s %d ms" % ["早了" if ms < 0.0 else "晚了", absi(roundi(ms))]
+		draw_string(font, Vector2(0, y - 12), text, HORIZONTAL_ALIGNMENT_CENTER, w, 26, c)
+
+
 ## 比賽模式左上角的記分板：兩隊比分、局數、壘包、球數與出局數。
 class Scorebug:
 	extends Control
@@ -148,6 +203,10 @@ class Scorebug:
 
 const UiFont := preload("res://scripts/game/ui_font.gd")
 
+## 橫式時盜壘按鈕離畫面垂直中線的距離。
+const STEAL_TOP := 40.0
+const STEAL_TOP_UNDER_HIT_PANEL := 116.0
+
 signal pause_pressed
 signal steal_pressed
 signal power_pressed
@@ -158,6 +217,9 @@ signal pitch_selected(index: int)
 
 var reticle: Reticle
 var _meter: Meter
+var _timing: TimingBar
+var _moment: MomentRing
+var _timing_tween: Tween
 var _top_left: PanelContainer
 var _pause_button: Button
 var _steal_button: Button
@@ -211,6 +273,12 @@ func _ready() -> void:
 	reticle.set_anchors_preset(Control.PRESET_FULL_RECT)
 	reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(reticle)
+	_moment = MomentRing.new()
+	_moment.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_moment.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_moment.visible = false
+	_moment.z_index = 10    # 野手跑到擊球數據面板後面時，提示圈還是要看得到
+	root.add_child(_moment)
 
 	_flash = ColorRect.new()
 	_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -320,6 +388,11 @@ func _ready() -> void:
 	_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_meter.visible = false
 	root.add_child(_meter)
+	_timing = TimingBar.new()
+	_timing.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_timing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_timing.modulate.a = 0.0
+	root.add_child(_timing)
 	_pitch_menu = _panel(root)
 	_pitch_menu.anchor_top = 1.0
 	_pitch_menu.anchor_bottom = 1.0
@@ -449,6 +522,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	if portrait:
 		# 直式：好球帶外側就在按鈕旁邊，點外角球會誤觸，改放到畫面下方的地面上
 		_steal_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_steal_button.grow_horizontal = Control.GROW_DIRECTION_END
 		_steal_button.offset_left = m
 		_steal_button.offset_right = m + 130.0
 		_steal_button.offset_top = -200.0
@@ -472,10 +546,11 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_bunt_button.offset_bottom = -206.0
 	else:
 		_steal_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+		_steal_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		_steal_button.offset_left = -m - (130.0 if touch else 170.0)
 		_steal_button.offset_right = -m
-		_steal_button.offset_top = 40.0
-		_steal_button.offset_bottom = 96.0
+		_steal_button.offset_top = STEAL_TOP
+		_steal_button.offset_bottom = STEAL_TOP + 56.0
 		_pickoff_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 		_pickoff_button.offset_left = _steal_button.offset_left
 		_pickoff_button.offset_right = -m
@@ -571,6 +646,10 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_meter.offset_right = mw * 0.5
 	_meter.offset_top = -230.0 if portrait else -190.0
 	_meter.offset_bottom = _meter.offset_top + 60.0
+	_timing.offset_left = -190.0
+	_timing.offset_right = 190.0
+	_timing.offset_top = _meter.offset_top - 20.0
+	_timing.offset_bottom = _timing.offset_top + 58.0
 
 	# 球種選單
 	_pitch_menu.offset_left = m
@@ -604,7 +683,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
 const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　E / 右鍵 觸擊　G 盜壘　WASD 移動站位\n守備時點一下快轉　1 / 2 / 3 難度　H 進壘點提示　Z 好球帶　Esc 暫停"
 const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時點一下快轉　Z 好球帶　Esc 暫停"
-const HELP_BAT_TOUCH := "點一下畫面＝往點的位置揮棒，點的那一刻就是揮棒時機\n右上「暫停」可以換難度、左右打與投手"
+const HELP_BAT_TOUCH := "按住畫面拖曳瞄準（瞄準框在手指上方），手指放開的瞬間揮棒\n右上「暫停」可以換難度、左右打與投手"
 const HELP_PITCH_TOUCH := "點左下選球種　點畫面瞄準進壘點並開始投球\n時機條跑到綠色區再點一下出手　右上「暫停」可換設定"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
 
@@ -629,6 +708,20 @@ func set_meter(show: bool, value: float, locked: float, sweet: float) -> void:
 	_meter.locked = locked
 	_meter.sweet = sweet
 	_meter.queue_redraw()
+
+
+## ms：球棒到擊球點的時間差，負的是太早；超過 TimingBar.RANGE_MS 顯示成完全沒跟上。
+## perfect_ms：完美時機的範圍（前後各這麼多毫秒），在時機條中央畫成金色。
+func show_timing(ms: float, perfect_ms: float) -> void:
+	if _timing_tween:
+		_timing_tween.kill()
+	_timing.ms = ms
+	_timing.perfect_ms = perfect_ms
+	_timing.queue_redraw()
+	_timing.modulate.a = 1.0
+	_timing_tween = create_tween().set_ignore_time_scale()
+	_timing_tween.tween_interval(1.5)
+	_timing_tween.tween_property(_timing, "modulate:a", 0.0, 0.3)
 
 
 func set_pitch_menu_visible(show: bool) -> void:
@@ -779,10 +872,28 @@ func set_bullpen(visible: bool, left: int) -> void:
 
 
 ## 盜壘鍵：can = 現在可以喊盜壘，running = 這一球已經要跑了。
-func set_steal(can: bool, running: bool) -> void:
-	_steal_button.visible = can or running
-	_steal_button.disabled = running
-	_steal_button.text = "跑者起跑！" if running else ("盜壘" if _touch or _portrait else "盜壘（G）")
+## send：球在場內時改當「多衝一個壘」的按鈕，給按鈕上的字（空字串 = 不是這個用途）。
+func set_steal(can: bool, running: bool, send := "") -> void:
+	_steal_button.visible = can or running or send != ""
+	if not _portrait:
+		# 球在場內時右邊中間是擊球數據面板，按鈕往下讓開
+		_steal_button.offset_top = STEAL_TOP_UNDER_HIT_PANEL if send != "" else STEAL_TOP
+		_steal_button.offset_bottom = _steal_button.offset_top + 56.0
+	_steal_button.disabled = running and send == ""
+	if send != "":
+		_steal_button.text = send + ("！" if _touch or _portrait else "！（G）")
+	else:
+		_steal_button.text = "跑者起跑！" if running else ("盜壘" if _touch or _portrait else "盜壘（G）")
+
+
+## 守備關鍵時刻的提示圈：外圈縮到內圈的瞬間點下去。closing 1 → 0 是外圈還剩多少，負的代表已經過了。
+func set_moment(show: bool, at := Vector2.ZERO, closing := 0.0, in_window := false, label := "") -> void:
+	_moment.visible = show
+	_moment.at = at
+	_moment.closing = closing
+	_moment.in_window = in_window
+	_moment.label = label
+	_moment.queue_redraw()
 
 
 ## 精彩重播時在右上角顯示 REPLAY，並提示可以跳過。

@@ -1,6 +1,7 @@
 extends SceneTree
 ## 守備、跑壘與比賽規則的自動測試。執行：godot --headless --path godot -s res://tests/test_play_sim.gd
 
+const Squad := preload("res://scripts/game/squad.gd")
 const PlaySim := preload("res://scripts/sim/play_sim.gd")
 const GameState := preload("res://scripts/sim/game_state.gd")
 
@@ -13,6 +14,8 @@ func _init() -> void:
 	_test_runners()
 	_test_distribution()
 	_test_steals()
+	_test_moments()
+	_test_runner_speed()
 	_test_game_state()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
@@ -183,6 +186,115 @@ func _test_runners() -> void:
 			if float(th["t1"]) <= float(th["t0"]):
 				ok = false
 	expect(ok, "跑者與傳球的時間順序合理")
+
+
+## 腳程：快腿比較早到一壘，盜壘成功率也跟著腳程走（倍率的範圍跟打線資料一樣是 0.96–1.04）。
+func _test_runner_speed() -> void:
+	print("腳程")
+	var first := {}
+	var steals := {}
+	for speed: float in [0.96, 1.04]:
+		PlaySim.runner_speed = {5: speed}
+		first[speed] = float(PlaySim._run(5, 0, 1, PlaySim.BATTER_DELAY, 0.0)["arrive"])
+		steals[speed] = 0
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 3
+		for k in 400:
+			var bases: Array[int] = [5, -1, -1]
+			if PlaySim.steal_play(bases, 1, PlaySim.steal_jump(rng) - 0.45, 1, Vector3(0, 0.8, 1.0), false, rng)["result"] == "sb":
+				steals[speed] += 1
+	PlaySim.runner_speed = {}
+	print("    跑到一壘：慢腿 %.2f 秒、快腿 %.2f 秒；400 次盜二壘成功：慢腿 %d、快腿 %d" % [first[0.96], first[1.04], steals[0.96], steals[1.04]])
+	expect(first[1.04] < first[0.96] - 0.15, "快腿到一壘快 0.15 秒以上")
+	expect(steals[0.96] > 100 and steals[1.04] < 380 and steals[1.04] > steals[0.96] + 100, "腳程明顯影響盜壘，但慢腿不是必死、快腿不是必成")
+
+
+func _forced(k: int, mph: float, la: float, spray: float, bases: Array[int], force: Dictionary) -> Dictionary:
+	var v := mph / 2.23694
+	var dir := Vector3(sin(deg_to_rad(spray)) * cos(deg_to_rad(la)), sin(deg_to_rad(la)), -cos(deg_to_rad(spray)) * cos(deg_to_rad(la)))
+	var spin := Vector3(dir.z, 0.0, -dir.x).normalized() * (-220.0 if la > 0.0 else 120.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = k
+	return PlaySim.simulate(Vector3(0.3, 0.9, -0.2), dir * v, spin, bases, 9, 0, 1, rng, {}, false, false, [], force)
+
+
+## 關鍵時刻：同一個亂數種子、不同的 force，時刻之前要一樣，結果要照 force 走。
+func _test_moments() -> void:
+	print("關鍵時刻")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var n := 0
+	var dives := 0
+	var throws := 0
+	var throw_matters := 0
+	var sends := 0
+	var send_safe := 0
+	var ok := true
+	var example := ""
+	var worst_gap := 0.0
+	for k in 1500:
+		var mph := clampf(rng.randfn(88.0, 13.0), 40.0, 115.0)
+		var la := clampf(rng.randfn(12.0, 26.0), -60.0, 80.0)
+		var spray := rng.randf_range(-45.0, 45.0)
+		var bases: Array[int] = [5, -1, -1]
+		if k % 2 == 1:
+			bases = [-1, 6, -1]
+		var base := _forced(k, mph, la, spray, bases, {"send": false})
+		if base["result"] == "foul":
+			continue
+		n += 1
+		if base.has("catch_moment"):
+			dives += 1
+			var made := _forced(k, mph, la, spray, bases, {"catch": true})
+			var missed := _forced(k, mph, la, spray, bases, {"catch": false})
+			if made["dropped"] >= 0 or made["outs"] < 1 or missed["dropped"] < 0:
+				ok = false
+			if not is_equal_approx(float(made["catch_moment"]["t"]), float(missed["catch_moment"]["t"])):
+				ok = false
+			# 接球之前跑者的位置：接到跟沒接到的版本要對得上，畫面換過去才不會瞬移
+			var before := float(base["catch_moment"]["t"]) - 0.2
+			for r in made["runners"]:
+				if not r.has("back"):
+					continue
+				for m in missed["runners"]:
+					if m["id"] == r["id"] and m["from"] == r["from"]:
+						var total := (int(m["to"]) - int(m["from"])) * PlaySim.BASE_DIST
+						var apart := absf(Squad._back_dist(r, before) - Squad._runner_dist(m, before, total, m["lead"]))
+						worst_gap = maxf(worst_gap, apart)
+			if example == "" and int(base["catch_moment"]["fielder"]) >= PlaySim.LF:
+				example = "%.0f,%.0f,%.0f seed %d t %.2f" % [mph, la, spray, k, base["catch_moment"]["t"]]
+		if _forced(k, mph, la, spray, bases, {}).has("throw_moment"):
+			throws += 1
+			var strong := _forced(k, mph, la, spray, bases, {"throw": true})
+			var weak := _forced(k, mph, la, spray, bases, {"throw": false})
+			if strong["outs"] < weak["outs"]:
+				ok = false
+			if strong["outs"] > weak["outs"]:
+				throw_matters += 1
+			if weak["hit"] and not strong["hit"] and weak["result"] != "single":
+				ok = false
+		if base.has("send_option"):
+			sends += 1
+			var go := _forced(k, mph, la, spray, bases, {"send": true})
+			var o: Dictionary = base["send_option"]
+			var went := false
+			for r in go["runners"]:
+				if r["from"] == o["from"] and r["to"] == o["to"]:
+					went = true
+					if not r["out"]:
+						send_safe += 1
+			for r in base["runners"]:
+				if r["from"] == o["from"] and r["to"] == o["to"]:
+					ok = false
+			if not went or not is_equal_approx(float(go["field_time"]), float(base["field_time"])):
+				ok = false
+	print("    %d 球：飛撲 %d、驚險傳球 %d（其中 %d 次傳球品質改變結果）、可以多衝 %d（衝了安全 %d）" % [n, dives, throws, throw_matters, sends, send_safe])
+	print("    外野飛撲範例 %s" % example)
+	expect(ok, "force 決定關鍵時刻的結果，時刻之前不變")
+	expect(worst_gap < 1.5, "飛撲接到與沒接到，接球前跑者的位置一致（最多差 %.1f m）" % worst_gap)
+	expect(dives > n * 0.03 and throws > n * 0.03 and sends > n * 0.03, "關鍵時刻出現得夠頻繁")
+	expect(throw_matters == throws, "驚險傳球都由傳球品質決定 (%d / %d)" % [throw_matters, throws])
+	expect(send_safe > sends * 0.25 and send_safe < sends * 0.75, "多衝一個壘是有賭注的選擇 (%d / %d)" % [send_safe, sends])
 
 
 ## 大量隨機擊球，結果的比例要接近真實比賽（大聯盟：打進場內的球打擊率約 .290–.330）。
