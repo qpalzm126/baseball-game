@@ -8,6 +8,7 @@
 - **比賽**：你是主隊藍鯨，3／6／9 局制，對手有四隊：赤狐（均衡）、黑熊（強打、不太跑）、綠隼（選球好、很愛盜壘）、紫龍（王牌投手，球快又準）。會記錄對每一隊的戰績，四隊都擊敗過就是冠軍（主選單會顯示冠軍之路的進度）。上半局你投球、下半局你打擊，九名野手和跑者全自動：接殺、雙殺、封殺、犧牲飛球、外野長傳阻殺、延長賽與再見安打都會發生。你的球隊用球員卡組成（見下面的「球員卡與組隊」）。每位打者有自己的姓名和力量／接觸／腳程等級（S 到 D）：力量決定球飛多遠，接觸決定好不好碰到球，腳程影響跑壘和盜壘成功率，打者資訊欄會顯示。你可以觸擊（犧牲觸擊、偷點），內野看到你擺觸擊會前壓；電腦在接近比分、無人出局一壘有人時也會犧牲觸擊。
 - **打擊練習**：一直打，看擊球數據。
 - **投球練習**：配球種、投準位置，三振 AI 打者。
+- **挑戰模式**：18 個一分鐘左右的關鍵時刻（九局下兩出局落後 1 分、滿壘無人出局、連續盜壘⋯⋯），有些關卡會借你史金獅、雅輪假雞這些明星。過關加兩個額外條件，每關最多三顆星，可以分次拿；星星累積到 4、9、15⋯⋯顆就能挑一張球員卡。
 - **全壘打大賽**：投手餵好打的球，10 個出局（揮棒沒打成全壘打）之前能轟幾支？會記錄最佳紀錄。
 
 球打到打者身體是觸身球，打者保送上一壘，滿壘時擠回一分；如果打者有揮棒，或球在好球帶內，就只算好球。兩種情況都是死球，沒被迫進壘的盜壘跑者要回原壘。電腦投手偶爾會失控投到你身上（大約每 300 球一次），站得越靠近本壘板越容易被打到；你投球時內角瞄得太裡面也會打到人。
@@ -105,12 +106,19 @@ scripts/cards/     球員卡，不依賴場景
   card_data.gd       卡片、聯盟、特殊能力的資料
   card_rules.gd      cost、等級、能力換算成比賽倍率、球隊加成
   roster.gd          玩家的收藏與陣容、自動編隊、賽後選卡、存檔
+scripts/modes/     特殊模式，不依賴場景
+  session.gd         一場特殊比賽的介面：怎麼開局、加哪些倍率、什麼時候算結束（main.gd 只認這個）
+  challenge_data.gd  挑戰關卡的資料（加關卡只動這裡）
+  challenge.gd       挑戰關卡的開局與判定
+  progress.gd        星星等進度的存檔
 scripts/game/      遊戲層
   main.gd            狀態機（等待 → 投球動作 → 飛行 → 擊出 → 結果 → 重播）、鏡頭、輸入、AI 打者與投手
   camera_rig.gd      鏡頭的平滑移動與追球（轉速有上限，不會亂轉）
   squad.gd           兩隊 26 名球員的擺位與動作播放
   team_screen.gd     組隊畫面與賽後選卡
   card_view.gd       畫一張球員卡
+  overlay_screen.gd  全螢幕頁面的共用元件
+  challenge_screen.gd  挑戰模式的關卡清單、說明與結果
   radar.gd           能力雷達圖
   menu.gd            主選單、暫停、比賽結束畫面
   ui_font.gd         介面字型（網頁版用打包的中文子集）
@@ -124,6 +132,7 @@ tests/test_physics.gd    物理測試
 tests/test_play_sim.gd   守備與跑壘測試
 tests/test_cards.gd      球員卡與組隊規則測試
 tests/test_camera.gd     追球鏡頭測試
+tests/test_modes.gd      特殊模式的規則測試
 ```
 
 ## 測試
@@ -133,6 +142,7 @@ godot --headless --path godot -s res://tests/test_physics.gd
 godot --headless --path godot -s res://tests/test_play_sim.gd
 godot --headless --path godot -s res://tests/test_cards.gd
 godot --headless --path godot -s res://tests/test_camera.gd
+godot --headless --path godot -s res://tests/test_modes.gd
 ```
 
 `test_physics` 檢查各球種能投進目標位置、飛行時間與位移、擊球飛行距離，以及「早拉晚推、打上半部是滾地球」等擊球行為。

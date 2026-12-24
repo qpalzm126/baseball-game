@@ -1067,6 +1067,33 @@ func _sync_settings_visible() -> void:
 	_settings_label.visible = not (_game and _portrait)
 
 
+var _goal_label: Label
+
+
+## 特殊比賽的目標，顯示在畫面上方中央（直式在暫停鍵下面，才不會被擊球數據蓋住）。空字串 = 不顯示。
+func set_goal(text: String) -> void:
+	if _goal_label == null:
+		_goal_label = Label.new()
+		_goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_goal_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_goal_label.add_theme_color_override("font_color", Color("fde68a"))
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.04, 0.07, 0.12, 0.78)
+		sb.set_corner_radius_all(10)
+		sb.set_content_margin_all(8)
+		sb.content_margin_left = 18
+		sb.content_margin_right = 18
+		_goal_label.add_theme_stylebox_override("normal", sb)
+		_goal_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_goal_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_root.add_child(_goal_label)
+	_goal_label.visible = text != ""
+	_goal_label.text = text
+	_goal_label.add_theme_font_size_override("font_size", 19 if _portrait else 24)
+	_goal_label.reset_size()
+	_goal_label.position = Vector2(_root.size.x - _goal_label.size.x - 16.0, 78.0) if _portrait else Vector2((_root.size.x - _goal_label.size.x) * 0.5, 18.0)
+
+
 ## data：short、colors、score、inning、top、batting、bases（三個 bool）、balls、strikes、outs。
 func set_scoreboard(data: Dictionary, matchup: String) -> void:
 	_scorebug.data = data
