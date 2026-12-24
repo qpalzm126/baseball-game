@@ -7,6 +7,7 @@ const BallPhysics := preload("res://scripts/physics/ball_physics.gd")
 const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
 const BatModel := preload("res://scripts/physics/bat_model.gd")
 const Contact := preload("res://scripts/physics/contact.gd")
+const BatterBody := preload("res://scripts/physics/batter_body.gd")
 const FieldBuilder := preload("res://scripts/game/field_builder.gd")
 const Sfx := preload("res://scripts/game/sfx.gd")
 const Hud := preload("res://scripts/game/hud.gd")
@@ -55,6 +56,8 @@ const DIVE_SLOW_SCALE := 0.45
 const SWING_MISS_HOLD := 1.1   # 比沒揮棒久：留時間看揮空的原因
 const FOUL_HOLD := 1.0
 const RELEASE_TIME := 1.0
+## 電腦投手每一球完全失控、往打者身上跑的機率。大聯盟大約每 300 球有一次觸身球。
+const CPU_WILD_INSIDE := 0.004
 const BAT_CAM_POS := Vector3(0.32, 1.78, 4.1)
 const BAT_CAM_LOOK := Vector3(0.12, 0.92, RUBBER_Z)
 const BAT_CAM_FOV := 40.0
@@ -223,6 +226,7 @@ var force_bases: Array[int] = []
 var force_bottom := false
 var force_steal := false
 var force_bunt := false
+var force_hbp := false
 
 var ball := BallPhysics.Ball.new()
 var ball_active := false
@@ -241,6 +245,7 @@ var crossing := Vector3.ZERO
 var swung := false
 var swing_time := -1.0
 var made_contact := false
+var body_hit := {}            # 這一球打到打者身體（BatterBody.check 的結果），沒有就是空的
 var passed_hands := false
 var miss_note := ""
 
@@ -373,6 +378,8 @@ func _ready() -> void:
 			force_steal = true
 		elif arg == "--bunt":
 			force_bunt = true
+		elif arg == "--hbp":   # 測試用：每一球都往打者身上投
+			force_hbp = true
 		elif arg.begins_with("--bot="):
 			for v in arg.trim_prefix("--bot=").split(","):
 				bot.append(float(v))
@@ -952,6 +959,11 @@ func _sim_step(h: float) -> void:
 			if not c.is_empty():
 				_on_contact(c)
 				return
+		if kind != GameKind.DERBY:
+			var touched := BatterBody.check(prev, ball.pos, batter_side, _stance())
+			if not touched.is_empty():
+				_on_body_hit(touched)
+				return
 		var hands_z := BatModel.contact_z_for(_stance())
 		if not passed_hands and prev.z < hands_z and ball.pos.z >= hands_z:
 			passed_hands = true
@@ -963,6 +975,9 @@ func _sim_step(h: float) -> void:
 			_show_cross_marker()
 		if ball.pos.z >= CATCHER_Z:
 			_on_catcher()
+	elif not body_hit.is_empty():
+		BallPhysics.integrate(ball, h)
+		BallPhysics.ground(ball)
 
 
 # ---------------------------------------------------------------- 投球
@@ -998,7 +1013,15 @@ func _choose_pitch() -> void:
 	var mods: Dictionary = teams_def[0]["mods"] if game else {"velo": 1.0, "control": 1.0}
 	var miss := (0.035 + 0.05 * tired) * float(mods["control"])
 	pitch_target += Vector2(randfn(0.0, miss), randfn(0.0, miss))
+	if force_hbp or (game and randf() < CPU_WILD_INSIDE * (1.0 + tired) * float(mods["control"])):
+		pitch_target = _inside_miss()
 	pitch_mph = float(pitch_def["mph"]) * float(DIFFICULTIES[difficulty]["speed"]) * float(mods["velo"]) * (1.0 - 0.05 * tired) * randf_range(0.985, 1.01)
+
+
+## 失控的內角球：往打者身上跑，高度避開頭部。
+func _inside_miss() -> Vector2:
+	var x := BatModel.body_x_for(batter_side, _stance()) + batter_side * randf_range(0.0, 0.25)
+	return Vector2(x, randf_range(0.45, 1.3))
 
 
 ## 投手體力：0 = 精神飽滿，1 = 完全沒力。先發和後援的體力一樣，依比賽局數放大。
@@ -1143,19 +1166,71 @@ func _show_swing_timing(ms: float) -> void:
 func _on_catcher() -> void:
 	ball_active = false
 	sfx.play_mitt()
+	if kind == GameKind.DERBY:
+		_derby_pitch_done(swung, false)
+		return
+	_call_pitch()
+
+
+## 球打到打者身體，馬上死球。沒揮棒而且不是好球就是觸身球，保送上一壘；
+## 有揮棒或球在好球帶內算好球（OBR 5.05(b)(2)、5.09(a)(6)）。沒被迫進壘的盜壘跑者都要回原壘。
+func _on_body_hit(touched: Dictionary) -> void:
+	body_hit = touched
+	if not crossed_plate:
+		# 還沒到本壘板就打到人：用原本的軌跡推算會從哪裡進壘
+		crossing = BallPhysics.simulate_to_plane(ball.pos, ball.vel, ball.spin, 0.0)["pos"]
+	if not passed_hands:
+		passed_hands = true
+		_note_miss_timing()
+	ball.pos = touched["pos"]
+	ball.vel = BatterBody.deflect(ball.vel, touched["normal"])
+	ball.spin = Vector3.ZERO
+	sfx.play_body_hit()
+	shake = 0.45
+	var steal := {}
+	if game and steal_from > 0:
+		steal = {"from": steal_from, "start": steal_jump - state_time}
+	steal_from = -1
+	if swung or _in_zone(crossing):
+		if not steal.is_empty():
+			play = PlaySim.dead_ball_play(game.bases, steal)
+			play_t = 0.0
+		_call_pitch()
+		return
+	_chart_pitch(Vector2(crossing.x, crossing.y), "hbp")
+	_tally("hbp")
+	var sub := "打到%s，保送上一壘" % touched["part"]
+	if game:
+		var before: Array[int] = game.bases.duplicate()
+		var runs := game.walk()
+		play = PlaySim.hbp_play(before, game.current_batter(), steal)
+		squad.allow_catch_up()
+		play_t = 0.0
+		if runs > 0:
+			sub = "擠回一分！"
+			_on_runs_scored(runs)
+	_end_plate_appearance(false)
+	result_hold = 2.8
+	if role == Role.BAT:
+		sfx.groan()
+	hud.show_banner("觸身球", Color("fbbf24"), sub, false)
+	_log("%s hbp %s cross (%.2f, %.2f) → %s" % [pitch_key, touched["part"], crossing.x, crossing.y, sub])
+	_check_half()
+	_refresh_hud()
+	_enter(State.RESULT)
+
+
+## 沒打出去的球判好壞球：三振、保送、盜壘都在這裡結算。
+func _call_pitch() -> void:
 	var title := ""
 	var color := Color.WHITE
 	var sub := ""
-	if kind == GameKind.DERBY:
-		ball_active = false
-		_derby_pitch_done(swung, false)
-		return
 	if swung:
 		strikes += 1
 		title = "揮棒落空"
 		color = Color("f87171")
 		sub = miss_note if role == Role.BAT else ""
-	elif crossed_plate and _in_zone(crossing):
+	elif (crossed_plate or not body_hit.is_empty()) and _in_zone(crossing):
 		strikes += 1
 		title = "好球"
 		color = Color("f87171")
@@ -1215,6 +1290,8 @@ func _on_catcher() -> void:
 		result_hold = 2.4
 	elif game and steal_from > 0:
 		sub = _resolve_steal(pitch_t)
+	if not body_hit.is_empty() and strikes > 0:    # 三振的話球數已經歸零，說明留給出局數
+		sub = "球打到身體，%s仍算好球" % ("有揮棒" if swung else "在好球帶內")
 	hud.show_banner(title, color, sub, false)
 	_log("%s %s %.0f mph → %s %s" % [pitch_key, "swing" if swung else "take", pitch_mph, title, sub])
 	_check_half()
@@ -2081,6 +2158,8 @@ func _today_text(team: int, slot: int) -> String:
 		parts.append("%d 轟" % int(line["hr"]))
 	if int(line.get("bb", 0)) > 0:
 		parts.append("%d 保送" % int(line["bb"]))
+	if int(line.get("hbp", 0)) > 0:
+		parts.append("%d 觸身球" % int(line["hbp"]))
 	if int(line.get("k", 0)) > 0:
 		parts.append("%d 三振" % int(line["k"]))
 	return "、".join(parts)
@@ -2095,6 +2174,8 @@ func _box_text() -> String:
 		bat += "（%d 支全壘打）" % int(b["hr"])
 	if int(b.get("bb", 0)) > 0:
 		bat += " %d 保送" % int(b["bb"])
+	if int(b.get("hbp", 0)) > 0:
+		bat += " %d 觸身球" % int(b["hbp"])
 	var pit := "投球 %d 球 %d 三振 被 %d 安打 失 %d 分" % [int(p.get("pitches", 0)), int(p.get("k", 0)), int(p.get("hits", 0)), game.score[GameState.AWAY]]
 	return bat + "\n" + pit
 
@@ -2197,6 +2278,7 @@ func _enter(s: int) -> void:
 			moment_slow = false
 			ball_active = false
 			made_contact = false
+			body_hit = {}
 			swung = false
 			passed_hands = false
 			crossed_plate = false
@@ -2236,7 +2318,7 @@ func _enter(s: int) -> void:
 
 func _reset_stats() -> void:
 	assist = 0.0
-	stats = {"pa": 0, "ab": 0, "hits": 0, "hr": 0, "k": 0, "bb": 0, "ev_sum": 0.0, "ev_n": 0, "pitches": 0, "strike_pitches": 0}
+	stats = {"pa": 0, "ab": 0, "hits": 0, "hr": 0, "k": 0, "bb": 0, "hbp": 0, "ev_sum": 0.0, "ev_n": 0, "pitches": 0, "strike_pitches": 0}
 	last_pitch_mph = 0.0
 	balls = 0
 	strikes = 0
@@ -2570,7 +2652,7 @@ func _finalize_player_pitch() -> void:
 	var sd := 0.018 + 0.11 * pow(1.0 - q, 1.5) + 0.05 * tired
 	if pitch_key != "FF":
 		sd += 0.008    # 變化球比較難控
-	pitch_target = pitch_aim + Vector2(randfn(0.0, sd), randfn(0.0, sd))
+	pitch_target = _inside_miss() if force_hbp else pitch_aim + Vector2(randfn(0.0, sd), randfn(0.0, sd))
 
 
 ## AI 打者在出手瞬間「看」這一球：決定要不要揮、揮的時機和位置。
@@ -2742,7 +2824,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 		# 軌跡只畫擊出去的那一段，被野手接到之後就收掉
 		if made_contact and not play.is_empty() and int(play["fielder"]) >= 0 and play_t >= float(play["field_time"]):
 			trail.clear()
-		else:
+		elif body_hit.is_empty():
 			trail.add_point(ball.pos)
 	trail.rebuild(cam)
 	# 本壘板上的通過點標記
@@ -2888,7 +2970,10 @@ func _update_batter() -> void:
 	var follow := clampf((progress - 0.42) / 0.5, 0.0, 1.0)
 	var grip_b := batter_char.to_local(vis_hands)
 	var grip_t := batter_char.to_local(vis_hands + vis_dir * (0.32 if bunt_pose else 0.1))
-	batter_char.apply_pose(Poses.batter(side, load, body_swing, follow, grip_b, grip_t, clock))
+	var pose := Poses.batter(side, load, body_swing, follow, grip_b, grip_t, clock)
+	if state == State.RESULT and not body_hit.is_empty():
+		Poses.flinch(pose, side, smoothstep(0.0, 0.12, state_time) * (1.0 - smoothstep(0.35, 0.8, state_time)))
+	batter_char.apply_pose(pose)
 
 
 func _bat_transform(hands: Vector3, dir: Vector3) -> Transform3D:

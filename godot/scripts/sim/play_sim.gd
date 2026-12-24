@@ -449,15 +449,38 @@ static func _home_run(play: Dictionary, bases: Array[int], batter: int, path: Di
 
 
 ## 保送：打者慢跑上一壘，被迫進壘的跑者各推進一個壘。只有跑者，沒有球。
-static func walk_play(bases: Array[int], batter: int) -> Dictionary:
-	var runners: Array = [_trot(batter, 0, 1, 0.3, 4.5)]
+static func walk_play(bases: Array[int], batter: int, start := 0.3) -> Dictionary:
+	var runners: Array = [_trot(batter, 0, 1, start, 4.5)]
 	var forced := true
 	for b in 3:
 		forced = forced and bases[b] >= 0
 		if forced:
-			runners.append(_trot(bases[b], b + 1, b + 2, 0.3, 4.5))
-	return {"walk": true, "runners": runners, "fielder": -1, "field_time": -1.0, "throws": [], "moves": [],
-		"path": {"samples": PackedVector3Array([Vector3.ZERO])}, "ball_end": 0, "result": "walk", "end_time": 3.0}
+			runners.append(_trot(bases[b], b + 1, b + 2, start, 4.5))
+	return _no_ball_play("walk", runners, true)
+
+
+## 觸身球：跟保送一樣推進，打者先痛一下才起跑。steal 是正在盜壘的跑者（{"from", "start"}），沒被迫進壘就要回原壘。
+static func hbp_play(bases: Array[int], batter: int, steal := {}) -> Dictionary:
+	var play := walk_play(bases, batter, 0.9)
+	play["result"] = "hbp"
+	if not steal.is_empty():
+		var from: int = steal["from"]
+		var forced: bool = play["runners"].any(func(r: Dictionary) -> bool: return int(r["from"]) == from)
+		if not forced:
+			play["runners"].append(_back_run(bases[from - 1], from, steal, 0.3))
+	return play
+
+
+## 死球而且沒有人進壘（例如揮棒時球打到身體）：盜壘的跑者回原壘。
+static func dead_ball_play(bases: Array[int], steal: Dictionary) -> Dictionary:
+	var from: int = steal["from"]
+	return _no_ball_play("dead", [_back_run(bases[from - 1], from, steal, 0.3)], false)
+
+
+## 只有跑者在動、沒有球的 play。walk：打者要跑向一壘。
+static func _no_ball_play(result: String, runners: Array, walk: bool) -> Dictionary:
+	return {"walk": walk, "runners": runners, "fielder": -1, "field_time": -1.0, "throws": [], "moves": [],
+		"path": {"samples": PackedVector3Array([Vector3.ZERO])}, "ball_end": 0, "result": result, "end_time": 3.0}
 
 
 ## 牽制：投手在 t = 0 開始轉身傳 base 壘（1 或 2）。跑者大多來得及撲回去；偶爾被抓到重心在外（離壘大、反應慢）就出局，
