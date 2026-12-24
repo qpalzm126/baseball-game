@@ -1041,7 +1041,7 @@ func show_banner(text: String, color: Color, sub := "", big := false) -> void:
 	var fs := (96 if big else 68) if _portrait else (128 if big else 88)
 	_banner.add_theme_font_size_override("font_size", fs)
 	_sub_banner.text = sub
-	_sub_banner.offset_top = -174.0 + fs * 0.55    # 緊貼在大字下面，字再大也不疊在一起
+	_sub_banner.offset_top = -164.0 + fs * 0.55    # 緊貼在大字下面，字再大也不疊在一起
 	_sub_banner.offset_bottom = _sub_banner.offset_top + 40.0
 	_banner.scale = Vector2.ONE * (1.8 if big else 1.4)
 	_banner.modulate.a = 0.0

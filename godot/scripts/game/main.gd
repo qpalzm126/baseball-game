@@ -18,6 +18,7 @@ const Menu := preload("res://scripts/game/menu.gd")
 const PlaySim := preload("res://scripts/sim/play_sim.gd")
 const GameState := preload("res://scripts/sim/game_state.gd")
 const Fireworks := preload("res://scripts/game/fireworks.gd")
+const StarTeam := preload("res://scripts/modes/star_team.gd")
 const DerbyTargets := preload("res://scripts/game/derby_targets.gd")
 const Squad := preload("res://scripts/game/squad.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
@@ -53,6 +54,7 @@ const LOSS_COINS := 30
 const STAGE_COINS := 50
 const BOSS_COINS := 200
 const STAR_COINS := 25
+const GUEST_K_COINS := 15         # 三振對手請來的明星
 const DERBY_COINS := 4            # 全壘打大賽每分
 const SAVED_SETTINGS := ["difficulty", "innings", "opponent", "park"]   # 下次打開還記得的選單設定
 enum Role { BAT, PITCH }
@@ -181,6 +183,7 @@ var park := 0                  # 選單選的球場（Parks.LIST 的索引），
 var park_def: Dictionary = Parks.LIST[0]   # 這場比賽的球場
 var _look := -1
 var _built_opponent := 0
+var force_guest := ""             # 測試用：指定對手請來的明星
 ## 電腦打線：左右打、選球眼（越高越不追壞球）、擊球準度、力量（乘在揮棒速度上）、腳程（乘在跑壘極速上）。
 const CPU_LINEUP := [
 	{"side": -1, "eye": 1.25, "contact": 1.15, "power": 0.93, "speed": 1.034},
@@ -477,6 +480,8 @@ func _ready() -> void:
 			session = Challenge.new(Challenge.Data.LIST[Challenge.Data.find(arg.get_slice("=", 1))])
 		elif arg.begins_with("--opponent="):
 			opponent = int(arg.trim_prefix("--opponent="))
+		elif arg.begins_with("--guest="):
+			force_guest = arg.trim_prefix("--guest=")
 		elif arg.begins_with("--park="):
 			park = int(arg.trim_prefix("--park="))
 		elif arg == "--special":       # 測試用：每一球都是必殺球
@@ -796,7 +801,12 @@ func _new_game() -> void:
 		for k: String in extra:
 			mods[k] = float(mods[k]) * float(extra[k])
 		teams_def[0] = teams_def[0].merged({"mods": mods}, true)
-	if _built_opponent != opp:
+	elif kind == GameKind.GAME:
+		var id := _pick_guest()
+		if id != "":
+			teams_def[0] = StarTeam.with_guest(teams_def[0], CPU_LINEUP, id)
+			opp = -1                 # 背號跟平常不一樣，下一場要重建
+	if _built_opponent != opp or opp < 0:
 		_built_opponent = opp
 		squad.rebuild_team(0, teams_def[0])
 	game = GameState.new(session.innings() if session else innings) if kind == GameKind.GAME else null
@@ -852,11 +862,33 @@ func _new_game() -> void:
 	if session:
 		var intro := session.intro()
 		hud.show_banner(intro[0], Color("fbbf24"), intro[1], true)
+	elif game and teams_def[0].has("guest"):
+		var star := CardRules.card(teams_def[0]["guest"])
+		hud.show_banner("明星來襲！", Color("fbbf24"), "%s請來%s打第四棒%s%s" % [teams_def[0]["name"], star["name"],
+			"" if roster.owned.has(star["id"]) else "，贏球就能挖角",
+			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]], true)
 	elif game:
 		hud.show_banner("PLAY BALL!", Color("fbbf24"), "%s（客・%s）vs %s（主）　%d 局制%s" % [teams_def[0]["name"], teams_def[0]["style"], teams_def[1]["name"], innings,
 			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]], true)
 	elif kind == GameKind.DERBY:
 		hud.show_banner("全壘打大賽", Color("fbbf24"), "熱氣球、飛碟都能打！黃金球 %d 分，%d 出局結束" % [DERBY_GOLD_POINTS, DERBY_OUTS], true)
+
+
+## 這場對手有沒有請明星。第一場不請，讓新玩家先熟悉；測試用 --guest=id 指定。
+func _pick_guest() -> String:
+	if force_guest != "":
+		return force_guest
+	var played := 0
+	for k: String in ["wins", "losses", "ties"]:
+		played += int(records.get_value("game", k, 0))
+	if autoplay or played == 0 or rng.randf() >= StarTeam.GUEST_CHANCE:
+		return ""
+	return StarTeam.pick_guest(roster.owned, roster.slots.values(), rng)
+
+
+## 現在的打者是不是對手請來的明星。
+func _facing_guest() -> bool:
+	return game != null and role == Role.PITCH and teams_def[0].has("guest") and game.current_batter() == StarTeam.GUEST_SLOT
 
 
 ## 把目前的陣容帶進這場比賽：能力、姓名、背號，投手從先發開始。
@@ -923,6 +955,8 @@ func _setup_plate_appearance() -> void:
 			if not game.top:
 				sfx.charge()
 		_last_cue = cue
+		if balls + strikes == 0 and _facing_guest():
+			hud.popup("明星打者 %s 上場！" % CardRules.card(teams_def[0]["guest"])["name"], Color("fde047"))
 		if balls + strikes == 0:
 			_log("up: team %d slot %d — %s" % [game.batting_team(), game.current_batter(), _today_text(game.batting_team(), game.current_batter())])
 	var slot := _batter_slot()
@@ -1715,6 +1749,9 @@ func _call_pitch() -> void:
 		title = "三振！"
 		_tally("k")
 		_momentum("k")
+		if _facing_guest():
+			career.earn(GUEST_K_COINS)
+			hud.popup("三振明星！球探幣 +%d" % GUEST_K_COINS, Color("fde047"))
 		if session and role == Role.BAT:
 			session.batting_result(false)
 		if game:
@@ -2697,7 +2734,13 @@ func _game_over(walkoff: bool) -> void:
 	menu.show_game_over(title, sub + "\n" + _box_text() + "\n球探幣 +%d" % coins, _line_score_data(), res, kicker)
 	if not autoplay:
 		_offers = roster.offers("first" if first_win else ("win" if res > 0 else "other"), rng)
-		_offers_title = "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
+		var star: String = teams_def[0].get("guest", "")
+		var recruit := res > 0 and star != "" and not roster.owned.has(star)
+		if recruit:                  # 贏了就能挖角：明星一定在可以挑的卡裡
+			_offers.erase(star)
+			_offers.push_front(star)
+			_offers.resize(mini(_offers.size(), Roster.OFFERS_WIN))
+		_offers_title = "挖角成功！%s願意加入，挑一張" % CardRules.card(star)["name"] if recruit else "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
 		menu.set_reward_pending(not _offers.is_empty())
 
 

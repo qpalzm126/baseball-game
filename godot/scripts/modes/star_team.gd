@@ -27,3 +27,26 @@ static func batter(c: Dictionary) -> Dictionary:
 	var m := CardRules.hitter_mults(c["bat"])
 	var contact := float(c["bat"][1]) - CardRules.AVERAGE
 	return {"side": int(c["side"]) if int(c["side"]) != 0 else -1, "eye": 1.0 + contact * 0.006, "contact": 1.0 + contact * 0.0042, "power": m["power"], "speed": m["speed"]}
+
+
+## 一般比賽的「明星來襲」：對手請一張球員卡來打第四棒，回傳換過人的隊伍。
+const GUEST_SLOT := 3
+const GUEST_CHANCE := 0.6
+
+static func with_guest(team: Dictionary, base_lineup: Array, id: String) -> Dictionary:
+	var c := CardRules.card(id)
+	var out := {"guest": id}
+	for change: Array in [["lineup", batter(c), base_lineup], ["names", c["name"], team["names"]], ["numbers", c["no"], team["numbers"]]]:
+		var list: Array = (change[2] as Array).duplicate()
+		list[GUEST_SLOT] = change[1]
+		out[change[0]] = list
+	return team.merged(out, true)
+
+
+## 挑一位客座明星：先找玩家還沒收藏的 SSR、SR 野手（贏了就能挖角），都有了就找沒上場的。沒有人選回傳空字串。
+static func pick_guest(owned: Dictionary, fielded: Array, rng: RandomNumberGenerator) -> String:
+	var stars := CardRules.Data.CARDS.filter(func(c: Dictionary) -> bool:
+		return c.has("bat") and CardRules.rarity_of(c) in ["SSR", "SR"] and not c["id"] in fielded).map(func(c: Dictionary) -> String: return c["id"])
+	var fresh := stars.filter(func(id: String) -> bool: return not owned.has(id))
+	var pool := fresh if not fresh.is_empty() else stars
+	return pool[rng.randi() % pool.size()] if not pool.is_empty() else ""

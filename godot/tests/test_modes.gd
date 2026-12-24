@@ -7,6 +7,7 @@ const Challenge := preload("res://scripts/modes/challenge.gd")
 const Progress := preload("res://scripts/modes/progress.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const DerbyTargets := preload("res://scripts/game/derby_targets.gd")
+const StarTeam := preload("res://scripts/modes/star_team.gd")
 const Perks := preload("res://scripts/modes/perks.gd")
 const Tour := preload("res://scripts/modes/tour.gd")
 const TourSession := preload("res://scripts/modes/tour_session.gd")
@@ -25,6 +26,7 @@ func _init() -> void:
 	_test_tour()
 	_test_parks()
 	_test_career()
+	_test_guest()
 	await process_frame    # 目標要真的在場景裡才有位置
 	_test_derby_targets()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
@@ -260,3 +262,23 @@ func _test_derby_targets() -> void:
 	d._process(DerbyTargets.RESPAWN + 0.1)
 	expect(float(t["back"]) <= 0.0 and t["node"].visible, "過一會兒會再出現")
 	d.free()
+
+
+func _test_guest() -> void:
+	print("明星來襲")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var stars := {}
+	for _i in 200:
+		stars[StarTeam.pick_guest({"judge": true}, [], rng)] = true
+	expect(not stars.has("judge") and not stars.has("") and stars.size() > 3, "只請還沒收藏的明星")
+	expect(stars.keys().all(func(id: String) -> bool: return Rules.rarity_of(Rules.card(id)) in ["SSR", "SR"] and Rules.card(id).has("bat")), "都是 SSR、SR 野手")
+	var all := {}
+	for c: Dictionary in Rules.Data.CARDS:
+		all[c["id"]] = true
+	expect(StarTeam.pick_guest(all, ["judge"], rng) not in ["", "judge"], "全收藏了還是有人來，但不會跟我方上場的重複")
+	var base := range(9).map(func(i: int) -> Dictionary: return {"power": i})
+	var team := {"names": range(9).map(str), "numbers": range(9), "name": "赤狐"}
+	var out := StarTeam.with_guest(team, base, "judge")
+	expect(out["names"][3] == "雅輪假雞" and out["numbers"][3] == 99 and out["lineup"][3]["power"] > 1.05 and out["names"][2] == "2", "只換第四棒")
+	expect(team["names"][3] == "3" and base[3]["power"] == 3, "原本的隊伍資料沒被改到")
