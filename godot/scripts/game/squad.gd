@@ -188,10 +188,30 @@ func _put(c: Character, p: Vector3, face: Vector3) -> void:
 		c.rotation = Vector3(0.0, yaw, 0.0)
 
 
-func _puff(at: Vector3) -> void:
+func _puff(at: Vector3, tint := Dust.DIRT, size := 1.0) -> void:
 	var d: Dust = _dust.pop_front()
 	_dust.append(d)
-	d.puff(at)
+	d.puff(at, tint, size)
+
+
+## 球打到地上的那一下揚起紅土或草屑，越重越大。
+func _ball_marks(play: Dictionary, t: float, step: float) -> void:
+	var s: PackedVector3Array = play["path"]["samples"]
+	var end := int(play["ball_end"])
+	var last := mini(int(t / PlaySim.DT), mini(s.size() - 2, end if end >= 0 else s.size()))
+	for i in range(maxi(1, int((t - step) / PlaySim.DT) + 1), last + 1):
+		var fall := (s[i - 1].y - s[i].y) / PlaySim.DT
+		if s[i].y < 0.25 and fall > 1.2 and s[i + 1].y >= s[i].y:
+			_puff(Vector3(s[i].x, 0.0, s[i].z), Dust.DIRT if _on_dirt(s[i]) else Dust.GRASS, clampf(fall / 16.0, 0.22, 0.8))
+
+
+## 這個位置是紅土（跟 FieldBuilder 畫的內野、壘包周圍、投手丘一樣）。
+static func _on_dirt(p: Vector3) -> bool:
+	if Vector2(p.x, p.z).length() < 3.96 or Vector2(p.x, p.z - RUBBER_Z).length() < 2.74:
+		return true
+	if Vector2(p.x, p.z - RUBBER_Z).length() > 29.0 or absf(p.x) > -p.z:
+		return PlaySim.FieldBuilder.outer_wall_radius(rad_to_deg(atan2(p.x, -p.z))) - Vector2(p.x, p.z).length() < 4.6
+	return absf(p.x) + absf(p.z + 19.4) > 19.4 * 0.83
 
 
 ## 一球結束後守備方的反應："strikeout" 投捕握拳、"homer" 投手垂頭，空字串是沒有。下一球開始前呼叫端要清掉。
@@ -354,6 +374,7 @@ func animate_play(play: Dictionary, t: float, delta: float, rate := 1.0) -> void
 		_fielder_action(play, i, c, p, m, t, ball_now)
 	_animate_runners(play, t, delta, rate)
 	_base_calls(play, t, delta * rate)
+	_ball_marks(play, t, delta * rate)
 	umpires.update(delta, t, ball_now, 0.0)
 
 

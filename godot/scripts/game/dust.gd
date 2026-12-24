@@ -52,6 +52,16 @@ func _init() -> void:
 	material_override = m
 
 
-func puff(at: Vector3) -> void:
-	position = at + Vector3(0, 0.08, 0)
+const DIRT := Color(1.0, 1.0, 1.0)
+const GRASS := Color(1.05, 1.6, 1.3)       # 乘上紅土色之後是淺綠：草地上噴起來的是草屑
+
+
+## size：一般滑壘是 1，球落地比較小。
+func puff(at: Vector3, tint := DIRT, size := 1.0) -> void:
+	position = at + Vector3(0, 0.08 * size, 0)
+	color = tint
+	scale_amount_min = 0.5 * size
+	scale_amount_max = 1.2 * size
+	emission_box_extents = Vector3(0.35, 0.05, 0.35) * size
+	initial_velocity_max = 2.0 * lerpf(0.6, 1.0, size)
 	restart()
