@@ -3,7 +3,7 @@ extends RefCounted
 ## 遊戲不附任何現成的角色，也不會把檔案傳出去。純邏輯，畫面在 scripts/game/import_screen.gd。
 ##
 ## 匯入的卡比一般的卡多這些欄位：
-## look = {"skin", "hair_color", "eye_color": Color, "hair": Parts.Hair}、picture（卡面圖片的路徑，可省略）、model（3D 模型的路徑，可省略）、
+## look = {"skin", "hair_color", "eye_color": Color, "hair": Parts.Hair, "face": 0 柔和、1 俐落（可省略，照髮型決定）}、picture（卡面圖片的路徑，可省略）、model（3D 模型的路徑，可省略）、
 ## build（TYPES 的 key）、tier（TIERS 的 key）。能力由類型和等級算出來，cost 照一般規則，沒有折扣。
 
 const Rules := preload("res://scripts/cards/card_rules.gd")
@@ -31,6 +31,7 @@ const TYPES := {
 const EXTRA_POS := {"C": "1B", "1B": "LF", "2B": "SS", "3B": "1B", "SS": "2B", "LF": "RF", "CF": "LF", "RF": "LF"}
 const HAIRS := [[Parts.Hair.BOB, "短髮"], [Parts.Hair.SPIKY, "刺蝟頭"], [Parts.Hair.STRAIGHT, "長直髮"], [Parts.Hair.TWIN, "雙馬尾"], [Parts.Hair.PONY, "馬尾"]]
 const SKINS := [Color("fbe3d2"), Color("f3cfb3"), Color("dba67c"), Color("a86f4a"), Color("6d4630")]
+const FACES := [[0, "柔和"], [1, "俐落"]]
 const HAIR_COLORS := [Color("241c22"), Color("6b3f2a"), Color("e0b04a"), Color("d8dbe6"), Color("c8423b"), Color("e98ab0"), Color("6a55c8"), Color("3f7fd0"), Color("3f9a6c")]
 const EYE_COLORS := [Color("5b3a26"), Color("3568c4"), Color("2f9464"), Color("c23b3b"), Color("8650c0"), Color("d09a2c")]
 
@@ -128,6 +129,8 @@ static func valid(c: Dictionary) -> bool:
 			return false
 	if not HAIRS.any(func(h: Array) -> bool: return h[0] == look.get("hair")):
 		return false
+	if look.has("face") and not look["face"] in [0, 1]:
+		look.erase("face")
 	for k: String in ["picture", "model"]:
 		if c.has(k) and not (str(c[k]).begins_with(DIR + "/") and FileAccess.file_exists(str(c[k]))):
 			c.erase(k)

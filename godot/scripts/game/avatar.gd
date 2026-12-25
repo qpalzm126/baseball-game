@@ -272,10 +272,11 @@ static func _tidy(root: Node) -> void:
 				continue
 			done[mat] = true
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-			mat.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
+			mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+			mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 			mat.metallic = 0.0
 			mat.metallic_texture = null
-			mat.roughness = 0.9
+			mat.roughness = 0.6            # 卡通打光時是明暗交界的柔和程度
 			mat.roughness_texture = null
 			mat.normal_enabled = false
 			mat.normal_texture = null
@@ -283,12 +284,12 @@ static func _tidy(root: Node) -> void:
 			mat.ao_texture = null
 			if mat.albedo_texture:
 				mat.albedo_texture = _shrink(mat.albedo_texture, done)
-				if not mat.emission_enabled:     # 動漫人物的臉不要被影子壓得太暗
+				if not mat.emission_enabled or mat.emission == Color.BLACK:     # 動漫人物的臉不要被影子壓得太暗。VRoid 會附一張全黑的發光貼圖，也算沒有
 					mat.emission_enabled = true
 					mat.emission = Color.BLACK
 					mat.emission_operator = BaseMaterial3D.EMISSION_OP_ADD
 					mat.emission_texture = mat.albedo_texture
-					mat.emission_energy_multiplier = 0.18
+					mat.emission_energy_multiplier = 0.42
 			if mat.emission_texture and mat.emission_texture != mat.albedo_texture:
 				mat.emission_texture = _shrink(mat.emission_texture, done)
 

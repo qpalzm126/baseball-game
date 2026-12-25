@@ -72,17 +72,14 @@ class Builder:
 		grid(points.size() - 1, cols)
 
 
-## flap：頭盔護耳在哪一側，-1 = 角色左邊、1 = 右邊。
+## flap：頭盔護耳在哪一側，-1 = 角色左邊、1 = 右邊。anime：只要帽子，臉和頭髮用 assets/characters/anime 的。
 static func head(hat: int, hair: int, flap := -1, anime := false) -> ArrayMesh:
-	var key := [hat, hair, flap if hat == Hat.HELMET else 0, anime]
+	var key := [hat, -1 if anime else hair, flap if hat == Hat.HELMET else 0, anime]
 	if _heads.has(key):
 		return _heads[key]
 	var b := Builder.new()
-	_skull(b, anime)
-	if hair >= Hair.BOB:
-		_hair(b, Hair.MEDIUM)
-		_locks(b, hair)
-	else:
+	if not anime:
+		_skull(b)
 		_hair(b, hair)
 	match hat:
 		Hat.CAP:
@@ -101,7 +98,7 @@ static func head(hat: int, hair: int, flap := -1, anime := false) -> ArrayMesh:
 
 
 ## 頭型：下巴收窄、臉頰飽滿一點。UV 存方向角，五官才不會跟著變形。
-static func _skull(b: Builder, anime := false) -> void:
+static func _skull(b: Builder) -> void:
 	var rows := 16
 	var cols := 24
 	for r in rows + 1:
@@ -116,7 +113,7 @@ static func _skull(b: Builder, anime := false) -> void:
 			var n := (d / (SKULL * s)).normalized()
 			b.vertex(d * SKULL * s, n, Vector2(a, e), PART_FACE)
 	b.grid(rows, cols)
-	b.ellipsoid(Vector3(0, -0.014, -0.101), Basis(), Vector3(0.013, 0.013, 0.012) * (0.45 if anime else 1.0), PART_SKIN, Color.WHITE, 5, 8)
+	b.ellipsoid(Vector3(0, -0.014, -0.101), Basis(), Vector3(0.013, 0.013, 0.012), PART_SKIN, Color.WHITE, 5, 8)
 	for sx: float in [-1.0, 1.0]:
 		b.ellipsoid(Vector3(sx * 0.097, -0.008, 0.006), Basis(Vector3.UP, sx * 0.35), Vector3(0.012, 0.028, 0.02), PART_SKIN, Color.WHITE, 5, 8)
 
@@ -143,76 +140,6 @@ static func _hair(b: Builder, style: int) -> void:
 			# 長髮蓋到後頸，往外垂
 			var hang := Vector3(0, 0, 0.012 if style == Hair.LONG and r <= 1 else 0.0) * back
 			b.vertex(d * (SKULL + Vector3.ONE * grow) + hang, d, Vector2(a, e), PART_HAIR)
-	b.grid(rows, cols)
-
-
-## 動漫髮型露在帽子外面的部分：瀏海、鬢角，加上後面的長髮。每一束是一條越來越細的扁管。
-static func _locks(b: Builder, style: int) -> void:
-	var at := func(a: float, e: float, out: float) -> Vector3:
-		return Builder.direction(a, e) * (SKULL + Vector3.ONE * out)
-	for i in 7:                                   # 瀏海：中間短，往兩側斜
-		var a := lerpf(-0.78, 0.78, i / 6.0)
-		var tip := 0.10 - 0.16 * absf(a) + (0.05 if i % 2 == 0 else 0.0)
-		_lock(b, [at.call(a * 0.92, 0.34, 0.001), at.call(a, 0.2, 0.005), at.call(a * 1.05 + 0.05, tip, 0.012)], 0.019, 0.005)
-	var side_len: float = {Hair.BOB: 0.115, Hair.SPIKY: 0.06, Hair.STRAIGHT: 0.17, Hair.TWIN: 0.12, Hair.PONY: 0.10}[style]
-	for sx: float in [-1.0, 1.0]:                 # 鬢角
-		for k in 2:
-			var root: Vector3 = at.call(sx * (1.02 + k * 0.26), 0.25, 0.008)
-			_lock(b, [root, root + Vector3(sx * 0.008, -side_len * 0.5, -0.006), root + Vector3(-sx * 0.004, -side_len * (1.0 - k * 0.15), -0.012)], 0.016, 0.008)
-	match style:
-		Hair.BOB:
-			for i in 11:
-				var a := lerpf(1.5, TAU - 1.5, i / 10.0)
-				_lock(b, [at.call(a, 0.0, 0.010), at.call(a, -0.55, 0.022), at.call(a, -0.98, 0.006)], 0.028, 0.012)
-		Hair.SPIKY:
-			for row in 2:
-				for i in 9:
-					var a := lerpf(1.35, TAU - 1.35, (i + row * 0.5) / 9.0)
-					var root: Vector3 = at.call(a, -0.28 - row * 0.32, 0.004)
-					var out := Builder.direction(a, -0.35 - row * 0.4)
-					_lock(b, [root, root + out * 0.035, root + out * 0.075 + Vector3(0, 0.012 - row * 0.03, 0)], 0.026, 0.017)
-		Hair.STRAIGHT:
-			for i in 11:
-				var a := lerpf(1.6, TAU - 1.6, i / 10.0)
-				var root: Vector3 = at.call(a, -0.1, 0.010)
-				var x := sin(a) * 0.105
-				_lock(b, [root, Vector3(x, -0.12, maxf(root.z, 0.05) + 0.03), Vector3(x * 1.05, -0.22, 0.125), Vector3(x * 0.9, -0.33 - 0.02 * (i % 2), 0.13)], 0.027, 0.011)
-		Hair.TWIN:
-			for sx: float in [-1.0, 1.0]:
-				var root := Vector3(sx * 0.092, -0.02, 0.055)
-				b.ellipsoid(root + Vector3(sx * 0.012, 0, 0.006), Basis(), Vector3(0.017, 0.017, 0.017), PART_BRIM, Color.WHITE, 5, 8)
-				for k in 3:
-					var off := Vector3(sx * 0.012 * (k - 1), 0, 0.014 * (k - 1))
-					_lock(b, [root + off * 0.3, root + Vector3(sx * 0.062, -0.03, 0.02) + off, root + Vector3(sx * 0.085, -0.15, 0.035) + off * 1.4, root + Vector3(sx * 0.07, -0.28 + 0.02 * k, 0.03) + off], 0.027, 0.020)
-		Hair.PONY:
-			var root := Vector3(0, 0.0, 0.106)
-			b.ellipsoid(root, Basis(), Vector3(0.02, 0.02, 0.016), PART_BRIM, Color.WHITE, 5, 8)
-			for k in 3:
-				var off := Vector3(0.016 * (k - 1), 0, 0)
-				_lock(b, [root + off * 0.4, root + Vector3(0, 0.0, 0.05) + off, root + Vector3(0, -0.12, 0.075) + off * 1.5, root + Vector3(0, -0.27 + 0.02 * k, 0.055) + off], 0.028, 0.022)
-
-
-## 一束頭髮：沿著 points 走，根部粗、髮尾收尖。width 是貼著頭皮的寬度，thick 是往外的厚度。
-static func _lock(b: Builder, points: Array, width: float, thick: float) -> void:
-	var rows := 8
-	var cols := 6
-	var curve := Curve3D.new()
-	for i in points.size():
-		var t: Vector3 = ((points[mini(i + 1, points.size() - 1)] as Vector3) - (points[maxi(i - 1, 0)] as Vector3)) / 6.0
-		curve.add_point(points[i], -t, t)
-	for r in rows + 1:
-		var v := float(r) / rows
-		var p := curve.samplef(v * (points.size() - 1))
-		var next := curve.samplef(minf(v + 0.04, 1.0) * (points.size() - 1))
-		var prev := curve.samplef(maxf(v - 0.04, 0.0) * (points.size() - 1))
-		var along := (next - prev).normalized()
-		var outward := Vector3(p.x, p.y * 0.3, p.z).normalized()
-		var x := along.cross(outward).normalized()
-		var y := x.cross(along)
-		var w := sqrt(maxf(0.0, 1.0 - pow(v, 2.2))) * (0.75 + 0.25 * sin(minf(v * 2.5, 1.0) * PI * 0.5))
-		for c in cols + 1:
-			var a := TAU * c / cols
-			b.vertex(p + x * cos(a) * width * w + y * sin(a) * thick * w, (x * cos(a) / width + y * sin(a) / thick).normalized(), Vector2(a * 0.12, v), PART_HAIR)
 	b.grid(rows, cols)
 
 

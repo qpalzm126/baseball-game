@@ -11,7 +11,6 @@ uniform vec3 brim : source_color;
 uniform vec3 logo : source_color;
 uniform vec3 logo_edge : source_color;
 uniform vec3 eye_color : source_color = vec3(0.09, 0.06, 0.05);
-uniform float anime = 0.0;         // 1 = 匯入人物的動漫臉（大眼睛）
 uniform float glossy = 0.0;        // 1 = 頭盔
 uniform float word = 0.0;          // 帽徽字母
 uniform float beard = 0.0;         // 0 沒有、1 鬍渣、2 山羊鬍、3 落腮鬍
@@ -62,30 +61,6 @@ void fragment() {
 			vec2 m = q - ec + vec2(0.0, 0.05);
 			float arc = line(length(m) - 0.095, 0.022) * step(0.0, m.y);
 			col = mix(col, eye_color, arc);
-		} else if (anime > 0.5) {
-			// 動漫眼：上眼線粗、虹膜上深下淺、兩點高光
-			vec2 c2 = vec2(0.33, -0.05);
-			float h = max((focus ? 0.165 : 0.2) * open, 0.012);
-			float shape = ell(q, c2, vec2(0.135, h));
-			float a = fwidth(shape) + 0.02;
-			float in_eye = 1.0 - smoothstep(1.0 - a, 1.0 + a, shape);
-			col = mix(col, vec3(0.97), in_eye);
-			vec2 ic = vec2(abs(p.x - g.x), p.y - g.y);
-			float iris = ell(ic, c2 + vec2(-0.012, 0.0), vec2(0.098, 0.172));
-			float ia = fwidth(iris) + 0.02;
-			float in_iris = (1.0 - smoothstep(1.0 - ia, 1.0 + ia, iris)) * in_eye;
-			float down = smoothstep(0.12, -0.16, p.y);
-			vec3 tint = mix(eye_color * 0.35, min(eye_color * 1.35 + 0.08, vec3(1.0)), down);
-			tint = mix(tint, eye_color * 0.25, smoothstep(0.72, 0.95, iris));
-			tint = mix(tint, eye_color * 0.12, 1.0 - smoothstep(0.8, 1.1, ell(ic, c2 + vec2(-0.012, 0.0), vec2(0.042, 0.08))));
-			col = mix(col, tint, in_iris);
-			vec2 hp = vec2(p.x - g.x - sign(p.x) * 0.318, p.y);
-			float shine = 1.0 - smoothstep(0.7, 1.1, ell(hp, vec2(0.036, 0.03), vec2(0.032, 0.045)));
-			shine = max(shine, 1.0 - smoothstep(0.7, 1.1, ell(hp, vec2(-0.034, -0.12), vec2(0.018, 0.024))));
-			col = mix(col, vec3(1.0), shine * in_eye * open);
-			float lash = line(shape - 1.0, 0.24) * smoothstep(-0.02, 0.05, p.y - c2.y + 0.05 * step(0.4, q.x) - (1.0 - open) * -0.1);
-			col = mix(col, mix(vec3(0.07, 0.05, 0.07), hair * 0.3, 0.4), lash);
-			rough = mix(rough, 0.25, in_eye);
 		} else {
 			float lid = focus ? 0.82 : 1.0;
 			float e = ell(e2, ec, vec2(0.082, max(0.125 * open * lid, 0.014)));
@@ -101,7 +76,7 @@ void fragment() {
 		// 眉毛
 		float bx = q.x - 0.31;
 		float tilt = focus ? 0.42 : (sad ? -0.45 : 0.06);
-		float by = q.y - ((focus ? 0.21 : 0.255) + anime * 0.05 - 1.3 * bx * bx + tilt * bx);
+		float by = q.y - ((focus ? 0.21 : 0.255) - 1.3 * bx * bx + tilt * bx);
 		col = mix(col, hair * 0.8, line(by, 0.022 * brow_weight) * (1.0 - smoothstep(0.11, 0.13, abs(bx))));
 		// 嘴巴
 		if (happy) {

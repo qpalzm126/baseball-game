@@ -23,7 +23,9 @@ static func imported(card: Dictionary) -> Dictionary:
 	out["hair_color"] = look["hair_color"]
 	out["eye_color"] = look["eye_color"]
 	out["hair"] = int(look["hair"])
+	out["face"] = int(look.get("face", 1 if out["hair"] == Parts.Hair.SPIKY else 0))
 	out["anime"] = true
+	out["bulk"] = -0.010
 	return out
 
 

@@ -11,6 +11,7 @@ extends Node3D
 
 const MODEL := preload("res://assets/characters/player.scn")
 const BODY_SHADER := preload("res://shaders/player_body.gdshader")
+const ANIME_BODY_SHADER := preload("res://shaders/player_body_anime.gdshader")
 const HEAD_SHADER := preload("res://shaders/player_head.gdshader")
 const ATLAS := preload("res://assets/characters/uniform_atlas.png")
 const FOLDS := preload("res://assets/characters/cloth_folds.png")
@@ -19,7 +20,15 @@ const Look := preload("res://scripts/game/player_look.gd")
 const Poses := preload("res://scripts/game/poses.gd")
 const Avatar := preload("res://scripts/game/avatar.gd")
 const HEAD_SCALE := 1.32
-const EYES := Color(0.09, 0.06, 0.05)
+## 匯入人物的臉和頭髮（tools/bake_anime.gd 烤的）。
+const ANIME := "res://assets/characters/anime/"
+const ANIME_SHADER := preload("res://shaders/anime_head.gdshader")
+const ANIME_FACES := ["face_a", "face_c"]
+const ANIME_HAIRS := {Parts.Hair.BOB: "bob", Parts.Hair.SPIKY: "spiky", Parts.Hair.STRAIGHT: "straight", Parts.Hair.TWIN: "twin", Parts.Hair.PONY: "pony"}
+## 臉部網格的表情順序是 Fun、Angry、Joy、Sorrow、Close；每種心情各用多少。
+const MOOD_FACES := {Mood.SMILE: [0.6, 0.0, 0.0, 0.0], Mood.FOCUS: [0.0, 0.45, 0.0, 0.0], Mood.HAPPY: [0.0, 0.0, 1.0, 0.0], Mood.SAD: [0.0, 0.0, 0.0, 1.0]}
+const ANIME_DROP := -0.014           # 動漫的下巴比較短，頭放低一點才接得上脖子
+const BLINK_EVERY := 4.3
 ## Head 骨頭到頭中心（骨架靜止姿勢，公尺）。
 const HEAD_CENTER := Vector3(0.0, 1.727, -0.0085)
 
@@ -73,6 +82,10 @@ var _rf := {}               # 被驅動的骨頭在靜止姿勢下的參考座�
 var _len := {}
 var _head: MeshInstance3D
 var _head_mat: ShaderMaterial
+var _face: MeshInstance3D            # 動漫臉，匯入的人物才有
+var _hair: MeshInstance3D
+var _anime_mat: ShaderMaterial
+var _blink := 0.0
 var _body_mat: ShaderMaterial
 var _look := {}
 var _mood := Mood.SMILE
@@ -132,14 +145,13 @@ func set_number(n: String) -> void:
 	if kind == "umpire":
 		_look["sleeves"] = Vector2.ZERO
 		_look["long_pants"] = true
+	_body_mat.shader = ANIME_BODY_SHADER if _look.get("anime", false) else BODY_SHADER
 	_body_mat.set_shader_parameter("skin", _look["skin"])
 	_body_mat.set_shader_parameter("bulk", _look["bulk"])
 	_body_mat.set_shader_parameter("sleeves", _look["sleeves"])
 	_body_mat.set_shader_parameter("long_pants", 1.0 if _look["long_pants"] and kind != "catcher" else 0.0)
 	_head_mat.set_shader_parameter("skin", _look["skin"])
 	_head_mat.set_shader_parameter("hair", _look["hair_color"])
-	_head_mat.set_shader_parameter("anime", 1.0 if _look.get("anime", false) else 0.0)
-	_head_mat.set_shader_parameter("eye_color", _look.get("eye_color", EYES))
 	_head_mat.set_shader_parameter("beard", float(_look["beard"]))
 	_head_mat.set_shader_parameter("eye_black", 1.0 if _look["eye_black"] else 0.0)
 	_head_mat.set_shader_parameter("brow_weight", _look["brows"])
@@ -294,6 +306,7 @@ func set_mood(mood: Mood) -> void:
 		return
 	_mood = mood
 	_head_mat.set_shader_parameter("mood", float(mood))
+	_show_mood()
 
 
 ## 這場比賽弄髒的球衣：[隊伍, 背號] → 0–1。換到別的位置還是髒的，新比賽開始時清空。
@@ -459,6 +472,7 @@ func _curl_fingers(amount: float) -> void:
 ## hand_l / hand_r：掌心位置；foot_l / foot_r：腳踝在地面的投影（腳離地時 y > 0）
 ## 可選：heel_l / heel_r（腳跟抬起高度）、toe_l / toe_r（腳尖方向）、elbow_l / elbow_r（手肘大致朝向的點）、glove_hand
 func apply_pose(wanted: Dictionary) -> void:
+	_blink_now()
 	var pose := _look_around(_blend_in(wanted))
 	_done.fill(0)
 	var pb := Basis(Vector3.UP, float(pose.get("pelvis_yaw", 0.0))) * Basis(Vector3.RIGHT, -float(pose.get("pelvis_pitch", 0.0)))
@@ -682,7 +696,56 @@ func _add_head() -> void:
 
 func _refresh_head() -> void:
 	var hat: int = {"batter": Parts.Hat.HELMET, "catcher": Parts.Hat.CATCHER}.get(kind, Parts.Hat.CAP)
-	_head.mesh = Parts.head(hat, _look["hair"], _flap, _look.get("anime", false))
+	var anime: bool = _look.get("anime", false)
+	_head.mesh = Parts.head(hat, _look["hair"], _flap, anime)
+	_head.position.y = ANIME_DROP if anime else 0.0
+	if anime and _face == null:
+		_anime_mat = ShaderMaterial.new()
+		_anime_mat.shader = ANIME_SHADER
+		_anime_mat.set_shader_parameter("strands", load(ANIME + "hair.png"))
+		_face = _add_anime_part()
+		_hair = _add_anime_part()
+	if _face == null:
+		return
+	_face.visible = anime
+	_hair.visible = anime
+	if not anime:
+		return
+	var face: String = ANIME_FACES[_look["face"]]
+	_face.mesh = load(ANIME + face + ".res")
+	_hair.mesh = load(ANIME + "hair_%s_%s.res" % [ANIME_HAIRS[_look["hair"]], ["cap", "helmet", "catcher"][hat]])
+	_anime_mat.set_shader_parameter("face", load(ANIME + face + ".png"))
+	for key: String in ["skin", "hair_color", "eye_color"]:
+		_anime_mat.set_shader_parameter(key.trim_suffix("_color") if key == "hair_color" else key, _look[key])
+	_show_mood()
+
+
+func _add_anime_part() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.material_override = _anime_mat
+	mi.layers = _head.layers
+	mi.position.y = ANIME_DROP
+	_head.get_parent().add_child(mi)
+	return mi
+
+
+func _show_mood() -> void:
+	if _face == null or _face.mesh == null:
+		return
+	for i in 4:
+		_face.set_blend_shape_value(i, MOOD_FACES[_mood][i])
+	_face.set_blend_shape_value(4, _blink)
+
+
+## 偶爾眨眼。笑到瞇眼的時候不用。
+func _blink_now() -> void:
+	if _face == null or not _face.is_visible_in_tree():
+		return
+	var t := fposmod(Time.get_ticks_msec() * 0.001 + float(_look["blink"]) * BLINK_EVERY, BLINK_EVERY)
+	var b := 0.0 if _mood == Mood.HAPPY else snappedf(1.0 - clampf(absf(t - 0.09) / 0.09, 0.0, 1.0), 0.25)
+	if b != _blink:
+		_blink = b
+		_face.set_blend_shape_value(4, b)
 
 
 func _add_mitt(side: String) -> Node3D:

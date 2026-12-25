@@ -1,0 +1,10 @@
+face_a, face_c, hair and the hair_* meshes are derived from the sample avatars "AvatarSample_A",
+"AvatarSample_B" and "AvatarSample_C" by VRoid Project (pixiv Inc.), distributed with VRoid Studio.
+
+Terms, as written in the metadata of the three VRM files:
+  allowed users: everyone          modification: allowed       redistribution: allowed
+  personal commercial use: allowed (profit)     corporate commercial use: allowed     credit: unnecessary
+  https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=unnecessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=allow&version=1&violent_expression=allow
+
+Changes: recoloured to neutral values, simplified, shaped to fit under a baseball cap, helmet and
+catcher's mask, and combined into new hairstyles. See tools/bake_anime.gd.

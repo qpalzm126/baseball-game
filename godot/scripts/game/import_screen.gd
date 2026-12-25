@@ -8,6 +8,7 @@ const Roster := preload("res://scripts/cards/roster.gd")
 const Imports := preload("res://scripts/cards/imports.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const Portraits := preload("res://scripts/game/portraits.gd")
+const Look := preload("res://scripts/game/player_look.gd")
 const Avatar := preload("res://scripts/game/avatar.gd")
 const Device := preload("res://scripts/game/device.gd")
 const Radar := preload("res://scripts/game/radar.gd")
@@ -415,6 +416,7 @@ func _build_form(col: VBoxContainer) -> void:
 		col.add_child(label("上場會直接用你的 3D 模型。拿掉模型就能改用下面的造型。", 16, DIM, true))
 		return
 	_section(col, "髮型", _choices("hair", Imports.HAIRS, true))
+	_section(col, "臉型", _choices("face", Imports.FACES, true))
 	_section(col, "髮色" + ("（前面幾個是從圖片取的）" if not _colors.is_empty() else ""), _swatches("hair_color", _colors + Imports.HAIR_COLORS))
 	_section(col, "眼睛", _swatches("eye_color", _colors + Imports.EYE_COLORS))
 	_section(col, "膚色", _swatches("skin", Imports.SKINS))
@@ -435,7 +437,7 @@ static func _flow() -> HFlowContainer:
 ## 一排選項，options：[[值, 文字], …]。look 為 true 時改的是造型。
 func _choices(key: String, options: Array, look := false) -> HFlowContainer:
 	var row := _flow()
-	var now: Variant = _def["look"][key] if look else _def[key]
+	var now: Variant = _def["look"].get(key, Look.imported(_def)[key]) if look else _def[key]
 	for o: Array in options:
 		var b := button(o[1], _pick.bind(key, o[0], look), now == o[0], 18)
 		b.name = "%s_%s" % [key, o[0]]
