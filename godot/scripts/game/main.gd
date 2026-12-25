@@ -30,6 +30,7 @@ const BatterMotion := preload("res://scripts/game/batter_motion.gd")
 const SwingFx := preload("res://scripts/game/swing_fx.gd")
 const CameraRig := preload("res://scripts/game/camera_rig.gd")
 const Quality := preload("res://scripts/game/quality.gd")
+const PlayFrame := preload("res://scripts/game/play_frame.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
 const SpecialPitch := preload("res://scripts/modes/special_pitch.gd")
 const Session := preload("res://scripts/modes/session.gd")
@@ -2871,7 +2872,7 @@ func _start_replay() -> void:
 	cam_shot = Shot.REPLAY
 	var start := squad.ball_pos(play, play_t)
 	if replay_near_home:
-		rig.snap_follow(start)
+		_snap_play(start)
 	else:
 		rig.snap(replay_cam, start, 38.0)
 	hud.set_replay(true)
@@ -4397,8 +4398,8 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 			var k := inverse_lerp(_release_point().z, 0.0, ball.pos.z)
 			ball_mesh.position += SpecialPitch.wobble(special_type, k)
 			ball_mesh.visible = not SpecialPitch.hidden(special_type, k)
-		# 球離鏡頭很遠時放大，維持最小的可見尺寸
-		ball_mesh.scale = Vector3.ONE * maxf(1.0, cam.global_position.distance_to(ball.pos) * 0.045)
+		# 球離鏡頭很遠時放大，維持最小的可見尺寸；鏡頭拉近時就不用放那麼大
+		ball_mesh.scale = Vector3.ONE * maxf(1.0, cam.global_position.distance_to(ball.pos) * 0.045 * Trail.zoom(cam))
 		ball_shadow.position = Vector3(ball.pos.x, 0.03, ball.pos.z)
 		var hgt := ball.pos.y
 		ball_shadow.scale = Vector3.ONE * (1.0 + hgt * 0.03)
@@ -4668,6 +4669,28 @@ func _current_shot() -> int:
 	return Shot.FOLLOW
 
 
+## 球打出去之後的鏡頭：框住球、處理球的人和要傳的壘包。沒有守備可看的時候（界外球）只追球。
+func _follow_play(delta: float) -> void:
+	var spots := PlayFrame.points(play, play_t)
+	if spots.is_empty():
+		rig.follow(ball.pos, delta)
+	else:
+		rig.frame(PlayFrame.stand(play), ball.pos, spots, _aspect(), delta)
+
+
+func _snap_play(at: Vector3) -> void:
+	var spots := PlayFrame.points(play, play_t)
+	if spots.is_empty():
+		rig.snap_follow(at)
+	else:
+		rig.snap_frame(PlayFrame.stand(play), at, spots, _aspect())
+
+
+func _aspect() -> float:
+	var screen := get_viewport().get_visible_rect().size
+	return screen.x / screen.y
+
+
 func _update_camera(delta: float, real_dt: float) -> void:
 	var shot := _current_shot()
 	var changed := shot != cam_shot
@@ -4677,9 +4700,9 @@ func _update_camera(delta: float, real_dt: float) -> void:
 	if shot == Shot.FOLLOW or (shot == Shot.REPLAY and replay_near_home):
 		# 從投手視角（面向本壘）換過來要轉半圈，直接切
 		if changed and rig.should_cut(CameraRig.follow_pos(ball.pos), ball.pos):
-			rig.snap_follow(ball.pos)
+			_snap_play(ball.pos)
 		else:
-			rig.follow(ball.pos, delta)
+			_follow_play(delta)
 	else:
 		var v := _shot_view(shot)
 		# 追完球回到投打對決也直接切：鏡頭可能還在外野，拉回來會掃過整個球場
