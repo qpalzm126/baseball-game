@@ -347,7 +347,9 @@ func _build_report(page: VBoxContainer) -> void:
 		col.add_child(label("其他 %d 位也累積了修煉點" % (players.size() - shown), 16, DIM, false, true))
 	var ok := button("繼續", close, true, 24)
 	ok.name = "Ok"
-	col.add_child(ok)
+	ok.custom_minimum_size.x = col.custom_minimum_size.x
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	page.add_child(ok)               # 放在捲動區外面，列再多也按得到
 	for i in rows.size():            # 一列一列亮起來
 		rows[i].modulate.a = 0.0
 		var t := create_tween()

@@ -38,6 +38,7 @@ const TourSession := preload("res://scripts/modes/tour_session.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const CareerScreen := preload("res://scripts/game/career_screen.gd")
 const Dojo := preload("res://scripts/dojo/dojo.gd")
+const OverlayScreen := preload("res://scripts/game/overlay_screen.gd")
 const DojoScreen := preload("res://scripts/game/dojo_screen.gd")
 const LegendScreen := preload("res://scripts/game/legend_screen.gd")
 const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
@@ -121,7 +122,7 @@ const BAT_CAM_POS_PORTRAIT := Vector3(-0.1, 1.85, 5.5)
 const BAT_CAM_LOOK_PORTRAIT := Vector3(-0.1, -2.0, RUBBER_Z)
 const BAT_CAM_FOV_PORTRAIT := 46.0
 const LANDSCAPE_UI_SIZE := Vector2i(1600, 900)
-const DOJO_UI_SIZE := Vector2i(1080, 608)      # 修煉場橫拿時用比較小的基準，手機上的字才夠大
+const PAGE_UI_SIZE := Vector2i(1080, 608)      # 橫拿手機看全螢幕頁面（養成、球季、修煉場……）時用比較小的基準，字才夠大
 const PORTRAIT_UI_SIZE := Vector2i(540, 960)
 const MPH := 2.23694
 const FT := 3.28084
@@ -611,8 +612,7 @@ func _ready() -> void:
 	dojo_screen.opened.connect(menu.set_covered.bind(true))
 	dojo_screen.closed.connect(_open_main_menu)
 	dojo_screen.visibility_changed.connect(func() -> void:
-		sfx.set_crowd_enabled(not dojo_screen.visible)
-		_apply_layout())
+		sfx.set_crowd_enabled(not dojo_screen.visible))
 	career_screen.scout_requested.connect(func() -> void:
 		var ids := roster.offers("win", rng)
 		if ids.is_empty():
@@ -691,6 +691,9 @@ func _ready() -> void:
 	hud.special_pressed.connect(_toggle_special)
 	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
 	get_tree().root.size_changed.connect(_apply_layout)
+	for c in get_children():
+		if c is OverlayScreen:
+			c.visibility_changed.connect(_apply_layout)
 	_apply_layout()
 	_refresh_hud()
 	_enter(State.WAIT)
@@ -746,11 +749,16 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- 版面
 
+## 有沒有開著全螢幕頁面。電腦的螢幕夠大，只有修煉場需要放大。
+func _page_open() -> bool:
+	return dojo_screen.visible or touch_ui and get_children().any(func(c: Node) -> bool: return c is OverlayScreen and c.visible)
+
+
 ## 視窗比寬還高（手機直拿）時改用直式介面：介面基準縮成 540×960 讓字變大，HUD 與選單重新排版。
 func _apply_layout() -> void:
 	var sz := get_window().size
 	var p := sz.y > sz.x
-	var ui := PORTRAIT_UI_SIZE if p else (DOJO_UI_SIZE if dojo_screen.visible else LANDSCAPE_UI_SIZE)
+	var ui := PORTRAIT_UI_SIZE if p else (PAGE_UI_SIZE if _page_open() else LANDSCAPE_UI_SIZE)
 	if get_window().content_scale_size != ui:
 		get_window().content_scale_size = ui
 	if p == portrait and _layout_ready:

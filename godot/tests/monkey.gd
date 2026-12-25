@@ -1,6 +1,6 @@
 extends SceneTree
 ## 亂點測試：從主選單開始，把真的點擊事件送進畫面，優先點還沒點過的按鈕，印出超出畫面的字；看輸出裡有沒有 SCRIPT ERROR。
-## 會寫存檔，用 XDG_DATA_HOME 指到別的資料夾。參數：--p 直拿、--seed=、--steps=、--log 印出每一下、--screen=dojo 之類的起始頁。
+## 會寫存檔，用 XDG_DATA_HOME 指到別的資料夾。參數：--p 直拿、--seed=、--steps=、--log 印出每一下、--finish 比賽開始就快轉到打完、--screen=dojo 之類的起始頁。
 var seen := {}
 var trail: Array[String] = []
 var rng := RandomNumberGenerator.new()
@@ -18,6 +18,17 @@ func _init() -> void:
 	for i in 20: await process_frame
 	var clicks := {}
 	for n in steps:
+		# --finish：比賽開始後常常直接打完，專門測賽後的報告、故事、選卡
+		if "--finish" in a and n % 25 == 24 and main.game != null and main.mode == main.Mode.PLAY and main.state == main.State.WAIT and not menu_up(main):
+			main.game.score[0] = rng.randi_range(0, 5); main.game.score[1] = rng.randi_range(0, 9)
+			for q in 9: main.today[main.GameState.HOME * 9 + q] = {"pa": 4, "ab": 4, "hits": rng.randi_range(0, 4), "hr": rng.randi_range(0, 1)}
+			print("FINISH ", main.game.score)
+			main._game_over(false)
+		if "--finish" in a and n % 25 == 5 and main.menu.visible:
+			for k in ["Start", "Again"]:
+				var go = main.menu.find_child(k, true, false)
+				if go and go.is_visible_in_tree() and not go.disabled:
+					await _click(go.get_global_rect().get_center()); break
 		var bs := _buttons(root)
 		for q in bs:
 			if q is Button and q.text == "離開遊戲": q.disabled = true
@@ -90,3 +101,4 @@ func _check(_bs) -> void:
 			if not seen.has(k):
 				seen[k] = true
 				print("%s %s %s view=%s trail=%s" % [bad, txt.left(30).replace("\n", "/"), r, view, trail.slice(-3)])
+func menu_up(main) -> bool: return main.menu.visible
