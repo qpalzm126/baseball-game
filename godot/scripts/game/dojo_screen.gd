@@ -7,6 +7,8 @@ const DojoMusic := preload("res://scripts/dojo/dojo_music.gd")
 const Art := preload("res://scripts/dojo/dojo_art.gd")
 const RivalFace := preload("res://scripts/dojo/rival_face.gd")
 const Drill := preload("res://scripts/dojo/drill.gd")
+const InkScene := preload("res://scripts/dojo/ink_scene.gd")
+const PictureShader := preload("res://shaders/picture_fade.gdshader")
 const Tourney := Dojo.Tourney
 const Fishing := preload("res://scripts/dojo/drill_fishing.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
@@ -32,6 +34,7 @@ var _strip_x := 0
 var _fish_y := 0
 var _message := ""             # 靈池頁剛做了什麼
 var _strip: ScrollContainer
+var _scene: InkScene            # 選單後面的夜色山水
 
 
 func setup(p_dojo: Dojo) -> void:
@@ -44,6 +47,25 @@ func _ready() -> void:
 	add_child(sound)
 	music = DojoMusic.new()
 	add_child(music)
+	_scene = InkScene.new()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(_scene) and not _scene.is_inside_tree():
+		_scene.free()
+
+
+## 山水留著重複用，不用每次換頁都重畫；放在底色上面、內容下面。
+func rebuild() -> void:
+	_put_scene_away()
+	super()
+	_root.add_child(_scene)
+	_root.move_child(_scene, 1)
+
+
+func _put_scene_away() -> void:
+	if _scene.get_parent():
+		_scene.get_parent().remove_child(_scene)
 
 
 func open() -> void:
@@ -59,6 +81,7 @@ func open() -> void:
 
 func close() -> void:
 	_drop_drill()
+	_put_scene_away()
 	music.play("")
 	super()
 
@@ -151,6 +174,29 @@ func _header(page: VBoxContainer, title: String, back: String) -> void:
 	page.add_child(head)
 
 
+## 在 tile() 的右邊放一張小插圖，文字讓開，左緣淡出融進底色。
+static func _picture(t: Array, id: String) -> void:
+	var b: Button = t[0]
+	var pic := TextureRect.new()
+	pic.texture = load("res://assets/dojo/%s.webp" % id)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.anchor_left = 0.60
+	pic.anchor_right = 1.0
+	pic.anchor_bottom = 1.0
+	for side: Array in [[SIDE_TOP, 2.0], [SIDE_RIGHT, -2.0], [SIDE_BOTTOM, -2.0]]:
+		pic.set_offset(side[0], side[1])
+	var mat := ShaderMaterial.new()
+	mat.shader = PictureShader
+	pic.material = mat
+	pic.resized.connect(func() -> void: mat.set_shader_parameter("size", pic.size))
+	b.add_child(pic)
+	b.move_child(pic, 0)
+	var words: MarginContainer = b.get_child(1)
+	words.anchor_right = 0.66
+
+
 static func _bar(value: float, color: Color, height := 12.0) -> ProgressBar:
 	var b := ProgressBar.new()
 	b.max_value = 1.0
@@ -198,12 +244,10 @@ func _build_home(page: VBoxContainer) -> void:
 			_strip_x = 0
 			_go(Page.PICK), Color(color.darkened(0.35), 0.9), color)
 		(t[0] as Button).name = "Drill_" + str(d["id"])
-		var top := hbox(10)
+		_picture(t, d["id"])
+		var top := hbox(12)
 		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top.add_child(label(d["name"], 25))
-		var gap := spacer()
-		gap.size_flags_vertical = Control.SIZE_FILL
-		top.add_child(gap)
 		if dojo.fresh_today(d["id"]):
 			top.add_child(label("今日首次 ×2", 17, Color("fde047")))
 		if dojo.best(d["id"]) > 0.0:
@@ -225,7 +269,10 @@ func _trial_tile() -> Control:
 		_strip_x = 0
 		_go(Page.PICK), Color("1e3a5f") if not done else Color("1f2937"), Color("fde047") if not done else Color.TRANSPARENT)
 	(t[0] as Button).name = "Trial"
-	t[1].add_child(label("師父的考驗：%s・%s" % [today["drill"]["name"], today["twist"]["name"]], 23, Color("fde047") if not done else DIM))
+	_picture(t, today["drill"]["id"])
+	var ink := Color("fde047") if not done else DIM
+	t[1].add_child(label("師父的考驗", 24, ink))
+	t[1].add_child(label("%s・%s" % [today["drill"]["name"], today["twist"]["name"]], 19, ink, true))
 	t[1].add_child(label("%s。拿到 B 就過關。" % today["twist"]["text"], 16, Color(1, 1, 1, 0.8), true))
 	t[1].add_child(label("✓ 今天已經通過，明天再來" if done else "獎勵：球探幣 %d、修為 %d" % [Dojo.TRIAL_COINS, Dojo.TRIAL_POWER], 17, GOOD))
 	return t[0]
@@ -272,6 +319,7 @@ func _caves_tile() -> Control:
 		_strip_x = 0
 		_go(Page.CAVES), Color("3f3f46"), Color("fde047") if ready else Color("a1a1aa"))
 	(t[0] as Button).name = "Caves"
+	_picture(t, "caves")
 	t[1].add_child(label("閉關", 25))
 	var text := "山洞空著，派球員進去吧"
 	if ready:
@@ -358,14 +406,17 @@ func _cave_row(i: int) -> Control:
 ## 山洞的小圖：有人就畫打坐的球員，練得越滿光越亮；還沒開的洞口被石頭堵住。
 static func _paint_cave(c: Control, busy: bool, open_now: bool, full: float) -> void:
 	var mid := Vector2(c.size.x * 0.5, c.size.y)
-	Art.ellipse(c, mid + Vector2(0, -20), Vector2(48, 62), Color("57534e"))
-	Art.ellipse(c, mid + Vector2(0, -12), Vector2(35, 48), Color("1c1917"))
+	for i in 7:
+		var a := PI + PI * i / 6.0
+		Art.rock(c, mid + Vector2(0, -8) + Vector2(cos(a) * 41, sin(a) * 60), Vector2(15, 14), Color("77736c") if open_now else Color("57534e"), 10 + i, 0.8 if i % 3 == 1 else 0.0)
+	Art.ellipse(c, mid + Vector2(0, -8), Vector2(34, 52), Color("14100e"))
 	if not open_now:
-		Art.ellipse(c, mid + Vector2(-6, -14), Vector2(30, 32), Color("78716c"))
-		Art.ellipse(c, mid + Vector2(20, -8), Vector2(18, 18), Color("a8a29e"))
+		Art.rock(c, mid + Vector2(-9, -16), Vector2(28, 27), Color("6f6a64"), 31)
+		Art.rock(c, mid + Vector2(19, -10), Vector2(18, 17), Color("8a857d"), 32)
 	elif busy:
-		c.draw_circle(mid + Vector2(0, -28), 32, Color(1.0, 0.85, 0.3, 0.1 + 0.3 * full))
-		Art.hero(c, mid + Vector2(0, -2), 0.62, [Vector2(-22, -18), Vector2(22, -18)], [], 1.0, 0, 0.0, true)
+		for i in 3:
+			c.draw_circle(mid + Vector2(0, -28), 32 - i * 8, Color(1.0, 0.8, 0.3, 0.05 + 0.13 * full))
+		Art.hero(c, mid + Vector2(0, -4), 0.66, [Vector2(-22, -14), Vector2(22, -14)], [], 1.0, 0, 0.0, true)
 	c.draw_rect(Rect2(0, c.size.y - 4, c.size.x, 4), Color("44403c"))
 
 
@@ -377,6 +428,7 @@ func _pond_tile() -> Control:
 		_strip_x = 0
 		_go(Page.POND), Color(Dojo.FISHING["color"].darkened(0.35), 0.9), Dojo.FISHING["color"])
 	(t[0] as Button).name = "Pond"
+	_picture(t, "fishing")
 	t[1].add_child(label("靈池釣魚", 25))
 	t[1].add_child(label("圖鑑 %d / %d　魚簍值 %d 幣" % [dojo.pond.kinds(), Dojo.Pond.FISH.size(), dojo.pond.basket_value()], 17, GOOD))
 	t[1].add_child(label("放鬆一下。魚可以賣，也可以煮湯讓球員調子變好。", 16, Color(1, 1, 1, 0.8), true))
@@ -491,6 +543,7 @@ func _tourney_tile() -> Control:
 	var n := dojo.tourney.beaten()
 	var t := tile(func() -> void: _go(Page.TOURNEY), Color("5b1a2a"), Color("e11d48"))
 	(t[0] as Button).name = "Tourney"
+	_picture(t, "tourney")
 	t[1].add_child(label("武林大會", 25))
 	t[1].add_child(label("你是武林盟主！" if n >= Tourney.RIVALS.size() else "下一位對手：%s（%d / %d）" % [Tourney.RIVALS[n]["name"], n, Tourney.RIVALS.size()], 17, GOOD))
 	t[1].add_child(label("跟對手比小遊戲，三戰兩勝，第一次打贏有獎金。", 16, Color(1, 1, 1, 0.8), true))
@@ -615,7 +668,14 @@ func _build_skills(page: VBoxContainer) -> void:
 func _build_pick(page: VBoxContainer) -> void:
 	_header(page, _game["name"], "修煉場")
 	var cols := _columns(page, 1.0, 1.25)
-	cols[0].add_child(label(_game["text"], 18, DIM, true))
+	var about := tile(func() -> void: pass, Color(_game["color"].darkened(0.5), 0.92), _game["color"])
+	(about[0] as Button).disabled = true
+	(about[0] as Button).add_theme_stylebox_override("disabled", flat(Color(_game["color"].darkened(0.5), 0.92), 12, 14, _game["color"]))
+	_picture(about, _game["id"])
+	about[1].custom_minimum_size.y = 104
+	about[1].alignment = BoxContainer.ALIGNMENT_CENTER
+	about[1].add_child(label(_game["text"], 18, Color.WHITE, true))
+	cols[0].add_child(about[0])
 	if _trial:
 		cols[0].add_child(label("考驗「%s」：%s" % [dojo.trial()["twist"]["name"], dojo.trial()["twist"]["text"]], 18, Color("fde047"), true))
 	cols[1].add_child(label("誰要修煉？", 22, ACCENT))
@@ -703,6 +763,7 @@ func _play(game: Dictionary) -> void:
 	_game = game
 	_page = Page.PLAY
 	music.play({"tribulation": "storm", "fishing": "pond", "breath": "calm"}.get(game["id"], "drill"))
+	_put_scene_away()
 	for c in _root.get_children():
 		_root.remove_child(c)
 		c.queue_free()

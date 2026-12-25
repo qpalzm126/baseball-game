@@ -162,6 +162,7 @@ scripts/dojo/      修煉場
   rival_face.gd      武林大會對手的大頭貼
   retreat.gd         閉關：山洞、累積時間
   encounter.gd       奇遇：事件、選項、機率與獎勵
+  ink_scene.gd       選單後面的水墨山水；選單小插圖在 assets/dojo/，用 tools/make_dojo_pictures.gd 重拍
   dojo_art.gd        山水、小人等圖；dojo_sfx.gd 是音效
 scripts/game/      遊戲層
   dojo_screen.gd     修煉場的頁面：挑弟子、玩、結果
