@@ -119,19 +119,41 @@ func _press(at: Vector2) -> void:
 
 
 func _paint_backdrop(c: CanvasItem) -> void:
-	Art.sky(c, w, h, Color("3b2a20"), Color("6b4a33"))
 	var y := h * 0.80
+	var plank := w / 7.0
 	for i in 7:
-		var x := w * i / 6.0
-		c.draw_line(Vector2(x, 0), Vector2(x, y), Color("2a1d16"), 5)
-	# 牆上的「武」字匾額用紅底金框代替，兩側掛燈籠
+		Art.wood(c, Rect2(plank * i, 0, plank, y), Color("5b3f2c").darkened(0.05 * (i * 5 % 4)), 20 + i, false)
+		c.draw_rect(Rect2(plank * i - 2, 0, 4, y), Color("1f140d"))
+	for top: float in [0.0, 0.52]:      # 橫樑
+		c.draw_rect(Rect2(0, h * top - 3, w, 34), Color("1f140d"))
+		Art.wood(c, Rect2(0, h * top, w, 28), Color("6f4b31"), 40 + int(top * 10.0))
+	# 圓窗外的夕陽
+	var win := Vector2(w * 0.5, h * 0.22)
+	var r := minf(110.0, h * 0.14)
+	c.draw_circle(win, r + 13, Color("1f140d"))
+	c.draw_circle(win, r + 9, Color("80573a"))
+	c.draw_circle(win, r, Color("f4c58d"))
+	c.draw_circle(win + Vector2(r * 0.28, -r * 0.1), r * 0.30, Color("ec7a52"))
+	Art.ellipse(c, win + Vector2(0, r * 0.62), Vector2(r * 0.76, r * 0.24), Color("a97f7f"))
+	Art.ellipse(c, win + Vector2(-r * 0.2, r * 0.76), Vector2(r * 0.52, r * 0.17), Color("6f5a66"))
+	for i in 3:
+		var u := (i - 1) * r * 0.5
+		var half := sqrt(r * r - u * u)
+		c.draw_line(win + Vector2(u, -half), win + Vector2(u, half), Color("4a3020"), 5)
+		c.draw_line(win + Vector2(-half, u), win + Vector2(half, u), Color("4a3020"), 5)
 	for side: float in [0.13, 0.87]:
-		c.draw_line(Vector2(w * side, 0), Vector2(w * side, h * 0.2), Color("1c130e"), 3)
-		c.draw_circle(Vector2(w * side, h * 0.23), 40, Color(GOLD, 0.12))
-		Art.ellipse(c, Vector2(w * side, h * 0.23), Vector2(24, 20), Color("dc2626"))
-	c.draw_rect(Rect2(0, y, w, h - y), Color("8a6240"))
+		c.draw_line(Vector2(w * side, 0), Vector2(w * side, h * 0.2), Color("120c08"), 3)
+		Art.lantern(c, Vector2(w * side, h * 0.23), 30, Color("dc2626"))
+	# 地板越近越寬，窗戶的光灑在中間
+	var at := y
 	for i in 5:
-		c.draw_line(Vector2(0, y + (h - y) * i / 5.0), Vector2(w, y + (h - y) * i / 5.0), Color("74502f"), 3)
+		var tall := (h - y) * (0.12 + i * 0.04)
+		Art.wood(c, Rect2(0, at, w, tall), Color("96683f").darkened(0.04 * (i % 2)), 60 + i)
+		c.draw_rect(Rect2(0, at + tall - 2, w, 3), Color("4a301c"))
+		c.draw_rect(Rect2(w * fmod(0.23 + i * 0.41, 1.0), at, 3, tall), Color("4a301c"))
+		at += tall
+	Art.ellipse(c, Vector2(w * 0.5, y + (h - y) * 0.45), Vector2(w * 0.36, (h - y) * 0.26), Color(1.0, 0.82, 0.52, 0.13))
+	c.draw_rect(Rect2(0, y - 4, w, 12), Color(0, 0, 0, 0.30))
 
 
 func _paint() -> void:
@@ -140,11 +162,22 @@ func _paint() -> void:
 	# 木人：柱子、頭和四隻手
 	var wood := Color("a9713f")
 	var sway := Vector2((_hit[1] + _hit[3] - _hit[0] - _hit[2]) * -5.0, 0)
-	draw_rect(Rect2(m + Vector2(-34, -170) + sway, Vector2(68, floor_at - m.y + 170)), wood)
-	draw_rect(Rect2(m + Vector2(-34, -170) + sway, Vector2(16, floor_at - m.y + 170)), wood.lightened(0.18))
-	for y: float in [-100.0, 40.0]:
-		draw_rect(Rect2(m + Vector2(-38, y) + sway, Vector2(76, 9)), Color("5b3a1f"))
-	Art.ellipse(self, m + Vector2(0, -170) + sway, Vector2(34, 10), wood.lightened(0.3))
+	var tall := floor_at - m.y + 170
+	var post := m + Vector2(-34, -170) + sway
+	Art.ellipse(self, Vector2(m.x, floor_at + 2), Vector2(64, 13), Color(0, 0, 0, 0.35))
+	draw_rect(Rect2(post - Vector2(3, 0), Vector2(74, tall + 3)), Art.INK)
+	draw_polygon(PackedVector2Array([post, post + Vector2(20, 0), post + Vector2(20, tall), post + Vector2(0, tall)]), PackedColorArray([wood, wood.lightened(0.22), wood.lightened(0.16), wood.darkened(0.1)]))
+	draw_polygon(PackedVector2Array([post + Vector2(20, 0), post + Vector2(68, 0), post + Vector2(68, tall), post + Vector2(20, tall)]), PackedColorArray([wood.lightened(0.22), wood.darkened(0.35), wood.darkened(0.42), wood.lightened(0.16)]))
+	for i in 6:
+		var top := 84.0 + i * 53 % 7 * 24.0
+		draw_line(post + Vector2(9 + i * 10, top), post + Vector2(8 + i * 10, minf(top + 90, tall)), Color(wood.darkened(0.45), 0.55), 2)
+	for y: float in [-100.0, 40.0]:      # 麻繩
+		draw_rect(Rect2(m + Vector2(-39, y - 3) + sway, Vector2(78, 18)), Art.INK)
+		for i in 3:
+			draw_rect(Rect2(m + Vector2(-37, y - 1 + i * 5) + sway, Vector2(74, 4)), Color("d8b67c").darkened(i * 0.12))
+	Art.ellipse(self, m + Vector2(0, -170) + sway, Vector2(37, 13), Art.INK)
+	Art.ellipse(self, m + Vector2(0, -170) + sway, Vector2(34, 10), wood.lightened(0.36))
+	Art.ellipse(self, m + Vector2(2, -170) + sway, Vector2(19, 5), wood.lightened(0.16))
 	var face := m + Vector2(0, -134) + sway
 	for e: float in [-12.0, 12.0]:
 		draw_line(face + Vector2(e - 6, -7 + e * 0.25), face + Vector2(e + 6, -7 - e * 0.25), Art.INK, 4)
@@ -153,10 +186,16 @@ func _paint() -> void:
 	for i in 4:
 		var p := pad(i)
 		var root := Vector2(m.x + (30 if i & 1 else -30), p.y + 10) + sway
-		draw_line(root, p + Vector2(0, _hit[i] * 9), wood.darkened(0.15), 24)
-		draw_circle(p, PAD, Color(0, 0, 0, 0.25))
-		draw_circle(p, PAD - 5, Color("d9ab72").lightened(_hit[i] * 0.5))
-		draw_arc(p, PAD - 14, 0, TAU, 28, Color("8a5a33"), 3)
+		var end := p + Vector2(0, _hit[i] * 9)
+		draw_line(root, end, Art.INK, 30)
+		draw_line(root, end, wood.darkened(0.18), 24)
+		draw_line(root + Vector2(0, -7), end + Vector2(0, -7), wood.lightened(0.15), 5)
+		draw_circle(p + Vector2(0, 5), PAD, Color(0, 0, 0, 0.28))
+		draw_circle(p, PAD - 2, Art.INK)
+		draw_circle(p, PAD - 5, Color("a9743f").lightened(_hit[i] * 0.4))
+		draw_circle(p + Vector2(-1, -2), PAD - 10, Color("e2b981").lightened(_hit[i] * 0.5))
+		for r: float in [18.0, 27.0]:
+			draw_arc(p, PAD - r, 0, TAU, 24, Color("a9743f", 0.8), 2)
 	for n in notes:
 		var left: float = n["at"] - t
 		if left > LEAD:
@@ -171,7 +210,31 @@ func _paint() -> void:
 		var home := Vector2(w * (0.36 if side == 0 else 0.64), h * 0.93)
 		var on := _punch if (_punch_pad & 1) == side else 0.0
 		var at := home.lerp(pad(_punch_pad) + Vector2(0, 26), on)
-		draw_line(Vector2(home.x, h + 30), at, Art.ROBE, 34)
-		draw_circle(at, 25, Art.SKIN)
-		for i in 3:
-			draw_line(at + Vector2(-9 + i * 9, -20), at + Vector2(-9 + i * 9, -9), Art.SKIN.darkened(0.3), 2)
+		_paint_fist(Vector2(home.x, h + 40), at, 1.0 if side == 0 else -1.0)
+
+
+## 自己的手：寬袖子、纏手帶、拳頭。inner 是大拇指在哪一邊。
+func _paint_fist(from: Vector2, at: Vector2, inner: float) -> void:
+	var dir := (at - from).normalized()
+	var side := dir.orthogonal()
+	var cuff := at - dir * minf(58.0, from.distance_to(at) * 0.5)
+	for part: Array in [[4.0, Art.INK], [0.0, Art.ROBE]]:
+		var o: float = part[0]
+		draw_colored_polygon(PackedVector2Array([from + side * (34 + o), from - side * (34 + o), cuff - side * (23 + o) + dir * o, cuff + side * (23 + o) + dir * o]), part[1])
+	draw_colored_polygon(PackedVector2Array([from + side * 34, from + side * 12, cuff + side * 9, cuff + side * 23]), Art.ROBE.darkened(0.16))
+	draw_line(from - side * 8, cuff - side * 8, Art.ROBE.darkened(0.12), 3)
+	draw_line(cuff - side * 23, cuff + side * 23, Color("1e3a8a"), 7)
+	draw_line(cuff, at, Art.INK, 32)
+	draw_line(cuff, at, Color("e7dcc6"), 26)
+	for i in 3:
+		var p := cuff.lerp(at, 0.2 + i * 0.22)
+		draw_line(p - side * 13 + dir * 4, p + side * 13 - dir * 3, Color("b3a488"), 2)
+	draw_circle(at, 29, Art.INK)
+	draw_circle(at, 26, Art.SKIN)
+	Art.ellipse(self, at + Vector2(0, 10), Vector2(22, 13), Color("e3ae83"))
+	for i in 4:
+		var p := at + Vector2(-16.5 + i * 11, -15 + absf(i - 1.5) * 3)
+		draw_circle(p, 8.5, Art.INK)
+		draw_circle(p, 6.8, Art.SKIN)
+	Art.limb(self, at + Vector2(inner * 20, 4), at + Vector2(inner * 3, 7), 14, Art.INK)
+	Art.limb(self, at + Vector2(inner * 20, 4), at + Vector2(inner * 3, 7), 10, Art.SKIN)

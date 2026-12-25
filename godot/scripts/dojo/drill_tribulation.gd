@@ -152,15 +152,28 @@ func _end_text() -> String:
 	return "突破成功！" if lives > 0 else "渡劫失敗⋯⋯"
 
 
+func _scenery() -> Dictionary:
+	return {"sky_a": Color("0e081f"), "sky_b": Color("5e3270"), "sun": Vector3.ZERO, "stars": 0.35,
+		"far_color": Color("43295f"), "near_color": Color("150c26"), "mist": Color("5b3470"), "hills": 0.80, "rise": 0.36, "seed": 0.45}
+
+
 func _paint_backdrop(c: CanvasItem) -> void:
-	Art.sky(c, w, h, Color("120c24"), Color("4c2a5e"))
-	Art.ridge(c, w, h, h * 0.62, 130, Color("231638"), 6)
-	Art.ridge(c, w, h, h * 0.74, 70, Color("180f29"), 12)
 	var y := floor_y()
-	c.draw_rect(Rect2(0, y, w, h - y), Color("38304d"))
-	c.draw_rect(Rect2(0, y, w, 8), Color("6d5f8f"))
-	for i in 5:
-		c.draw_circle(Vector2(w * 0.5, y + (h - y) * 0.5), 20 + i * 22, Color(1, 1, 1, 0.03))
+	for m: Array in [["ground", y / h], ["ground_a", Color("5a4c78")], ["ground_b", Color("2a2240")]]:
+		_ink.set_shader_parameter(m[0], m[1])
+	_repaint_scenery()
+	# 山頂的石台：一排石磚，下面刻著太極圈
+	var brick := w / 9.0
+	for i in 10:
+		Art.rock(c, Vector2(brick * i, y + 15), Vector2(brick * 0.62, 17), Color("6d5f8f").darkened(0.06 * (i * 7 % 4)), 80 + i)
+	c.draw_rect(Rect2(0, y - 2, w, 5), Color("a596c9"))
+	var mid := Vector2(w * 0.5, y + (h - y) * 0.56)
+	for i in 3:
+		var r := Vector2(1.0, 0.34) * (90 + i * 46)
+		var ring := PackedVector2Array()
+		for n in 49:
+			ring.append(mid + Vector2.from_angle(TAU * n / 48.0) * r)
+		c.draw_polyline(ring, Color(0.72, 0.64, 0.95, 0.22 - i * 0.05), 4 - i)
 
 
 func _bolt(at: float, wide: float, a: float, p_seed: int) -> void:

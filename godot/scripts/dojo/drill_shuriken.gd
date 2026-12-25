@@ -116,32 +116,34 @@ func _release(at: Vector2) -> void:
 	cue.emit("jump", 1.6)
 
 
+func _scenery() -> Dictionary:
+	return {"sky_a": Color("17153f"), "sky_b": Color("8a5273"), "sun": Vector3(0.2, 0.16, 30), "sun_color": Color("fdeccb"), "stars": 1.0,
+		"far_color": Color("54407a"), "near_color": Color("251d42"), "mist": Color("7d5478"), "hills": 0.70, "rise": 0.30,
+		"ground": 0.76, "ground_a": Color("5b5370"), "ground_b": Color("2b2640"), "seed": 0.35}
+
+
 func _paint_backdrop(c: CanvasItem) -> void:
-	Art.sky(c, w, h, Color("1e1b4b"), Color("7c4a6b"))
-	Art.sun(c, Vector2(w * 0.2, h * 0.16), 30, Color("fde9c8"))
-	Art.ridge(c, w, h, h * 0.5, 110, Color("3b2f5c"), 4)
-	Art.ridge(c, w, h, h * 0.68, 60, Color("2a2347"), 9)
-	c.draw_rect(Rect2(0, h * 0.76, w, h * 0.24), Color("3f3a4f"))
 	for lane in 3:
 		var y := lane_y(lane)
-		c.draw_line(Vector2(0, y - 46 if lane == 0 else y + 44), Vector2(w, y - 46 if lane == 0 else y + 44), Color("6b4a3a"), 6)
-	for i in 9:
-		c.draw_line(Vector2(w * i / 8.0, h * 0.76), Vector2(w * 0.5 + (w * i / 8.0 - w * 0.5) * 1.6, h), Color(1, 1, 1, 0.07), 2)
+		var rail := y - 46 if lane == 0 else y + 44
+		c.draw_rect(Rect2(0, rail - 6, w, 14), Color(Art.INK, 0.75))
+		Art.wood(c, Rect2(0, rail - 4, w, 10), Color("80573f"), lane)
+		for x in range(40, int(w), 150):
+			c.draw_rect(Rect2(x, rail - 7, 9, 16), Color("3b2b3a"))
 
 
 func _paint_target(at: Vector2, kind: String, r: float, fade := 1.0) -> void:
 	match kind:
 		"board":
-			draw_line(at, at + Vector2(0, 46), Color(Color("6b4a3a"), fade), 7)
-			draw_circle(at, r, Color(Color("e7c591"), fade))
-			draw_circle(at, r * 0.68, Color(Color("f8fafc"), fade))
-			draw_circle(at, r * 0.36, Color(Color("dc2626"), fade))
+			draw_line(at, at + Vector2(0, 42), Color(Art.INK, fade), 10)
+			draw_line(at, at + Vector2(0, 42), Color(Color("80573f"), fade), 6)
+			for ring: Array in [[1.07, "111827"], [1.0, "b98a55"], [0.90, "ecd0a0"], [0.70, "7f1d1d"], [0.66, "f8fafc"], [0.38, "7f1d1d"], [0.34, "dc2626"]]:
+				draw_circle(at, r * float(ring[0]), Color(Color(ring[1] as String), fade))
+			draw_arc(at, r * 0.95, PI * 1.05, PI * 1.6, 10, Color(1, 1, 1, 0.45 * fade), 2.5)
+			draw_circle(at + Vector2(-r, -r) * 0.10, r * 0.08, Color(1, 1, 1, 0.8 * fade))
 		"lantern":
 			draw_line(at + Vector2(0, -46), at, Color(Color("6b4a3a"), fade), 3)
-			draw_circle(at, r + 12, Color(GOLD, 0.22 * fade))
-			Art.ellipse(self, at, Vector2(r, r * 0.85), Color(Color("ef4444"), fade))
-			draw_rect(Rect2(at + Vector2(-10, -r * 0.95), Vector2(20, 5)), Color(GOLD, fade))
-			draw_rect(Rect2(at + Vector2(-10, r * 0.8), Vector2(20, 5)), Color(GOLD, fade))
+			Art.lantern(self, at, r, Color("ef4444"), fade)
 		"master":
 			Art.master(self, at + Vector2(0, 40), 1.0, t * 6.0)
 
@@ -150,7 +152,8 @@ func _star(at: Vector2, spin: float, s := 1.0) -> void:
 	_at(at, spin, Vector2(s, s))
 	for i in 4:
 		var a := Vector2.from_angle(TAU * i / 4.0)
-		draw_colored_polygon(PackedVector2Array([a * 17, a.orthogonal() * 6, -a * 3, -a.orthogonal() * 6]), Color("cbd5e1"))
+		draw_colored_polygon(PackedVector2Array([a * 17, a.orthogonal() * 6, -a * 3, -a.orthogonal() * 6]), Color("94a3b8"))
+		draw_colored_polygon(PackedVector2Array([a * 17, a.orthogonal() * 6, Vector2.ZERO]), Color("e8eef6"))
 	draw_circle(Vector2.ZERO, 3.5, Art.INK)
 	_base()
 

@@ -7,6 +7,8 @@ signal finished(result: Dictionary)
 signal cue(sound: String, pitch: float)     # 要播的音效，名稱見 dojo_sfx.gd
 
 const Art := preload("res://scripts/dojo/dojo_art.gd")
+const InkShader := preload("res://shaders/ink.gdshader")
+const InkNoise := preload("res://assets/stadium/ground_noise.png")
 const UNIT := 540.0
 const READY := 1.8               # 開始前的倒數
 const OUTRO := 1.1               # 時間到之後停一下再結算
@@ -47,20 +49,42 @@ var _shake := 0.0
 var _pops: Array[Dictionary] = []
 var _bits: Array[Dictionary] = []
 var _backdrop: Control
+var _ink: ShaderMaterial
+var _canvas: SubViewport
+var _picture: TextureRect
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	clip_contents = true
+	# 背景每個像素要算很多次，先畫成一張圖再貼上去，不用每幀重畫
+	_canvas = SubViewport.new()
+	_canvas.disable_3d = true
+	add_child(_canvas)
+	var look := _scenery()
+	if not look.is_empty():
+		_ink = ShaderMaterial.new()
+		_ink.shader = InkShader
+		_ink.set_shader_parameter("noise_tex", InkNoise)
+		for key: String in look:
+			_ink.set_shader_parameter(key, look[key])
+		var paper := ColorRect.new()
+		paper.material = _ink
+		paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_canvas.add_child(paper)
 	_backdrop = Control.new()
 	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_backdrop.show_behind_parent = true
 	_backdrop.draw.connect(func() -> void:
-		_measure()
-		_backdrop.draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+		var s := _canvas.size.x / (w + _panorama())
+		_backdrop.draw_set_transform(Vector2.ZERO, 0.0, Vector2(s, s))
 		_paint_backdrop(_backdrop))
-	add_child(_backdrop)
+	_canvas.add_child(_backdrop)
+	_picture = TextureRect.new()
+	_picture.texture = _canvas.get_texture()
+	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_picture.show_behind_parent = true
+	add_child(_picture)
 	resized.connect(_measure)
 	_measure()
 
@@ -69,6 +93,12 @@ func _measure() -> void:
 	k = maxf(minf(size.x, size.y), 1.0) / UNIT
 	w = size.x / k
 	h = size.y / k
+	if _ink:
+		_ink.set_shader_parameter("size", Vector2(w + _panorama(), h))
+	_canvas.size = Vector2i(Vector2(w + _panorama(), h) * clampf(k, 0.5, 2.0 if _panorama() == 0.0 else 1.0))
+	_picture.size = Vector2(w + _panorama(), h) * k
+	_backdrop.queue_redraw()
+	_repaint_scenery()
 	if _begun:
 		_layout()
 
@@ -174,7 +204,22 @@ func _paint() -> void:
 	pass
 
 
-## 不會動的背景，只在大小改變時畫一次。
+## 背景比畫面多寬多少（單位）。會往前捲的小遊戲把背景畫成長卷，再移動 _picture。
+func _panorama() -> float:
+	return 0.0
+
+
+## 水墨背景的參數改了，重畫一次。
+func _repaint_scenery() -> void:
+	_canvas.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+## 水墨背景的顏色和位置（shaders/ink.gdshader 的參數），空的就不畫。
+func _scenery() -> Dictionary:
+	return {}
+
+
+## 背景上不會動的東西，只在大小改變時畫一次。
 func _paint_backdrop(_c: CanvasItem) -> void:
 	pass
 

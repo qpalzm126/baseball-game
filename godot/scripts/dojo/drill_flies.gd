@@ -102,26 +102,68 @@ func _press(at: Vector2) -> void:
 
 
 func _paint_backdrop(c: CanvasItem) -> void:
-	Art.sky(c, w, h, Color("e9d8b4"), Color("d9bf8c"))
-	# 紙門和窗外的月亮
+	Art.sky(c, w, h, Color("f1e4c6"), Color("d8bc88"))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	for i in 160:      # 紙的纖維
+		var p := Vector2(rng.randf() * w, rng.randf() * h * 0.83)
+		c.draw_line(p, p + Vector2(rng.randf_range(-16, 16), rng.randf_range(-7, 7)), Color(Color("a98652") if i % 2 else Color.WHITE, 0.16), 1.4)
 	var win := Vector2(w * 0.5, h * 0.30)
-	c.draw_circle(win, 118, Color("5b3d24"))
-	c.draw_circle(win, 108, Color("27415e"))
-	c.draw_circle(win + Vector2(34, -30), 26, Color("fff3c4"))
-	c.draw_circle(win + Vector2(22, -36), 24, Color("27415e"))
+	for i in 5:      # 窗外的月光照在紙門上
+		c.draw_circle(win, 190 - i * 14, Color(1, 0.97, 0.84, 0.10))
+	c.draw_circle(win + Vector2(4, 7), 121, Color(0.2, 0.1, 0.03, 0.30))
+	c.draw_circle(win, 120, Color("2f1d10"))
+	c.draw_circle(win, 117, Color("80573a"))
+	c.draw_circle(win, 107, Color("2f1d10"))
+	c.draw_circle(win, 104, Color("1d3450"))
+	Art.ellipse(c, win + Vector2(0, 26), Vector2(98, 62), Color("2c4a68"))
+	var moon := win + Vector2(38, -34)
 	for i in 3:
-		c.draw_line(win + Vector2(-90 + i * 20, 60 - i * 6), win + Vector2(-60 + i * 26, -50 + i * 16), Color("16283b"), 7)
-	c.draw_line(win + Vector2(-108, 0), win + Vector2(108, 0), Color("5b3d24"), 6)
-	c.draw_line(win + Vector2(0, -108), win + Vector2(0, 108), Color("5b3d24"), 6)
+		c.draw_circle(moon, 48 - i * 8, Color(1, 0.96, 0.78, 0.07))
+	c.draw_circle(moon, 24, Color("fff3c4"))
+	for i in 3:
+		c.draw_circle(moon + Vector2(-8 + i * 8, 5 - i * 7), 4 + i % 2 * 2, Color("f3e4b0"))
+	for i in 9:
+		c.draw_circle(win + Vector2.from_angle(PI + 0.25 + i * 0.32) * (56 + i * 17 % 34), 1.5, Color(1, 1, 1, 0.8))
+	for i in 3:      # 竹子
+		var foot := win + Vector2(-72 + i * 25, 66 + i * 9)
+		var tip := win + Vector2(-46 + i * 25, -64 + i * 24)
+		c.draw_line(foot, tip, Color("0f2130"), 6 - i)
+		for n in 5:
+			var joint := foot.lerp(tip, 0.3 + n * 0.17)
+			var leaf := Vector2.from_angle(-0.5 + n % 2 * 2.6 + i * 0.3) * 22
+			c.draw_colored_polygon(PackedVector2Array([joint, joint + leaf * 0.5 + leaf.orthogonal() * 0.16, joint + leaf, joint + leaf * 0.5 - leaf.orthogonal() * 0.16]), Color("132a3b"))
+	c.draw_line(win + Vector2(-104, 0), win + Vector2(104, 0), Color("4a3020"), 7)
+	c.draw_line(win + Vector2(0, -104), win + Vector2(0, 104), Color("4a3020"), 7)
+	# 紙門下半的格子
+	for x in range(1, 6):
+		c.draw_line(Vector2(w * x / 6.0, h * 0.58), Vector2(w * x / 6.0, h * 0.83), Color("8a6038", 0.75), 5)
+	for y: float in [0.58, 0.70]:
+		c.draw_line(Vector2(0, h * y), Vector2(w, h * y), Color("8a6038", 0.75), 6)
 	for x: float in [0.0, w - 26]:
-		c.draw_rect(Rect2(x, 0, 26, h), Color("7a5230"))
+		Art.wood(c, Rect2(x, 0, 26, h), Color("7a5230"), int(x), false)
+		c.draw_rect(Rect2(24 if x == 0.0 else x - 2, 0, 4, h), Color("2f1d10"))
 	# 桌子
-	c.draw_rect(Rect2(0, h * 0.83, w, h * 0.17), Color("6b4423"))
-	c.draw_rect(Rect2(0, h * 0.83, w, 8), Color("8f5f35"))
+	c.draw_rect(Rect2(0, h * 0.83 - 5, w, 6), Color("2f1d10"))
+	Art.wood(c, Rect2(0, h * 0.83, w, h * 0.17), Color("7a4d29"), 9)
+	c.draw_rect(Rect2(0, h * 0.83, w, 5), Color("b07c4c"))
 	var bowl := Vector2(w * 0.24, h * 0.88)
-	Art.ellipse(c, bowl, Vector2(62, 16), Color("e2e8f0"))
-	Art.ellipse(c, bowl, Vector2(52, 11), Color("334155"))
-	c.draw_colored_polygon(PackedVector2Array([bowl + Vector2(-62, 2), bowl + Vector2(62, 2), bowl + Vector2(28, 44), bowl + Vector2(-28, 44)]), Color("cbd5e1"))
+	Art.ellipse(c, bowl + Vector2(6, 46), Vector2(52, 9), Color(0, 0, 0, 0.30))
+	c.draw_rect(Rect2(bowl + Vector2(-25, 40), Vector2(50, 9)), Color("7c8da5"))
+	var side := PackedVector2Array()
+	var tint := PackedColorArray()
+	for i in 17:
+		var a := PI * i / 16.0
+		side.append(bowl + Vector2(cos(a) * 62, 2 + sin(a) * 42))
+		tint.append(Color("8a9bb3").lerp(Color("f1f5f9"), i / 16.0))
+	c.draw_polygon(side, tint)
+	c.draw_polyline(side, Color("334155"), 2.5)
+	for i in 5:      # 青花
+		c.draw_arc(bowl + Vector2(-34 + i * 17, 21 - absf(i - 2) * 2), 6, 0, TAU, 12, Color("2f5fb3"), 2)
+	Art.ellipse(c, bowl, Vector2(63.5, 17.5), Color("334155"))
+	Art.ellipse(c, bowl, Vector2(61, 15.5), Color("f1f5f9"))
+	Art.ellipse(c, bowl + Vector2(0, 1), Vector2(52, 11), Color("334155"))
+	Art.ellipse(c, bowl + Vector2(0, 4), Vector2(44, 7), Color("4b5f7a"))
 
 
 func _bug(at: Vector2, kind: String, clock: float) -> void:
@@ -156,9 +198,26 @@ func _paint() -> void:
 	if _held != "" and _snap < 0.9:
 		_bug(tip, _held, 0.0)
 	for s: float in [-1.0, 1.0]:
-		draw_line(tip + side * s * open, root + side * s * 22, Color("7f1d1d"), 11)
-		draw_line(tip + side * s * open, tip.lerp(root, 0.35) + side * s * (open + 4), Color("b45309"), 8)
-	draw_circle(root, 44, Art.SKIN)
+		var a := tip + side * s * open
+		var b := root + side * s * 22
+		draw_line(a, b, Art.INK, 14)
+		draw_line(a, b, Color("8f1f1f"), 10)
+		draw_line(a + side * 2.5, b + side * 2.5, Color("d05a4a"), 2)
+		draw_line(a, a.lerp(b, 0.32), Color("d08f3a"), 7)
+		for ring: float in [0.33, 0.36]:
+			draw_line(a.lerp(b, ring) - side * 5, a.lerp(b, ring) + side * 5, GOLD, 3)
+	# 拿筷子的手
+	var back := (root - tip).normalized()
+	for part: Array in [[4.0, Art.INK], [0.0, Art.ROBE]]:
+		var o: float = part[0]
+		draw_colored_polygon(PackedVector2Array([root + back * (34 - o) + side * (42 + o), root + back * 190 + side * (64 + o), root + back * 190 - side * (64 + o), root + back * (34 - o) - side * (42 + o)]), part[1])
+	draw_line(root + back * 38 + side * 42, root + back * 38 - side * 42, Color("1e3a8a"), 9)
+	Art.ellipse(self, root, Vector2(47, 45), Art.INK)
+	Art.ellipse(self, root, Vector2(44, 42), Art.SKIN)
+	for i in 4:
+		var p := root + side * (30 - i * 19) - back * (24 - absf(i - 1.5) * 5)
+		Art.limb(self, p, p + back * 25, 21, Art.INK)
+		Art.limb(self, p, p + back * 25, 17, Art.SKIN.darkened(0.03 * i))
 	if stun > 0.0:
 		write("好痛⋯⋯", Vector2(w * 0.5, h * 0.79), 28, BAD)
 	write("夾到 %d 隻" % caught, Vector2(w * 0.24, h * 0.97) if h > w else Vector2(w * 0.24 + 130, h * 0.93), 20)

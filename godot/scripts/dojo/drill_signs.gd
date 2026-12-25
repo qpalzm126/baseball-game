@@ -172,14 +172,16 @@ func spot_at(p: Vector2) -> int:
 
 # ---------------------------------------------------------------- 畫面
 
+func _scenery() -> Dictionary:
+	return {"sky_a": Color("f2ae6d"), "sky_b": Color("fdeccd"), "sun": Vector3(0.8, 0.2, 34), "sun_color": Color("e8593d"),
+		"far_color": Color("bd9488"), "near_color": Color("7a6a66"), "mist": Color("fbdcb8"), "hills": 0.70, "rise": 0.24, "seed": 0.8}
+
+
 func _paint_backdrop(c: CanvasItem) -> void:
-	Art.sky(c, w, h, Color("f6c28b"), Color("fde9c8"))
-	Art.sun(c, Vector2(w * 0.8, h * 0.2), 34, Color("ef6f4c"))
-	Art.ridge(c, w, h, h * 0.56, 90, Color("b98f86"), 3)
-	Art.ridge(c, w, h, h * 0.66, 60, Color("8f7a72"), 5)
 	var y := _mid().y + 120 * _zoom()
-	c.draw_rect(Rect2(0, y, w, h - y), Color("a5744a"))
-	c.draw_rect(Rect2(0, y, w, 6), Color("c08f62"))
+	for m: Array in [["ground", y / h], ["ground_a", Color("c08f62")], ["ground_b", Color("8f5f3a")]]:
+		_ink.set_shader_parameter(m[0], m[1])
+	_repaint_scenery()
 	# 三壘壘包和教練區的白線
 	c.draw_line(Vector2(w * 0.12, h), Vector2(w * 0.26, y + 10), Color(1, 1, 1, 0.8), 5)
 	c.draw_line(Vector2(w * 0.26, y + 10), Vector2(w * 0.74, y + 10), Color(1, 1, 1, 0.8), 5)
@@ -191,43 +193,108 @@ func _paint() -> void:
 	var m := _mid()
 	var bob := sin(t * 2.4) * 2.0
 	_at(m, 0.0, Vector2(z, z))
-	var robe := Color("6d28d9")
-	Art.ellipse(self, Vector2(0, 176), Vector2(110, 14), Color(0, 0, 0, 0.18))
+	var robe := Color("6d3fc4")
+	var dark := Color("43247f")
+	Art.ellipse(self, Vector2(0, 176), Vector2(122, 16), Color(0, 0, 0, 0.26))
+	for part: Array in [[6.0, Art.INK, Art.INK], [0.0, dark, dark.darkened(0.12)]]:
+		var o: float = part[0]
+		for side: float in [-1.0, 1.0]:
+			Art.limb(self, Vector2(side * 24, 20), Vector2(side * 62, 112), 44 + o, part[1])
+			Art.limb(self, Vector2(side * 62, 112), Vector2(side * 56, 162), 34 + o, part[2])
 	for side: float in [-1.0, 1.0]:
-		Art.limb(self, Vector2(side * 24, 20), Vector2(side * 62, 112), 44, Color("4c1d95"))
-		Art.limb(self, Vector2(side * 62, 112), Vector2(side * 56, 162), 34, Color("4c1d95"))
-		Art.ellipse(self, Vector2(side * 66, 172), Vector2(30, 13), Art.INK)
-	draw_colored_polygon(PackedVector2Array([Vector2(-66, -78), Vector2(66, -78), Vector2(54, 34), Vector2(-54, 34)]), robe)
-	draw_line(Vector2(-30, -78), Vector2(8, 0), robe.lightened(0.25), 7)
-	draw_line(Vector2(30, -78), Vector2(-8, 0), robe.lightened(0.25), 7)
-	draw_line(Vector2(-55, 8), Vector2(55, 8), Color("fbbf24"), 18)
-	draw_circle(Vector2(0, 8), 13, Color("b45309"))
+		draw_line(Vector2(side * 34, 34), Vector2(side * 66, 106), dark.lightened(0.14), 5)      # 褲子的皺褶
+		draw_arc(Vector2(side * 60, 108), 19, 0.4 if side > 0 else PI - 1.6, 1.6 if side > 0 else PI - 0.4, 8, dark.darkened(0.35), 3)
+		for i in 3:
+			draw_line(Vector2(side * 59 - 17, 132 + i * 10), Vector2(side * 59 + 17, 129 + i * 10), Color("d8cfe8"), 5)
+		Art.ellipse(self, Vector2(side * 66, 172), Vector2(33, 15), Art.INK)
+		Art.ellipse(self, Vector2(side * 66, 170), Vector2(29, 11), Color("38425a"))
+		Art.ellipse(self, Vector2(side * 60, 166), Vector2(15, 4), Color("5d6a86"))
+		draw_line(Vector2(side * 66 - 27, 178), Vector2(side * 66 + 27, 178), Color("d6d3c8"), 3)
+	draw_colored_polygon(PackedVector2Array([Vector2(-64, -83), Vector2(64, -83), Vector2(74, -68), Vector2(59, 44), Vector2(-59, 44), Vector2(-74, -68)]), Art.INK)
+	draw_polygon(PackedVector2Array([Vector2(-62, -79), Vector2(62, -79), Vector2(70, -67), Vector2(56, 40), Vector2(-56, 40), Vector2(-70, -67)]),
+		PackedColorArray([robe.lightened(0.12), robe, robe.darkened(0.12), robe.darkened(0.30), robe.darkened(0.12), robe.lightened(0.06)]))
+	draw_colored_polygon(PackedVector2Array([Vector2(-26, -79), Vector2(26, -79), Vector2(2, -24)]), Color("efe9f7"))
+	for l: Array in [[Vector2(30, -80), Vector2(-14, 6)], [Vector2(-30, -80), Vector2(16, 6)]]:
+		draw_line(l[0], l[1], Art.INK, 14)
+		draw_line(l[0], l[1], Color("e6c15a"), 9)
+	for f: Array in [[-48, -40, -38, -4], [46, -46, 36, -6], [-34, 22, -40, 38], [30, 22, 36, 38]]:
+		draw_line(Vector2(f[0], f[1]), Vector2(f[2], f[3]), robe.darkened(0.34), 3)
+	draw_rect(Rect2(-60, -3, 120, 23), Art.INK)
+	draw_rect(Rect2(-57, 0, 114, 17), Color("e0a526"))
+	draw_rect(Rect2(-57, 0, 114, 5), Color("f8d568"))
+	for s: float in [-1.0, 1.0]:
+		var end := Vector2(s * 15 + sin(t * 2.0) * 3, 62)
+		draw_line(Vector2(0, 10), end, Art.INK, 13)
+		draw_line(Vector2(0, 10), end, Color("e0a526"), 8)
+	draw_circle(Vector2(0, 8), 15, Art.INK)
+	draw_circle(Vector2(0, 8), 12, Color("3f9d74"))
+	draw_circle(Vector2(-3, 5), 4, Color("a8e6c8"))
 	# 頭：白眉、長鬍子、球帽
 	var head := Vector2(0, -132 + bob)
-	draw_circle(head, 52, Art.SKIN)
-	draw_colored_polygon(PackedVector2Array([head + Vector2(-34, 22), head + Vector2(34, 22), head + Vector2(16, 78), head + Vector2(0, 100), head + Vector2(-16, 78)]), Color.WHITE)
-	draw_circle(head + Vector2(0, 10), 10, Art.SKIN.darkened(0.12))
+	for s: float in [-1.0, 1.0]:
+		draw_circle(head + Vector2(s * 51, 6), 13, Art.INK)
+		draw_circle(head + Vector2(s * 51, 6), 10, Art.SKIN.darkened(0.08))
+	draw_circle(head, 55, Art.INK)
+	draw_circle(head, 52, Color("e3ae83"))
+	Art.ellipse(self, head + Vector2(0, -3), Vector2(48, 47), Art.SKIN)
+	var sway := sin(t * 1.7) * 5.0
+	var beard := PackedVector2Array([Vector2(-42, 16), Vector2(-20, 25), Vector2(0, 21), Vector2(20, 25), Vector2(42, 16), Vector2(36, 48), Vector2(20, 76), Vector2(sway, 106), Vector2(-20, 76), Vector2(-36, 48)])
+	var edge := PackedVector2Array()
+	for p in beard:
+		edge.append(head + (p - Vector2(0, 50)) * 1.07 + Vector2(0, 50))
+	draw_colored_polygon(edge, Art.INK)
+	draw_colored_polygon(Transform2D(0, head) * beard, Color("f4f2ee"))
+	for i in 5:
+		draw_line(head + Vector2(-24 + i * 12, 38), head + Vector2((-24 + i * 12) * 0.4 + sway * 0.7, 80 - absf(i - 2) * 8), Color("c4c0cc"), 2.5)
+	draw_circle(head + Vector2(0, 11), 11, Color("d99b72"))
+	draw_circle(head + Vector2(-1, 9), 9, Art.SKIN)
 	for side: float in [-1.0, 1.0]:
-		draw_line(head + Vector2(side * 10, -8), head + Vector2(side * 34, -13 if _mood >= 0 else -4), Color.WHITE, 8)
+		Art.ellipse(self, head + Vector2(side * 31, 13), Vector2(9, 6), Color("ef8a72", 0.45))
+		var brow := head + Vector2(side * 38, -13 if _mood >= 0 else -4)
+		draw_line(head + Vector2(side * 9, -9), brow, Art.INK, 12)
+		draw_line(head + Vector2(side * 9, -9), brow, Color("f4f2ee"), 8)
+		draw_line(brow, brow + Vector2(side * 7, 14), Color("f4f2ee"), 5)
 		if _mood > 0 and phase == Phase.REST:
 			draw_arc(head + Vector2(side * 20, 6), 7, PI, TAU, 8, Art.INK, 4)
 		else:
-			draw_circle(head + Vector2(side * 20, 3), 5, Art.INK)
-		draw_line(head + Vector2(side * 4, 24), head + Vector2(side * 34, 32), Color.WHITE, 9)
-	var cap := PackedVector2Array()
-	for i in 15:
-		cap.append(head + Vector2(0, -26) + Vector2.from_angle(PI + PI * i / 14.0) * Vector2(54, 56))
-	draw_colored_polygon(cap, Art.CAP)
+			Art.ellipse(self, head + Vector2(side * 20, 3), Vector2(5, 6.5), Art.INK)
+			draw_circle(head + Vector2(side * 20 + 1.8, 0.5), 2, Color.WHITE)
+		draw_line(head + Vector2(side * 4, 24), head + Vector2(side * 36, 33), Color("c4c0cc"), 12)
+		draw_line(head + Vector2(side * 4, 23), head + Vector2(side * 36, 31), Color.WHITE, 8)
+	for part: Array in [[4.0, Art.INK], [0.0, Art.CAP]]:
+		var cap := PackedVector2Array()
+		for i in 17:
+			cap.append(head + Vector2(0, -26) + Vector2.from_angle(PI + PI * i / 16.0) * (Vector2(54, 50) + Vector2.ONE * float(part[0])))
+		draw_colored_polygon(cap, part[1])
+	draw_arc(head + Vector2(0, -26), 43, PI + 0.35, PI + 1.05, 10, Art.CAP.lightened(0.42), 7)
+	for x: float in [-24.0, 24.0]:
+		draw_polyline(PackedVector2Array([head + Vector2(0, -75), head + Vector2(x * 0.8, -60), head + Vector2(x, -30)]), Art.CAP.darkened(0.25), 2.5)
+	draw_circle(head + Vector2(0, -76), 5, Art.CAP.darkened(0.3))
+	draw_circle(head + Vector2(0, -50), 13, Color("fbbf24"))
+	draw_circle(head + Vector2(0, -50), 8, Art.CAP)
+	Art.ellipse(self, head + Vector2(0, -27), Vector2(66, 14), Art.INK)
 	Art.ellipse(self, head + Vector2(0, -28), Vector2(62, 10), Art.CAP.darkened(0.3))
+	Art.ellipse(self, head + Vector2(0, -31), Vector2(50, 5), Art.CAP.darkened(0.05))
 	# 手臂在最上面，比到哪裡手就到哪裡
 	for side in 2:
 		var s := -1.0 if side == 0 else 1.0
 		var to: Vector2 = _hands[side]
 		var from := Vector2(s * 60, -62)
 		var elbow := (from + to) * 0.5 + Vector2(s * 46, 14)
-		Art.limb(self, from, elbow, 30, robe.lightened(0.08))
-		Art.limb(self, elbow, to + (elbow - to).normalized() * 16, 24, robe.lightened(0.14))
+		var wrist := to + (elbow - to).normalized() * 18
+		for part: Array in [[6.0, Art.INK, Art.INK], [0.0, robe.lightened(0.04), robe.lightened(0.10)]]:
+			var o: float = part[0]
+			Art.limb(self, from, elbow, 30 + o, part[1])
+			Art.limb(self, elbow, wrist, 25 + o, part[2])
+		var cross := (wrist - elbow).normalized().orthogonal()
+		draw_line(from.lerp(elbow, 0.2) + Vector2(0, -8), from.lerp(elbow, 0.8) + Vector2(0, -8), robe.lightened(0.28), 4)
+		draw_line(elbow + cross * 9, elbow.lerp(wrist, 0.5) + cross * 3, robe.darkened(0.25), 3)
+		draw_line(wrist - cross * 15, wrist + cross * 15, Color("e6c15a"), 8)
+		draw_circle(to, 20, Art.INK)
 		draw_circle(to, 17, Art.SKIN)
+		for i in 3:
+			var finger := (to - wrist).normalized().rotated((i - 1) * 0.55)
+			draw_line(to + finger * 6, to + finger * 15, Color("c98f66"), 2.5)
 	_base()
 	for i in SPOTS.size():
 		var p := spot(i)

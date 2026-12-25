@@ -141,22 +141,55 @@ func _press(_p: Vector2) -> void:
 		burst(Vector2(hero_x(), ground() - alt), Color(1, 1, 1, 0.9), 8, 130, 6, 100)
 
 
-func _paint_backdrop(c: CanvasItem) -> void:
-	Art.sky(c, w, h, Color("7cc4e8"), Color("e6f4ea"))
-	Art.sun(c, Vector2(w * 0.8, h * 0.17), 30, Color("fff3c4"))
-	Art.ridge(c, w, h, h * 0.56, 120, Color("a9c7cf"), 2)
+func _scenery() -> Dictionary:
+	return {"sky_a": Color("6fb9e0"), "sky_b": Color("eaf5ea"), "sun": Vector3.ZERO,
+		"far_color": Color("9fc0cb"), "near_color": Color("5f927f"), "mist": Color("e6f2e6"), "hills": 0.72, "rise": 0.30, "seed": 0.1}
+
+
+## 一段地面：草皮、土層和嵌在裡面的石頭，花樣跟著距離捲動。
+func _paint_soil(x0: float, x1: float, gy: float) -> void:
+	draw_polygon(PackedVector2Array([Vector2(x0, gy), Vector2(x1, gy), Vector2(x1, h), Vector2(x0, h)]),
+		PackedColorArray([Color("a07b52"), Color("a07b52"), Color("5a4130"), Color("5a4130")]))
+	var from := dist - hero_x()
+	for n in range(int((from + x0) / 46.0) - 1, int((from + x1) / 46.0) + 2):
+		var r := absi(hash(n))
+		var at := Vector2(n * 46.0 + r % 30 - from, gy + 40 + r / 7 % int(maxf(h - gy - 60, 1.0)))
+		var s := 5.0 + r % 9
+		if at.x > x0 + s * 2 and at.x < x1 - s * 2:
+			Art.ellipse(self, at + Vector2(1, 2), Vector2(s * 1.7, s), Color("46321f", 0.55))
+			Art.ellipse(self, at, Vector2(s * 1.6, s * 0.9), Color("b39572", 0.55))
+	for y: float in [0.34, 0.62]:
+		draw_line(Vector2(x0, lerpf(gy, h, y)), Vector2(x1, lerpf(gy, h, y)), Color("3d2b1c", 0.22), 5)
+	draw_rect(Rect2(x0, gy, x1 - x0, 11), Color("5f9148"))
+	draw_rect(Rect2(x0, gy, x1 - x0, 4), Color("93c46c"))
+	var down := PackedVector2Array()
+	var up := PackedVector2Array()
+	for n in range(int((from + x0) / 17.0), int((from + x1) / 17.0) + 1):
+		var x := n * 17.0 - from
+		if x < x0 + 5 or x > x1 - 5:
+			continue
+		var tall := 6.0 + absi(hash(n * 3)) % 9
+		down.append_array([Vector2(x, gy + 8), Vector2(x + 1, gy + 11 + tall)])
+		up.append_array([Vector2(x, gy + 1), Vector2(x + 3, gy - tall * 0.8)])
+	if not down.is_empty():
+		draw_multiline(down, Color("5f9148"), 7)
+		draw_multiline(up, Color("7fb35c"), 2)
+
+
+func _panorama() -> float:
+	return 700.0
 
 
 func _paint() -> void:
 	var gy := ground()
+	_picture.position.x = -minf(dist * 0.05, _panorama()) * k      # 遠山慢慢往後退
+	var sun := Vector2(w * 0.8, h * 0.17)
+	for i in 4:
+		draw_circle(sun, 78 - i * 13, Color(1, 0.95, 0.74, 0.12))
+	draw_circle(sun, 29, Color("fff3c4"))
 	for i in 4:
 		var x := fposmod(i * w * 0.42 - dist * 0.06, w * 1.68) - w * 0.3
 		Art.cloud(self, Vector2(x, h * (0.16 + 0.07 * (i % 3))), 1.0 + i % 2 * 0.4, Color(1, 1, 1, 0.75))
-	# 會捲動的近山和樹
-	for i in 5:
-		var span := w * 0.36
-		var x := fposmod(i * span - dist * 0.22, span * 5.0) - span
-		draw_colored_polygon(PackedVector2Array([Vector2(x - span * 0.7, gy), Vector2(x, gy - 130 - (i * 37 % 60)), Vector2(x + span * 0.7, gy)]), Color("7fa58f"))
 	for i in 6:
 		var span := w * 0.3
 		Art.pine(self, Vector2(fposmod(i * span - dist * 0.55, span * 6.0) - span, gy + 4), 1.0 + (i % 3) * 0.25, Color("3d7355"))
@@ -165,9 +198,8 @@ func _paint() -> void:
 	var gaps := things.filter(func(o: Dictionary) -> bool: return o["kind"] == "gap")
 	for g: Dictionary in gaps + [{"x": dist + w * 2.0, "w": 0.0}]:
 		var a: float = minf(hero_x() + g["x"] - dist, w)
-		if a > x0:
-			draw_rect(Rect2(x0, gy, a - x0, h - gy), Color("8b6b4a"))
-			draw_rect(Rect2(x0, gy, a - x0, 14), Color("6ea35a"))
+		if a > x0 + 2.0:      # 太窄的多邊形畫不出來
+			_paint_soil(x0, a, gy)
 		x0 = maxf(x0, a + g["w"])
 	for o in things:
 		var at := Vector2(hero_x() + o["x"] - dist, gy - o["y"])
@@ -176,12 +208,18 @@ func _paint() -> void:
 		match o["kind"]:
 			"rock":
 				var r: float = o["w"] * 0.5
-				draw_colored_polygon(PackedVector2Array([at + Vector2(-r - 6, 2), at + Vector2(-r * 0.7, -r * 1.3), at + Vector2(r * 0.2, -r * 1.8), at + Vector2(r, -r), at + Vector2(r + 6, 2)]), Color("64748b"))
-				draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.7, -r * 1.3), at + Vector2(r * 0.2, -r * 1.8), at + Vector2(0, -r * 0.9)]), Color("94a3b8"))
+				var rim := PackedVector2Array([at + Vector2(-r - 6, 2), at + Vector2(-r * 0.7, -r * 1.3), at + Vector2(r * 0.2, -r * 1.8), at + Vector2(r, -r), at + Vector2(r + 6, 2)])
+				draw_colored_polygon(rim, Color("66707f"))
+				draw_colored_polygon(PackedVector2Array([rim[1], rim[2], at + Vector2(0, -r * 0.8), at + Vector2(-r * 0.6, -r * 0.3)]), Color("a3adbb"))
+				draw_colored_polygon(PackedVector2Array([rim[2], rim[3], rim[4], at + Vector2(r * 0.35, 2), at + Vector2(0, -r * 0.8)]), Color("4d5666"))
+				draw_polyline(rim, Art.INK, 3)
+				Art.ellipse(self, at + Vector2(-r * 0.6, 0), Vector2(r * 0.6, 5), Color("6f9f55"))
 			"crow":
 				var flap := sin(t * 16.0) * 16.0
 				Art.ellipse(self, at, Vector2(20, 11), Art.INK)
-				draw_colored_polygon(PackedVector2Array([at + Vector2(-8, 0), at + Vector2(4, -18 - flap), at + Vector2(10, 0)]), Art.INK.lightened(0.15))
+				Art.ellipse(self, at + Vector2(-2, -3), Vector2(14, 5), Color("3d4a66"))
+				draw_colored_polygon(PackedVector2Array([at + Vector2(16, -4), at + Vector2(33, -9), at + Vector2(30, 0), at + Vector2(16, 5)]), Art.INK)
+				draw_colored_polygon(PackedVector2Array([at + Vector2(-8, 0), at + Vector2(4, -18 - flap), at + Vector2(14, -14 - flap), at + Vector2(12, 0)]), Color("2c3850"))
 				draw_colored_polygon(PackedVector2Array([at + Vector2(-18, -4), at + Vector2(-32, 1), at + Vector2(-18, 4)]), GOLD)
 				draw_circle(at + Vector2(-13, -3), 2.5, Color.WHITE)
 			"pill", "gold":

@@ -213,18 +213,50 @@ static func paint_fish(c: CanvasItem, at: Vector2, s: float, f: Dictionary, know
 		c.draw_circle(eye + Vector2(-1, 0) * s, 2.6 * s, Color("0f172a"))
 
 
+func _scenery() -> Dictionary:
+	return {"sky_a": Color("ef9f86"), "sky_b": Color("fce9d2"), "sun": Vector3(0.7, 0.2, 30), "sun_color": Color("fff0c4"),
+		"far_color": Color("b09bb0"), "near_color": Color("5d6f86"), "mist": Color("f8dccb"), "hills": 0.42, "rise": 0.20, "seed": 0.65}
+
+
 func _paint_backdrop(c: CanvasItem) -> void:
-	Art.sky(c, w, h * 0.45, Color("f3b8a0"), Color("fbe6cf"))
-	Art.sun(c, Vector2(w * 0.7, h * 0.24), 30, Color("fff1cc"))
-	Art.ridge(c, w, h * 0.45, h * 0.36, 90, Color("a99bb0"), 4)
-	Art.ridge(c, w, h * 0.45, h * 0.41, 50, Color("6f7f94"), 10)
-	c.draw_polygon(PackedVector2Array([Vector2(0, h * 0.42), Vector2(w, h * 0.42), Vector2(w, h), Vector2(0, h)]),
-		PackedColorArray([Color("7fb8bd"), Color("7fb8bd"), Color("1f5f74"), Color("1f5f74")]))
-	# 岸邊
-	c.draw_colored_polygon(PackedVector2Array([Vector2(0, h * 0.66), Vector2(w * 0.30, h * 0.70), Vector2(w * 0.36, h * 0.80), Vector2(w * 0.28, h), Vector2(0, h)]), Color("5f7f4c"))
-	c.draw_colored_polygon(PackedVector2Array([Vector2(0, h * 0.64), Vector2(w * 0.29, h * 0.68), Vector2(w * 0.30, h * 0.71), Vector2(0, h * 0.68)]), Color("7c9c60"))
-	for i in 4:
-		c.draw_line(Vector2(w * 0.31 + i * 9, h * 0.84), Vector2(w * 0.31 + i * 12 - 8, h * 0.84 - 60 - i * 9), Color("4d6b3c"), 4)
+	var top := h * 0.42
+	for part: Array in [[top, h * 0.62, Color("e9bfae"), Color("6fa9b2")], [h * 0.62, h, Color("6fa9b2"), Color("1b5468")]]:
+		c.draw_polygon(PackedVector2Array([Vector2(0, part[0]), Vector2(w, part[0]), Vector2(w, part[1]), Vector2(0, part[1])]), PackedColorArray([part[2], part[2], part[3], part[3]]))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 90:      # 水面的橫紋：遠的細短、近的粗長
+		var f := rng.randf()
+		var y := lerpf(top + 3, h, f * f)
+		var wide := lerpf(18, 120, f) * rng.randf_range(0.5, 1.2)
+		Art.ellipse(c, Vector2(rng.randf() * w, y), Vector2(wide, lerpf(0.8, 2.6, f)), Color(Color("fdeedd") if i % 3 else Color("123f52"), rng.randf_range(0.10, 0.24)))
+	for i in 12:      # 太陽的倒影
+		Art.ellipse(c, Vector2(w * 0.7 + sin(i * 2.3) * 7, top + 6 + i * i * 1.5), Vector2(30 - i * 1.5, 1.6 + i * 0.12), Color("fff0c4", 0.62 - i * 0.045))
+	for i in 5:      # 荷葉和荷花
+		var at := Vector2(w * (0.62 + fmod(i * 0.19, 0.36)), h * (0.66 + i * 23 % 5 * 0.035))
+		var r := 17.0 + i % 3 * 6
+		Art.ellipse(c, at + Vector2(2, 4), Vector2(r, r * 0.36), Color(0.03, 0.15, 0.2, 0.4))
+		Art.ellipse(c, at, Vector2(r, r * 0.36), Color("4f8557"))
+		Art.ellipse(c, at + Vector2(-2, -1), Vector2(r * 0.74, r * 0.24), Color("76a96c"))
+		c.draw_line(at, at + Vector2(r * 0.95, 1), Color("35603f"), 2)
+		if i % 2 == 0:
+			for n in 5:
+				Art.ellipse(c, at + Vector2((n - 2) * 4.5, -7 - (2 - absi(n - 2)) * 2), Vector2(3.6, 7), Color("f7b6c4").lightened(0.12 * n))
+	# 岸邊：土坡、草皮、石頭、蘆葦
+	var land := PackedVector2Array([Vector2(0, h * 0.655), Vector2(w * 0.18, h * 0.672), Vector2(w * 0.30, h * 0.70), Vector2(w * 0.35, h * 0.755), Vector2(w * 0.345, h * 0.83), Vector2(w * 0.30, h * 0.92), Vector2(w * 0.28, h), Vector2(0, h)])
+	c.draw_colored_polygon(Transform2D(0, Vector2(8, 5)) * land, Color(0.04, 0.16, 0.2, 0.40))
+	c.draw_polygon(land, PackedColorArray([Color("93b06a"), Color("93b06a"), Color("8aa863"), Color("66854a"), Color("55733f"), Color("456035"), Color("3c5530"), Color("3f5a32")]))
+	for i in 70:
+		var y := lerpf(0.69, 0.99, rng.randf())
+		var p := Vector2(rng.randf() * w * (0.26 if y > 0.85 else 0.30), h * y)
+		c.draw_line(p, p + Vector2(rng.randf_range(-3, 3), -rng.randf_range(6, 13)), Color(Color("a9c47c") if i % 2 else Color("3c5a30"), 0.6), 2)
+	for i in 6:
+		Art.rock(c, Vector2(w * (0.345 - absf(i - 1.5) * 0.012), h * (0.735 + i * 0.047)), Vector2(17 + i % 3 * 6, 12 + i % 2 * 4), Color("8a8f8c"), 70 + i, 0.7)
+	for i in 9:
+		var root := Vector2(w * 0.34 + i * 5, h * (0.90 + i % 3 * 0.008))
+		var tip := root + Vector2(6 + i * 5 - 18, -62 - i * 37 % 44)
+		c.draw_polyline(PackedVector2Array([root, root.lerp(tip, 0.6) + Vector2(-4, 0), tip]), Color("4d6b3c") if i % 2 else Color("6f8f4f"), 3)
+		if i % 3 == 0:
+			Art.limb(c, tip, tip + Vector2(2, -13), 7, Color("7a4f2c"))
 	Art.pine(c, Vector2(w * 0.06, h * 0.67), 1.5, Color("3f6b4d"))
 
 

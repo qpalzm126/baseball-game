@@ -92,15 +92,45 @@ func _orb() -> Vector2:
 	return Vector2(_px(t), _py(y))
 
 
+func _scenery() -> Dictionary:
+	return {"sky_a": Color("12303f"), "sky_b": Color("5d98a0"), "sun": Vector3.ZERO,
+		"far_color": Color("3f7480"), "near_color": Color("143440"), "mist": Color("7fb4b9"), "hills": 0.62, "rise": 0.42, "seed": 0.55}
+
+
 func _paint_backdrop(c: CanvasItem) -> void:
-	Art.sky(c, w, h, Color("0f2a3d"), Color("2d6a77"))
-	Art.ridge(c, w, h, h * 0.42, 120, Color("1b4353"), 5)
-	Art.ridge(c, w, h, h * 0.62, 90, Color("163644"), 11)
 	var fall := _fall()
-	c.draw_colored_polygon(PackedVector2Array([Vector2(0, h), Vector2(0, h * 0.18), fall.position + Vector2(-10, 0), Vector2(fall.position.x, h)]), Color("22333b"))
-	c.draw_colored_polygon(PackedVector2Array([Vector2(w, h), Vector2(w, h * 0.14), Vector2(fall.end.x + 10, 0), Vector2(fall.end.x, h)]), Color("1d2c34"))
-	c.draw_rect(fall, Color("9bd3e0"))
-	c.draw_rect(Rect2(0, h * 0.9, w, h * 0.1), Color("2f7f91"))
+	c.draw_polygon(PackedVector2Array([fall.position, Vector2(fall.end.x, 0), fall.end, Vector2(fall.position.x, fall.end.y)]),
+		PackedColorArray([Color("cfeef2"), Color("a9dbe4"), Color("6fb6c6"), Color("7fc3d0")]))
+	for i in 26:      # 水簾裡深淺不一的水紋
+		var x := fall.position.x + fmod(i * 67.0, fall.size.x)
+		var y := fmod(i * 211.0, fall.size.y * 0.7)
+		c.draw_rect(Rect2(x, y, 3 + i % 4 * 3, fall.size.y * (0.25 + i % 3 * 0.1)), Color(Color("3f8fa3") if i % 2 else Color.WHITE, 0.10))
+	# 兩邊的山壁用石頭一塊一塊疊起來，越上面越後面
+	var step := 62.0
+	var rows := int(h * 0.96 / step) + 1
+	for row in rows:
+		var y := row * step
+		var f := row / float(rows)
+		for side: float in [-1.0, 1.0]:
+			var edge := fall.position.x if side < 0 else fall.end.x
+			var reach := edge if side < 0 else w - edge
+			var top := h * (0.10 if side < 0 else 0.04)      # 山壁外側的高度，越往外越低
+			for n in range(int(reach / 74.0) + 1, -1, -1):
+				if y < top + n * 38.0 - 40.0 and n > 0:
+					continue
+				var id := row * 31 + n * 7 + (500 if side > 0 else 0)
+				var jut := float(absi(hash(id)) % 22)
+				var tone := Color("2c4650").lerp(Color("4c6468"), 0.25 + 0.45 * (1.0 - f)).darkened(0.05 * (absi(hash(id * 3)) % 4))
+				Art.rock(c, Vector2(edge + side * (30 + n * 74 - jut), y + float(absi(hash(id * 5)) % 20)), Vector2(56, 44), tone, id, 0.8 if absi(hash(id * 7)) % 4 == 0 else 0.0)
+	# 水潭
+	c.draw_polygon(PackedVector2Array([Vector2(0, h * 0.9), Vector2(w, h * 0.9), Vector2(w, h), Vector2(0, h)]),
+		PackedColorArray([Color("63aebb"), Color("63aebb"), Color("1c5c6d"), Color("1c5c6d")]))
+	for i in 12:
+		Art.ellipse(c, Vector2(fmod(i * 97.0, w), h * 0.91 + fmod(i * 31.0, h * 0.08)), Vector2(34 + i % 4 * 12, 2.2), Color(1, 1, 1, 0.16))
+	var seat := Vector2(w * 0.5, h * 0.89)
+	Art.rock(c, seat + Vector2(-w * 0.36, 24), Vector2(66, 34), Color("50666b"), 901, 0.9)
+	Art.rock(c, seat + Vector2(w * 0.38, 30), Vector2(74, 36), Color("4a5f66"), 902, 0.9)
+	Art.rock(c, seat + Vector2(0, 26), Vector2(104, 36), Color("62777c"), 903)
 
 
 func _fall() -> Rect2:
@@ -109,15 +139,18 @@ func _fall() -> Rect2:
 
 func _paint() -> void:
 	var fall := _fall()
-	for i in 16:
-		var x := fall.position.x + 8 + i * 13.0
-		var sp := 360.0 + (i * 53 % 7) * 60.0
-		var yy := fposmod(maxf(t, 0.0) * sp + i * 137.0, fall.size.y + 120.0) - 120.0
-		draw_line(Vector2(x, maxf(0.0, yy)), Vector2(x, minf(fall.end.y, yy + 90 + i % 4 * 24)), Color(1, 1, 1, 0.38), 4)
-	# 石頭和打坐的人
+	for i in 26:
+		var wide := 2.0 + i * 7 % 5 * 1.5
+		var long := 60.0 + i % 5 * 46.0
+		var sp := 420.0 + (i * 53 % 7) * 80.0
+		var yy := fposmod(maxf(t, 0.0) * sp + i * 137.0, fall.size.y + long) - long
+		var top := maxf(0.0, yy)
+		draw_rect(Rect2(fall.position.x + 6 + fmod(i * 83.0, fall.size.x - 16), top, wide, minf(fall.end.y, yy + long) - top), Color(1, 1, 1, 0.16 + i % 3 * 0.09))
 	var seat := Vector2(w * 0.5, h * 0.89)
-	Art.ellipse(self, seat + Vector2(0, 14), Vector2(92, 26), Color("3b4a52"))
-	Art.ellipse(self, seat + Vector2(0, 8), Vector2(84, 18), Color("55666f"))
+	# 落到潭裡的水花和水氣
+	for i in 14:
+		var f := fposmod(maxf(t, 0.0) * 0.8 + i * 0.37, 1.0)
+		draw_circle(Vector2(fall.position.x + fmod(i * 59.0, fall.size.x), h * 0.925 - f * 34), 9 + f * 16, Color(1, 1, 1, 0.20 * (1.0 - f)))
 	if calm > 1.0:
 		var glow := minf(calm / 10.0, 1.0)
 		for i in 3:
@@ -137,7 +170,11 @@ func _paint() -> void:
 
 func _paint_band() -> void:
 	var f := _field()
-	draw_rect(f.grow_individual(0, 8, 0, 8), Color(0.02, 0.06, 0.1, 0.42))
+	var dark := Color(0.02, 0.07, 0.11, 0.50)
+	var clear := Color(dark, 0.0)
+	draw_rect(f, dark)
+	for e: Array in [[f.position.y - 34, f.position.y, clear, dark], [f.end.y, f.end.y + 34, dark, clear]]:
+		draw_polygon(PackedVector2Array([Vector2(0, e[0]), Vector2(w, e[0]), Vector2(w, e[1]), Vector2(0, e[1])]), PackedColorArray([e[2], e[2], e[3], e[3]]))
 	var col := GOLD if inside else Color("7dd3fc")
 	var n := 40
 	var prev := 0.0
@@ -150,6 +187,8 @@ func _paint_band() -> void:
 			for r: Array in [[1.0, 0.28], [0.45, 0.32]]:
 				var hh: float = half * r[0]
 				draw_colored_polygon(PackedVector2Array([Vector2(x0, _py(prev + hh)), Vector2(x, _py(c + hh)), Vector2(x, _py(c - hh)), Vector2(x0, _py(prev - hh))]), Color(col, r[1]))
+			for e: float in [1.0, -1.0]:
+				draw_line(Vector2(x0, _py(prev + half * e)), Vector2(x, _py(c + half * e)), Color(col.lightened(0.4), 0.75), 2.5)
 		prev = c
 	for i in _trail.size():
 		var x := _px(t) - (_trail.size() - 1 - i) * w * 0.006

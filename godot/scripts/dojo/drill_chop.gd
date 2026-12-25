@@ -114,31 +114,57 @@ static func _scale(n: int) -> float:
 	return pow(2.0, ([0, 2, 4, 7, 9][n % 5] + 12 * mini(n / 5, 1)) / 12.0)
 
 
+func _scenery() -> Dictionary:
+	return {"sky_a": Color("f3b877"), "sky_b": Color("fdebcf"), "sun": Vector3(0.78, 0.2, 34), "sun_color": Color("e8553a"),
+		"far_color": Color("b79fa3"), "near_color": Color("5f7074"), "mist": Color("fbe3c4"), "hills": 0.6, "rise": 0.22,
+		"ground": 0.6, "ground_a": Color("8fa869"), "ground_b": Color("4f6f3f"), "seed": 0.2}
+
+
 func _paint_backdrop(c: CanvasItem) -> void:
-	Art.sky(c, w, h, Color("f6c78f"), Color("fbe9cf"))
-	Art.sun(c, Vector2(w * 0.78, h * 0.2), 34, Color("ef6c4a"))
-	Art.ridge(c, w, h, h * 0.46, 80, Color("b9a7a9"), 3)
-	Art.ridge(c, w, h, h * 0.54, 60, Color("7f8b93"), 8)
-	c.draw_rect(Rect2(0, h * 0.6, w, h * 0.4), Color("6f8f5a"))
-	c.draw_rect(Rect2(0, h * 0.6, w, 6), Color("86a76d"))
 	for x: float in [0.08, 0.2, 0.9]:
 		Art.pine(c, Vector2(w * x, h * 0.62), 1.3, Color("3f6b4d"))
 	# 柴堆
 	for row in 3:
 		for i in 4 - row:
 			var at := Vector2(w * 0.8 + i * 26 + row * 13 - 30, h * 0.68 - row * 23)
-			c.draw_circle(at, 13, Color("8a5a33"))
-			c.draw_circle(at, 9, Color("d9ab72"))
+			_log_end(c, at)
+	for i in 5:
+		Art.rock(c, Vector2(w * fmod(0.13 + i * 0.37, 1.0), h * (0.72 + i % 3 * 0.09)), Vector2(15 + i % 3 * 7, 9 + i % 3 * 3), Color("8b8f86"), 40 + i, 0.8)
+
+
+## 木頭的切面：樹皮、年輪、一條裂縫。
+func _log_end(c: CanvasItem, at: Vector2) -> void:
+	c.draw_circle(at, 14, Color("3b2414"))
+	c.draw_circle(at, 12.5, Color("8a5a33"))
+	c.draw_circle(at, 10, Color("dcb07a"))
+	for r: float in [7.0, 4.0]:
+		c.draw_arc(at + Vector2(0.6, 0.4), r, 0, TAU, 18, Color("a97443"), 1.3)
+	c.draw_line(at, at + Vector2(6, -5), Color("7a4f2c"), 1.4)
+	c.draw_arc(at, 11.2, PI, PI * 1.6, 8, Color("b27b4a"), 2)
 
 
 func _paint() -> void:
 	var at := _log_at()
-	draw_rect(Rect2(at + Vector2(-46, 0), Vector2(92, 40)), Color("7a4f2c"))
-	Art.ellipse(self, at, Vector2(46, 12), Color("caa06a"))
+	Art.ellipse(self, at + Vector2(4, 42), Vector2(66, 13), Color(0, 0, 0, 0.24))
+	Art.ellipse(self, at + Vector2(0, 38), Vector2(49, 13), Art.INK)
+	draw_rect(Rect2(at + Vector2(-49, 0), Vector2(98, 38)), Art.INK)
+	Art.ellipse(self, at + Vector2(0, 37), Vector2(46, 11), Color("5f3c20"))
+	draw_polygon(PackedVector2Array([at + Vector2(-46, 0), at + Vector2(46, 0), at + Vector2(46, 38), at + Vector2(-46, 38)]), PackedColorArray([Color("94643a"), Color("5f3c20"), Color("4c2f19"), Color("7a4f2c")]))
+	for i in 7:
+		draw_line(at + Vector2(-38 + i * 13, 10), at + Vector2(-40 + i * 13, 28 + i % 3 * 6), Color("4c2f19"), 2)
+	Art.ellipse(self, at, Vector2(49, 14), Art.INK)
+	Art.ellipse(self, at, Vector2(46, 12), Color("d9b27c"))
+	Art.ellipse(self, at, Vector2(33, 8), Color("c4955c"))
+	Art.ellipse(self, at, Vector2(30, 7), Color("d9b27c"))
 	if hits_left > 0 and not wood.is_empty():
 		var c: Color = wood["color"]
-		draw_rect(Rect2(at + Vector2(-23, -56), Vector2(46, 56)), c)
-		Art.ellipse(self, at + Vector2(0, -56), Vector2(23, 7), c.lightened(0.3))
+		draw_rect(Rect2(at + Vector2(-25.5, -56), Vector2(51, 58)), Art.INK)
+		draw_polygon(PackedVector2Array([at + Vector2(-23, -56), at + Vector2(23, -56), at + Vector2(23, 0), at + Vector2(-23, 0)]), PackedColorArray([c.lightened(0.14), c.darkened(0.22), c.darkened(0.30), c]))
+		for i in 4:
+			draw_line(at + Vector2(-15 + i * 10, -44 + i % 2 * 8), at + Vector2(-16 + i * 10, -10 - i % 3 * 7), Color(c.darkened(0.4), 0.7), 2)
+		Art.ellipse(self, at + Vector2(0, -56), Vector2(25.5, 9), Art.INK)
+		Art.ellipse(self, at + Vector2(0, -56), Vector2(23, 7), c.lightened(0.38))
+		Art.ellipse(self, at + Vector2(1, -56), Vector2(12, 3.4), c.lightened(0.18))
 		for i in int(wood["hits"]) - hits_left:
 			draw_line(at + Vector2(-6 + i * 11, -58), at + Vector2(-2 + i * 11, -18), Art.INK, 4)
 	if cat > 0.0:
@@ -154,8 +180,12 @@ func _paint() -> void:
 	var me := at + Vector2(-88, 34)
 	Art.hero(self, me, 1.35, [hand + Vector2(-6, 6), hand], [Vector2(-14, 0), Vector2(16, 0)], 1.0, -1 if _hurt > 0.0 else (1 if combo >= 5 else 0), 4 * f)
 	_at(me + hand * 1.35, lerpf(-0.9, 1.35, f))
-	draw_line(Vector2(0, 14), Vector2(0, -62), Color("a16207"), 7)
-	draw_colored_polygon(PackedVector2Array([Vector2(-3, -66), Vector2(24, -74), Vector2(28, -42), Vector2(-3, -50)]), Color("cbd5e1"))
+	draw_line(Vector2(0, 16), Vector2(0, -64), Art.INK, 10)
+	draw_line(Vector2(0, 14), Vector2(0, -62), Color("a16207"), 6)
+	draw_line(Vector2(-1.5, 12), Vector2(-1.5, -60), Color("d08f2f"), 1.6)
+	draw_colored_polygon(PackedVector2Array([Vector2(-6, -69), Vector2(26, -78), Vector2(31, -38), Vector2(-6, -47)]), Art.INK)
+	draw_colored_polygon(PackedVector2Array([Vector2(-3, -66), Vector2(24, -74), Vector2(28, -42), Vector2(-3, -50)]), Color("94a3b8"))
+	draw_colored_polygon(PackedVector2Array([Vector2(16, -71.5), Vector2(24, -74), Vector2(28, -42), Vector2(18, -45)]), Color("f1f5f9"))
 	_base()
 	_paint_gauge()
 
