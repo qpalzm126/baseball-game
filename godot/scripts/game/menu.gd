@@ -24,7 +24,7 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
-var settings := {"mode": 0, "innings": 3, "opponent": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true}
+var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true}
 
 var _root: Control
 var _title_page: Control
@@ -340,7 +340,16 @@ func _build_title_page() -> Control:
 	col.add_child(opp_row)
 	var park_row := _selector("球場", "park")
 	_innings_rows.append(park_row)
-	col.add_child(park_row)
+	_rival_row = _selector("強敵", "rival")
+	if _portrait:
+		col.add_child(park_row)
+		col.add_child(_rival_row)
+	else:
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 40)
+		line.add_child(park_row)
+		line.add_child(_rival_row)
+		col.add_child(line)
 	_add_batting_rows(col, not _portrait, true)
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 12)
@@ -401,6 +410,8 @@ const FEATURED := [
 	[-1, "任務與成就", "", Color("0f766e")],
 ]
 var _career_button: Button
+var _rival_row: Control
+var _rival_max := 0              # 解鎖到第幾級強敵；0 = 還沒解鎖，選項不顯示
 var _career_info := [0, 0]
 
 
@@ -415,11 +426,11 @@ func set_career(coins: int, ready: int) -> void:
 		_career_button.text = "任務與成就\n球探幣 %d%s" % [coins, "　● %d 個獎勵可以領" % ready if ready > 0 else ""]
 
 
-## 直接進入特色模式的捷徑：橫式排在右側，直式三個一列。
+## 直接進入特色模式的捷徑：橫式排在右側，直式排成兩列。
 func _build_featured(page: Control, col: VBoxContainer) -> void:
 	var box := GridContainer.new()
 	var gap := 8 if _portrait else 12
-	box.columns = 3 if _portrait else 1
+	box.columns = ceili(FEATURED.size() / 2.0) if _portrait else 1
 	box.add_theme_constant_override("h_separation", gap)
 	box.add_theme_constant_override("v_separation", gap)
 	var tall := minf(88.0, (650.0 + gap) / FEATURED.size() - gap)    # 橫式高度 720，全部要放得下
@@ -591,6 +602,8 @@ func _cycle(key: String, dir: int) -> void:
 			settings[key] = INNINGS[wrapi(INNINGS.find(int(settings[key])) + dir, 0, INNINGS.size())]
 		"opponent":
 			settings[key] = wrapi(int(settings[key]) + dir, 0, OPPONENT_NAMES.size())
+		"rival":
+			settings[key] = wrapi(int(settings[key]) + dir, 0, _rival_max + 1)
 		"park":
 			settings[key] = wrapi(int(settings[key]) + dir, 0, Parks.LIST.size() + 1)
 		"batter_side", "pitcher_hand":
@@ -625,6 +638,8 @@ func _refresh_values() -> void:
 	_set_value("opponent", OPPONENT_NAMES[o] + ("　已擊敗" if _beaten[o] else ""))
 	var p := int(settings["park"])
 	_set_value("park", Parks.LIST[p]["name"] if p < Parks.LIST.size() else "隨機")
+	_set_value("rival", "普通" if int(settings["rival"]) == 0 else "Lv %d" % int(settings["rival"]))
+	_rival_row.visible = m == 0 and _rival_max > 0
 	_set_value("difficulty", DIFFICULTY_NAMES[int(settings["difficulty"])])
 	_start_button.text = ["▶  開始比賽", "▶  開始打擊", "▶  開始投球", "▶  開始大賽", "▶  選擇關卡", "▶  開始闖關", "▶  進入球季"][m]
 	_kicker.text = ["BASEBALL  ·  一場比賽", "BASEBALL  ·  打擊練習", "BASEBALL  ·  投球對決", "BASEBALL  ·  全壘打大賽", "BASEBALL  ·  挑戰模式", "BASEBALL  ·  闖關模式", "BASEBALL  ·  球季模式"][m]
@@ -651,6 +666,13 @@ func _refresh_values() -> void:
 	_set_value("pitcher_hand", ["左投", "依球員" if m in [0, 4, 5, 6] else "右投", "右投"][int(settings["pitcher_hand"]) + 1])
 	_set_value("bat_style", STYLE_NAMES[int(settings["bat_style"])])
 	_set_value("aids", "職業不提供" if int(settings["difficulty"]) >= 2 else AID_NAMES[int(settings["aids"])])
+
+
+## 解鎖到第幾級強敵。
+func set_rival_max(level: int) -> void:
+	_rival_max = level
+	if not _value_labels.is_empty():
+		_refresh_values()
 
 
 ## beaten：依 OPPONENT_NAMES 順序，擊敗過的對手在選單上打勾。

@@ -35,6 +35,20 @@ const AWAKE_PIT := ["whiff", "calm", "warmup", "burst", "closer", "ambush", "wal
 const BOND_GAMES := [0, 5, 15]
 const BOND_BONUS := [3, 5, 7]
 
+## 個人生涯紀錄：累積哪些數字，以及里程碑。達成時那一項能力多拿 MILESTONE_POINTS 點，稱號會顯示在養成頁。
+const CAREER := {"bat": ["game", "ab", "hits", "xbh", "hr", "sb"], "pit": ["game", "pa", "k"]}
+const MILESTONE_POINTS := 60
+const MILESTONES := {
+	"bat": [{"key": "hits", "stat": 1, "text": "安打", "unit": "支", "steps": [[10, "會打球了"], [40, "安打工廠"], [120, "安打之神"]]},
+		{"key": "hr", "stat": 0, "text": "全壘打", "unit": "支", "steps": [[3, "開張大吉"], [15, "看台拆除隊"], [50, "人間大砲"]]},
+		{"key": "sb", "stat": 2, "text": "盜壘", "unit": "次", "steps": [[3, "手腳很快"], [12, "壘包小偷"], [40, "一陣風"]]},
+		{"key": "game", "stat": 3, "text": "出賽", "unit": "場", "steps": [[10, "熟面孔"], [40, "鐵人"], [120, "球隊活招牌"]]}],
+	"pit": [{"key": "k", "stat": 2, "text": "三振", "unit": "次", "steps": [[10, "三振入門"], [50, "三振製造機"], [150, "奪三振之王"]]},
+		{"key": "pa", "stat": 3, "text": "面對打者", "unit": "次", "steps": [[50, "耐投"], [200, "吃局數怪獸"], [600, "永動機"]]},
+		{"key": "game", "stat": 1, "text": "出賽", "unit": "場", "steps": [[10, "熟面孔"], [40, "投手丘房東"], [120, "球隊活招牌"]]}],
+}
+
+var career := {}        # id → {"bat": {紀錄 → 累積}, "pit": …}
 var points := {}        # id → {"bat": 五項累積修煉點, "pit": 五項}
 var moods := {}         # id → -2..2（0 不記）
 var awake := {}         # id → 第二能力（TRAITS 的 key）
@@ -231,14 +245,52 @@ func bond_bonus(slots: Dictionary) -> Dictionary:
 	return out
 
 
+# ---------------------------------------------------------------- 生涯紀錄
+
+func career_of(id: String, key: String) -> Dictionary:
+	return career.get(id, {}).get(key, {})
+
+
+## 目前拿到的稱號（每一種只列最高的）。
+func titles(id: String) -> Array:
+	var out := []
+	for k: String in ["bat", "pit"]:
+		for m: Dictionary in MILESTONES[k]:
+			var best := ""
+			for s: Array in m["steps"]:
+				if int(career_of(id, k).get(m["key"], 0)) >= int(s[0]):
+					best = s[1]
+			if best != "":
+				out.append(best)
+	return out
+
+
+## 記一場的成績，達成里程碑就給修煉點。回傳這場達成的：{"id", "name", "text", "stat", "key"}。
+func _record(id: String, key: String, log: Dictionary) -> Array:
+	var out := []
+	var sum := career_of(id, key).duplicate()
+	for m: Dictionary in MILESTONES[key]:
+		var was := int(sum.get(m["key"], 0))
+		for s: Array in m["steps"]:
+			if was < int(s[0]) and was + int(log.get(m["key"], 0)) >= int(s[0]):
+				out.append({"id": id, "name": s[1], "text": "生涯第 %d %s%s" % [s[0], m["unit"], m["text"]], "stat": m["stat"], "key": key})
+	for k: String in CAREER[key]:
+		if int(log.get(k, 0)) > 0:
+			sum[k] = int(sum.get(k, 0)) + int(log[k])
+	if not career.has(id):
+		career[id] = {}
+	career[id][key] = sum
+	return out
+
+
 # ---------------------------------------------------------------- 賽後
 
 ## 比賽結束：發修煉點、更新調子、加深羈絆。
-## 贏球的修煉點是 WIN_BONUS 倍。bat／pit：id → 這場的紀錄（BAT_EVENTS／PIT_EVENTS 的 key → 次數），有上場的人才在裡面。bench：沒上場的收藏。
+## 贏球的修煉點是 WIN_BONUS 倍，再乘上 bonus（強敵等級）。bat／pit：id → 這場的紀錄（BAT_EVENTS／PIT_EVENTS 的 key → 次數），有上場的人才在裡面。bench：沒上場的收藏。
 ## full：完整的一場。false 只依紀錄給修煉點，沒有出賽獎勵，調子和羈絆也不變。
-## 回傳報告：{"players": [{"id", "key", "ups": 五項升了幾點, "points": 五項給了幾點, "mood": [前, 後], "ready"（剛好可以覺醒）}], "bonds": [升級的羈絆 {"bond", "level"}]}。
-func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictionary, won: bool, rng: RandomNumberGenerator, full := true) -> Dictionary:
-	var out := {"players": [], "bonds": []}
+## 回傳報告：{"players": [{"id", "key", "ups": 五項升了幾點, "points": 五項給了幾點, "mood": [前, 後], "ready"（剛好可以覺醒）}], "bonds": [升級的羈絆 {"bond", "level"}], "milestones": [見 _record]}。
+func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictionary, won: bool, rng: RandomNumberGenerator, full := true, bonus := 1.0) -> Dictionary:
+	var out := {"players": [], "bonds": [], "milestones": []}
 	var before := {}
 	for id: String in bat.keys() + pit.keys() + bench:
 		before[id] = {"mood": mood(id), "ready": can_awake(id)}
@@ -250,9 +302,14 @@ func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictiona
 			log["game"] = int(full)
 			for e: String in log:
 				for g: Array in side[2].get(e, []):
-					var got := practice(id, side[0], g[0], roundi(int(g[1]) * int(log[e]) * (WIN_BONUS if won else 1.0)))
+					var got := practice(id, side[0], g[0], roundi(int(g[1]) * int(log[e]) * (WIN_BONUS if won else 1.0) * bonus))
 					line["ups"][g[0]] += got["ups"]
 					line["points"][g[0]] += got["gained"]
+			for m: Dictionary in _record(id, side[0], log):
+				var got := practice(id, side[0], m["stat"], MILESTONE_POINTS)
+				line["ups"][m["stat"]] += got["ups"]
+				line["points"][m["stat"]] += got["gained"]
+				out["milestones"].append(m)
 			lines.append(line)
 	for id: String in before if full else {}:
 		var b: Dictionary = bat.get(id, {})
@@ -275,7 +332,7 @@ func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictiona
 # ---------------------------------------------------------------- 存檔
 
 func write(f: ConfigFile) -> void:
-	for k: String in ["points", "moods", "awake", "bonds"]:
+	for k: String in ["points", "moods", "awake", "bonds", "career"]:
 		f.set_value("growth", k, get(k))
 
 
@@ -285,6 +342,7 @@ func read(f: ConfigFile) -> void:
 	moods = {}
 	awake = {}
 	bonds = {}
+	career = {}
 	var saved := func(k: String) -> Dictionary:
 		var v: Variant = f.get_value("growth", k, {})
 		return v if v is Dictionary else {}
@@ -307,6 +365,18 @@ func read(f: ConfigFile) -> void:
 	for id: Variant in a:
 		if not Rules.card(str(id)).is_empty() and Rules.Data.TRAITS.has(a[id]):
 			awake[str(id)] = str(a[id])
+	var r: Dictionary = saved.call("career")
+	for id: Variant in r:
+		var c := Rules.card(str(id))
+		for k: String in _keys(c):
+			if r[id] is Dictionary and r[id].get(k) is Dictionary:
+				var sum := {}
+				for e: String in CAREER[k]:
+					if r[id][k].get(e) is int:
+						sum[e] = maxi(0, r[id][k][e])
+				if not career.has(str(id)):
+					career[str(id)] = {}
+				career[str(id)][k] = sum
 	var b: Dictionary = saved.call("bonds")
 	for bond: Dictionary in Bonds.LIST:
 		if b.get(bond["id"]) is int:
