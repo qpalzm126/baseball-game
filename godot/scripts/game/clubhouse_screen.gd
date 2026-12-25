@@ -7,6 +7,8 @@ const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 
+signal staff_requested
+
 const GOLD := Color("fbbf24")
 const HEART := Color("fb7185")
 const GRADES := {"great": ["說到心坎裡了！", GOLD], "ok": ["還不錯", GOOD], "bad": ["踩到地雷了……", BAD]}
@@ -42,6 +44,11 @@ func open_story() -> void:
 		_single = true
 		_result = {}
 		open_page()
+
+
+func refresh() -> void:
+	if visible:
+		rebuild()
 
 
 func _back() -> void:
@@ -86,7 +93,9 @@ func _build_home(page: VBoxContainer) -> void:
 	var body: BoxContainer = vbox(14) if _portrait else hbox(24)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
-	var shelf := _build_shelf()
+	var shelf := vbox(12)
+	shelf.add_child(_build_staff())
+	shelf.add_child(_build_shelf())
 	shelf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shelf.size_flags_stretch_ratio = 0.7
 	var people := vbox(8)
@@ -143,6 +152,13 @@ func _trust_line(id: String) -> Label:
 	var hearts := "♥".repeat(lv) + "♡".repeat(top - lv)
 	var next := "" if lv >= top else "　再 %d 點升級" % (int(Clubhouse.LEVELS[lv]["need"]) - int(club.trust.get(id, 0)))
 	return label("%s %s%s" % [hearts, Clubhouse.level_name(lv), next], 16, HEART if lv > 0 else DIM)
+
+
+func _build_staff() -> Control:
+	var names: Array = roster.staff.active.map(func(id: String) -> String: return roster.staff.coach(id)["name"])
+	var b := button("教練團　%s　▶" % ("、".join(names) if not names.is_empty() else "還沒有人，去聘請"), func() -> void: staff_requested.emit(), false, 18)
+	b.name = "Staff"
+	return b
 
 
 func _build_shelf() -> Control:

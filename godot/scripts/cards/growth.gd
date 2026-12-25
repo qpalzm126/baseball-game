@@ -53,6 +53,9 @@ var points := {}        # id → {"bat": 五項累積修煉點, "pit": 五項}
 var moods := {}         # id → -2..2（0 不記）
 var awake := {}         # id → 第二能力（TRAITS 的 key）
 var bonds := {}         # 羈絆 id → 一起出賽幾場
+var point_mults := {"bat": [1.0, 1.0, 1.0, 1.0, 1.0], "pit": [1.0, 1.0, 1.0, 1.0, 1.0]}     # 教練團：上場修煉點的倍率
+var comfort := 0.0      # 教練團：調子下滑時被攔下來的機率
+var bond_step := 1      # 教練團：一起出賽一場，羈絆算幾場
 var loyal := {}         # id → true：交情到死忠，調子不會低於普通（由 clubhouse.gd 設定，不另外存）
 
 
@@ -193,6 +196,12 @@ func treat(id: String) -> bool:
 ## 一場比賽後的調子。表現好的容易上升；上場沒表現的可能下滑；沒上場的慢慢休息回來。
 func _roll_mood(id: String, played: bool, good: bool, rng: RandomNumberGenerator) -> void:
 	var m := mood(id)
+	_shift_mood(id, m, played, good, rng)
+	if mood(id) < m and comfort > 0.0 and rng.randf() < comfort:
+		set_mood(id, m)
+
+
+func _shift_mood(id: String, m: int, played: bool, good: bool, rng: RandomNumberGenerator) -> void:
 	var r := rng.randf()
 	if not played:
 		if m < 1 and r < 0.6:
@@ -303,7 +312,7 @@ func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictiona
 			log["game"] = int(full)
 			for e: String in log:
 				for g: Array in side[2].get(e, []):
-					var got := practice(id, side[0], g[0], roundi(int(g[1]) * int(log[e]) * (WIN_BONUS if won else 1.0) * bonus))
+					var got := practice(id, side[0], g[0], roundi(int(g[1]) * int(log[e]) * (WIN_BONUS if won else 1.0) * bonus * float(point_mults[side[0]][g[0]])))
 					line["ups"][g[0]] += got["ups"]
 					line["points"][g[0]] += got["gained"]
 			for m: Dictionary in _record(id, side[0], log):
@@ -324,9 +333,10 @@ func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictiona
 	out["players"] = lines
 	for s: Dictionary in bond_list(slots):
 		if s["on"] and full:
-			bonds[s["bond"]["id"]] = int(s["games"]) + 1
-			if bond_level_of(int(s["games"]) + 1) > int(s["level"]):
-				out["bonds"].append({"bond": s["bond"], "level": int(s["level"]) + 1})
+			bonds[s["bond"]["id"]] = int(s["games"]) + bond_step
+			var now := bond_level_of(int(s["games"]) + bond_step)
+			if now > int(s["level"]):
+				out["bonds"].append({"bond": s["bond"], "level": now})
 	return out
 
 

@@ -30,6 +30,7 @@ var keepsakes: Array = []       # 拿到的紀念品（KEEPSAKES 的 key），�
 var story := {}                 # 正在等你決定的故事 {"id", "a", "b"}，沒有就是空的
 var pending: Array = []         # 之後會接下去的故事 [{"id", "a", "wait"}]
 var invites := 0
+var extra_invites := 0          # 教練團：每場比賽多幾次邀約
 var recent: Array = []
 var quiet := 0                  # 連續幾場沒有故事
 
@@ -75,7 +76,7 @@ static func story_of(id: String) -> Dictionary:
 
 ## 打完一場完整的比賽：多一次邀約，接續的故事倒數，也可能發生新的故事。team：陣容裡的卡片 id。
 func after_match(team: Array, won: bool, rng: RandomNumberGenerator) -> void:
-	invites = mini(MAX_INVITES, invites + 1)
+	invites = mini(MAX_INVITES, invites + 1 + extra_invites)
 	for p: Dictionary in pending:
 		p["wait"] = maxi(0, int(p["wait"]) - 1)
 	if not story.is_empty():

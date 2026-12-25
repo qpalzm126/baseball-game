@@ -158,11 +158,11 @@ func _build_profile(c: Dictionary) -> Control:
 	mood.add_child(label("能力 %+d" % g.mood_bonus(_id) if m != 0 else "能力不變", 17, DIM))
 	var mood_col := vbox(6)
 	mood_col.add_child(mood)
-	var treat := button("請吃雞排　調子上升（%d 幣）" % Growth.TREAT_COST if m < 2 else "吃飽了，狀態好得不得了", func() -> void:
-		if career.pay(Growth.TREAT_COST) and g.treat(_id):
+	var treat := button("請吃雞排　調子上升（%d 幣）" % roster.treat_cost() if m < 2 else "吃飽了，狀態好得不得了", func() -> void:
+		if career.pay(roster.treat_cost()) and g.treat(_id):
 			_done("%s啃完雞排，調子變成「%s」！" % [c["name"], Growth.MOODS[g.mood(_id) + 2]]), false, 17)
 	treat.name = "Treat"
-	treat.disabled = m >= 2 or career.coins() < Growth.TREAT_COST
+	treat.disabled = m >= 2 or career.coins() < roster.treat_cost()
 	mood_col.add_child(treat)
 	var club := roster.clubhouse
 	if club.met.has(_id):
@@ -349,6 +349,9 @@ func _build_report(page: VBoxContainer) -> void:
 		col.add_child(r)
 	if players.size() > shown:
 		col.add_child(label("其他 %d 位也累積了修煉點" % (players.size() - shown), 16, DIM, false, true))
+	if _report.has("coach"):
+		var coach: Dictionary = _report["coach"]
+		col.add_child(label("%s：「%s」" % [coach["name"], coach["text"]], 18, coach["color"], true, true))
 	var ok := button("繼續", close, true, 24)
 	ok.name = "Ok"
 	col.add_child(ok)

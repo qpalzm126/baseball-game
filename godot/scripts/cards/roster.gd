@@ -5,6 +5,7 @@ const Rules := preload("res://scripts/cards/card_rules.gd")
 const Growth := preload("res://scripts/cards/growth.gd")
 const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
 const Album := preload("res://scripts/cards/album.gd")
+const Staff := preload("res://scripts/cards/staff.gd")
 
 const SAVE_PATH := "user://team.cfg"
 ## 一開始就有的卡：全部 N 卡，加上這幾張。
@@ -27,6 +28,7 @@ var levels := {}                # id → 特訓等級（0 不記）
 var custom: Array = []          # 自創球員卡，包含退休的
 var growth := Growth.new()      # 修煉點、調子、覺醒、羈絆
 var clubhouse := Clubhouse.new(growth)      # 休息室故事、交情、紀念品
+var staff := Staff.new()        # 教練團
 var album_claimed: Array = []   # 圖鑑領過的獎勵
 var all_open := false           # 自由模式：不管收藏，所有卡都能用
 var slots := {}                 # BAT_SLOTS + PIT_SLOTS → 卡片 id（"" = 空）
@@ -119,6 +121,19 @@ func train(id: String) -> bool:
 		return false
 	levels[id] = level(id) + 1
 	return true
+
+
+## 教練團有變動時，把效果分給成長和休息室。比賽能力、獎金、挑卡是用到的時候才問 staff。
+func apply_staff() -> void:
+	growth.point_mults = {"bat": staff.point_mults("bat"), "pit": staff.point_mults("pit")}
+	growth.comfort = staff.total_chance("comfort")
+	growth.bond_step = maxi(1, staff.total("bond"))
+	clubhouse.extra_invites = staff.total("invites")
+
+
+## 請吃雞排的價錢。
+func treat_cost() -> int:
+	return staff.total("treat") if staff.total("treat") > 0 else Growth.TREAT_COST
 
 
 func locked_ids() -> Array:
@@ -220,7 +235,7 @@ func tips(coins: int) -> Array:
 		out.append({"kind": "album", "id": "", "text": "圖鑑有 %d 份獎金可以領" % Album.claimable(self).size()})
 	if clubhouse.invites > 0 and clubhouse.story.is_empty():
 		out.append({"kind": "invite", "id": "", "text": "可以約 %d 位球員出去聊聊" % clubhouse.invites})
-	if coins >= Growth.TREAT_COST:
+	if coins >= treat_cost():
 		for id: String in members():
 			if growth.mood(id) <= -2:
 				out.append({"kind": "treat", "id": id, "text": "%s絕不調，請他吃塊雞排吧" % Rules.card(id)["name"]})
@@ -366,21 +381,27 @@ func pitchers() -> Array:
 func _lineup(where: Array, key: String) -> Array:
 	var team: Array = Rules.combo_bonus(slots)[key]
 	var bonds := growth.bond_bonus(slots)
+	var coached := staff.bonus(key)
 	return where.map(func(s: String) -> Dictionary:
 		var c := Rules.card(slots[s])
 		var mood := growth.mood_bonus(slots[s])
 		var bond: Array = bonds.get(slots[s], {}).get(key, [0, 0, 0, 0, 0])
-		var bonus := range(5).map(func(i: int) -> int: return int(team[i]) + mood + int(bond[i]))
+		var bonus := range(5).map(func(i: int) -> int: return int(team[i]) + mood + int(bond[i]) + int(coached[i]))
 		return {"card": c, "slot": s, "stats": Rules.stats_with(trained(c, key), bonus, s, c), "traits": growth.traits(slots[s])})
 
 
 # ---------------------------------------------------------------- 收藏獎勵
 
+## 贏球時有幾張卡可以挑。
+func offers_win() -> int:
+	return OFFERS_WIN + staff.total("offers")
+
+
 ## 比賽後可以挑的卡（都是還沒有的）。kind：OFFER_WEIGHTS 的 key。
 func offers(kind: String, rng: RandomNumberGenerator) -> Array:
 	var pool := locked_ids()
 	var out := []
-	var n := OFFERS_OTHER if kind == "other" else OFFERS_WIN
+	var n := OFFERS_OTHER if kind == "other" else offers_win()
 	while out.size() < n and not pool.is_empty():
 		var weights := pool.map(func(id: String) -> float: return OFFER_WEIGHTS[kind][Rules.rarity_of(Rules.card(id))])
 		var total: float = weights.reduce(func(a: float, b: float) -> float: return a + b, 0.0)
@@ -413,6 +434,7 @@ func save(path := SAVE_PATH) -> void:
 	f.set_value("team", "order", order)
 	growth.write(f)
 	clubhouse.write(f)
+	staff.write(f)
 	f.set_value("album", "claimed", album_claimed)
 	f.save(path)
 
@@ -452,6 +474,8 @@ func load_from(path := SAVE_PATH) -> void:
 			levels[str(id)] = int(saved_levels[id])
 	growth.read(f)
 	clubhouse.read(f)
+	staff.read(f)
+	apply_staff()
 	var got: Variant = f.get_value("album", "claimed", [])
 	album_claimed = (got if got is Array else []).filter(func(k: Variant) -> bool: return k is String and Album.reward(k) > 0)
 	all_open = f.get_value("team", "all_open", false) == true

@@ -41,6 +41,7 @@ const LegendScreen := preload("res://scripts/game/legend_screen.gd")
 const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
 const AlbumScreen := preload("res://scripts/game/album_screen.gd")
 const Quotes := preload("res://scripts/cards/quotes.gd")
+const StaffScreen := preload("res://scripts/game/staff_screen.gd")
 const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
@@ -273,6 +274,7 @@ var team_screen: TeamScreen
 var growth_screen: GrowthScreen
 var clubhouse_screen: ClubhouseScreen
 var album_screen: AlbumScreen
+var staff_screen: StaffScreen
 var legend_screen: LegendScreen
 var _offers: Array = []          # 比賽結束後還沒挑的卡
 var _offers_title := ""
@@ -603,7 +605,7 @@ func _ready() -> void:
 	career_screen.opened.connect(menu.set_covered.bind(true))
 	career_screen.closed.connect(_open_main_menu)
 	career_screen.scout_requested.connect(func() -> void:
-		var ids := roster.offers("win", rng)
+		var ids := roster.offers("win", rng).slice(0, Roster.OFFERS_WIN)     # 廟公只管贏球，球探固定三張
 		if ids.is_empty():
 			return
 		_after_card = func() -> void:
@@ -675,6 +677,11 @@ func _ready() -> void:
 	add_child(clubhouse_screen)
 	team_screen.clubhouse_requested.connect(clubhouse_screen.open)
 	clubhouse_screen.closed.connect(team_screen.refresh)
+	staff_screen = StaffScreen.new()
+	staff_screen.setup(roster, career)
+	add_child(staff_screen)
+	clubhouse_screen.staff_requested.connect(staff_screen.open)
+	staff_screen.closed.connect(clubhouse_screen.refresh)
 	menu.set_team(roster)
 	hud.reliever_chosen.connect(_bring_in)
 	hud.pause_pressed.connect(func() -> void:
@@ -724,6 +731,8 @@ func _ready() -> void:
 		growth_screen.show_report(roster.growth.after_match(fake, {roster.slots["SP"]: {"pa": 13, "k": 7}}, [], roster.slots, true, rng))
 	if "--screen=album" in OS.get_cmdline_user_args():
 		album_screen.open()
+	if "--screen=staff" in OS.get_cmdline_user_args():
+		staff_screen.open()
 	if "--screen=clubhouse" in OS.get_cmdline_user_args():
 		clubhouse_screen.open()
 	for arg in OS.get_cmdline_user_args():
@@ -777,6 +786,7 @@ func _apply_layout() -> void:
 	growth_screen.apply_layout(portrait)
 	clubhouse_screen.apply_layout(portrait)
 	album_screen.apply_layout(portrait)
+	staff_screen.apply_layout(portrait)
 	legend_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
@@ -859,7 +869,7 @@ func _season_over(done: SeasonSession) -> void:
 	var before: Dictionary = season.run.duplicate(true)
 	var score := [game.score[GameState.AWAY], game.score[GameState.HOME]]
 	var rep := season.report(score, lines, rng)
-	var coins := WIN_COINS if done.success else LOSS_COINS
+	var coins := roundi(WIN_COINS * roster.staff.mult("win_coins") if done.success else LOSS_COINS * roster.staff.mult("loss_coins"))
 	if done.success:
 		_career("win")
 	var ended := {}
@@ -908,7 +918,7 @@ func _session_over() -> void:
 			_career("tour")
 			if tour.is_boss():
 				_career("clear")
-			career.earn(BOSS_COINS if tour.is_boss() else STAGE_COINS)
+			career.earn(roundi((BOSS_COINS if tour.is_boss() else STAGE_COINS) * roster.staff.mult("win_coins")))
 		tour_screen.show_result(done.result, tour.report(done.result, rng), before)
 	elif done is SeasonSession:
 		_season_over(done)
@@ -3058,7 +3068,7 @@ func _game_over(walkoff: bool) -> void:
 		if not first_win:
 			kicker = "解鎖強敵 Lv %d：更難，獎勵也更多" % (rival + 1)
 	records.save(RECORDS_PATH)
-	var coins := roundi((WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1) * (1.0 + RIVAL_COINS * rival)) + (roster.clubhouse.win_coins() if res > 0 else 0)
+	var coins := roundi((WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1) * (1.0 + RIVAL_COINS * rival) * roster.staff.mult("win_coins" if res > 0 else "loss_coins")) + (roster.clubhouse.win_coins() if res > 0 else 0)
 	career.earn(coins)
 	_career("win", int(res > 0))
 	progress.save()
@@ -3075,7 +3085,7 @@ func _game_over(walkoff: bool) -> void:
 		if recruit:                  # 贏了就能挖角：明星一定在可以挑的卡裡
 			_offers.erase(star)
 			_offers.push_front(star)
-			_offers.resize(mini(_offers.size(), Roster.OFFERS_WIN))
+			_offers.resize(mini(_offers.size(), roster.offers_win()))
 		_offers_title = "挖角成功！%s願意加入，挑一張" % CardRules.card(star)["name"] if recruit else "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
 		menu.set_reward_pending(not _offers.is_empty())
 	_grow(res > 0, true, 1.0 + RIVAL_GROWTH * rival)
@@ -3174,6 +3184,9 @@ func _grow(won: bool, full: bool, bonus := 1.0) -> void:
 	if full:
 		roster.clubhouse.after_match(roster.members(), won, rng)
 		_story_due = true
+	var said := roster.staff.comment(won, rng)
+	if not said.is_empty():
+		report["coach"] = said
 	roster.save()
 	_growth_report = report
 	if not victory.active:        # 贏球要先慶祝，等成績單出來再一起看

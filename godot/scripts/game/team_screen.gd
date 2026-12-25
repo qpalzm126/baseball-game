@@ -731,7 +731,7 @@ func _build_reward() -> Control:
 	col.add_child(title)
 	var cards := _hbox(12 if _portrait else 28)
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
-	var w := 160.0 if _portrait else 200.0
+	var w := minf(160.0, (510.0 - 12.0 * (_reward.size() - 1)) / _reward.size()) if _portrait else 200.0
 	for id: String in _reward:
 		var v := CardView.new(CardRules.card(id), Vector2(w, w * CardView.BASE.y / CardView.BASE.x))
 		v.name = "Reward_" + id
