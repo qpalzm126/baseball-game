@@ -45,7 +45,10 @@ static func cards(custom: Array) -> Array:
 
 ## 新卡的 id。退休的卡也留在 custom 裡，所以不會重複。
 static func next_id(custom: Array) -> String:
-	return PREFIX + str(custom.filter(is_import).size() + 1)
+	var n := custom.filter(is_import).size() + 1
+	while custom.any(func(c: Dictionary) -> bool: return c["id"] == PREFIX + str(n)):     # 壞掉的卡讀檔時會被丟掉，號碼可能不連續
+		n += 1
+	return PREFIX + str(n)
 
 
 ## 還沒人用的背號：場上靠背號認人，匯入的人物不能跟別人同號。except 是正在修改的卡。

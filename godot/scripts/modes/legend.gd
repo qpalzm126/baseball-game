@@ -174,7 +174,7 @@ func train(i: int) -> Dictionary:
 			var c := Rules.card(id)
 			if n == FRIEND_AT:
 				out["text"] += "%s跟你變熟了！" % c["name"]
-			elif n == TEACH_AT and out["trait"] == "" and _fits_trait(c.get("trait", "")):
+			elif n >= TEACH_AT and out["trait"] == "" and _fits_trait(c.get("trait", "")):
 				out["trait"] = _learn(c["trait"])
 				if out["trait"] != "":
 					out["text"] += "%s把壓箱寶教給你了！" % c["name"]

@@ -92,6 +92,7 @@ func _test_save() -> void:
 	expect(not Roster._valid_custom(broken) and Roster._valid_custom(gone) and not gone.has("picture"), "壞掉的資料丟掉，圖片不見了卡片還在")
 	b.retire(id)
 	expect(Imports.next_id(b.custom) == "import_2", "移除之後編號不會重複")
+	expect(Imports.next_id([{"id": "import_2"}]) == "import_3", "中間缺號也不會重複")
 	Rules.set_custom([])
 	DirAccess.remove_absolute(SAVE)
 

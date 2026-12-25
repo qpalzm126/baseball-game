@@ -178,7 +178,7 @@ static func grade(option: Dictionary, id: String) -> String:
 
 ## 選第 i 個選項，套用效果並結束這個故事。費用由呼叫的人先付。team 用來挑一起開心的隊友。
 ## fx 的 key：mood（主角調子）、mood_b（另一位的調子）、team（幾位隊友調子上升）、points（主角最弱一項的修煉點）、coins、keep（紀念品）、next（接續的故事）。
-## 回傳 {"grade", "text", "a", "b", "moods": {id: [前, 後]}, "points": [{"name", "gained", "ups"}], "coins", "keep", "trust": [前, 後], "level"（剛升到的交情等級，0 = 沒升）, "learned"（剛知道他的個性）, "more"（故事還有後續）}。
+## 回傳 {"grade", "text", "a", "b", "moods": {id: [前, 後]}, "points": [{"id", "name", "gained", "ups"}], "coins", "keep", "trust": [前, 後], "level"（剛升到的交情等級，0 = 沒升）, "level_b"（另一位的，同上）, "learned"（剛知道他的個性）, "more"（故事還有後續）}。
 func choose(i: int, team: Array, rng: RandomNumberGenerator) -> Dictionary:
 	var o: Dictionary = story_of(story["id"])["options"][i]
 	var a: String = story["a"]
@@ -186,14 +186,14 @@ func choose(i: int, team: Array, rng: RandomNumberGenerator) -> Dictionary:
 	var g := grade(o, a)
 	var fx: Dictionary = o.get("fx", {})
 	var good := g != "bad"
-	var out := {"grade": g, "text": text(o[g]), "a": a, "b": b, "moods": {}, "points": [], "coins": 0, "keep": "", "level": 0, "learned": not met.has(a), "more": false}
+	var out := {"grade": g, "text": text(o[g]), "a": a, "b": b, "moods": {}, "points": [], "coins": 0, "keep": "", "level": 0, "level_b": 0, "learned": not met.has(a), "more": false}
 	var before := {}
 	for id: String in team + [a, b]:
 		before[id] = growth.mood(id)
 	growth.set_mood(a, growth.mood(a) + int(MOOD[g]) + (int(fx.get("mood", 0)) if good else 0))
 	if good and b != "":
 		growth.set_mood(b, growth.mood(b) + int(fx.get("mood_b", 0)))
-		trust[b] = int(trust.get(b, 0)) + 1
+		out["level_b"] = _befriend(b, 1, out)
 	if good and fx.has("team"):
 		var down := team.filter(func(id: String) -> bool: return id != a and id != b and growth.mood(id) < 1)
 		for _n in 2 * int(fx["team"]):
@@ -211,18 +211,33 @@ func choose(i: int, team: Array, rng: RandomNumberGenerator) -> Dictionary:
 		pending.append({"id": fx["next"], "a": a, "wait": CHAIN_WAIT})
 		out["more"] = true
 	met[a] = true
-	var lv := level(a)
-	out["trust"] = [int(trust.get(a, 0)), int(trust.get(a, 0)) + int(TRUST[g])]
-	trust[a] = out["trust"][1]
-	if level(a) > lv:
-		out["level"] = level(a)
-		out["points"].append(_practice(a, int(LEVELS[level(a) - 1]["points"])))
+	var was := int(trust.get(a, 0))
+	out["level"] = _befriend(a, int(TRUST[g]), out)
+	out["trust"] = [was, trust[a]]
 	_sync_loyal()
 	for id: String in before:
 		if id != "" and growth.mood(id) != int(before[id]):
 			out["moods"][id] = [before[id], growth.mood(id)]
 	story = {}
 	return out
+
+
+## 不經過故事直接加交情（贏球禮物）。回傳 {"level"（剛升到的等級，0 = 沒升）, "points"}。
+func gift(id: String, n: int) -> Dictionary:
+	var out := {"points": []}
+	out["level"] = _befriend(id, n, out)
+	_sync_loyal()
+	return out
+
+
+## 加交情，升級就送修煉點（記在 out["points"]）。回傳剛升到的等級，沒升是 0。
+func _befriend(id: String, n: int, out: Dictionary) -> int:
+	var lv := level(id)
+	trust[id] = int(trust.get(id, 0)) + n
+	if level(id) == lv:
+		return 0
+	out["points"].append(_practice(id, int(LEVELS[level(id) - 1]["points"])))
+	return level(id)
 
 
 ## 練最弱、還沒到上限的一項能力。
@@ -234,9 +249,9 @@ func _practice(id: String, n: int) -> Dictionary:
 		if not growth.stat(id, key, i)["max"] and (best < 0 or float(c[key][i]) < float(c[key][best])):
 			best = i
 	if best < 0:
-		return {"name": "", "gained": 0, "ups": 0}
+		return {"id": id, "name": "", "gained": 0, "ups": 0}
 	var got := growth.practice(id, key, best, n)
-	return {"name": (Rules.Data.BAT_STATS if key == "bat" else Rules.Data.PIT_STATS)[best], "gained": got["gained"], "ups": got["ups"]}
+	return {"id": id, "name": (Rules.Data.BAT_STATS if key == "bat" else Rules.Data.PIT_STATS)[best], "gained": got["gained"], "ups": got["ups"]}
 
 
 ## 死忠的球員調子不會低於普通。

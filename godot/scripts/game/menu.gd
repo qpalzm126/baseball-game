@@ -45,6 +45,7 @@ var _sound_buttons: Array[Button] = []
 var _team_button: Button
 var _team: Roster
 var _reward_pending := false
+var _reward_gift := false
 var _kicker: Label
 var _sub: Label
 var _help_text: Label
@@ -553,9 +554,11 @@ func _build_over_page() -> Control:
 
 
 ## 有新卡可以挑時，主按鈕改成去挑卡；挑完再改回「再來一場」。
-func set_reward_pending(pending: bool) -> void:
+## gift：卡片都收藏完了，挑的是禮物。
+func set_reward_pending(pending: bool, gift := false) -> void:
 	_reward_pending = pending
-	(_over_page.find_child("Again", true, false) as Button).text = "▶  挑一張新球員卡" if pending else "▶  再來一場"
+	_reward_gift = gift
+	(_over_page.find_child("Again", true, false) as Button).text = ("▶  挑一份禮物" if gift else "▶  挑一張新球員卡") if pending else "▶  再來一場"
 
 
 ## 組隊畫面蓋在上面時整個藏起來，鍵盤才不會按到後面的按鈕；回來時焦點放回主要按鈕。
@@ -566,7 +569,7 @@ func set_covered(covered: bool) -> void:
 
 
 func show_game_over(title: String, sub: String, data: Dictionary, result: int, kicker := "比賽結束") -> void:
-	set_reward_pending(_reward_pending)
+	set_reward_pending(_reward_pending, _reward_gift)
 	_over_kicker.text = kicker
 	_over_title.text = title
 	_over_title.add_theme_color_override("font_color", Color("fbbf24") if result > 0 else (Color("93c5fd") if result < 0 else Color.WHITE))

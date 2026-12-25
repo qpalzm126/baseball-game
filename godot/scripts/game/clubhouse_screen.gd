@@ -250,15 +250,16 @@ func _build_result(page: VBoxContainer) -> void:
 		rows.add_child(label("原來%s的個性是「%s」：%s" % [who, p["name"], p["hint"]], 18, p["color"], true))
 	if int(r["trust"][1]) > int(r["trust"][0]):
 		rows.add_child(label("♥ 和%s的交情 +%d" % [who, int(r["trust"][1]) - int(r["trust"][0])], 18, HEART, true))
-	if int(r["level"]) > 0:
-		rows.add_child(label("♥ 你們成為「%s」了！%s" % [Clubhouse.level_name(r["level"]), "從此他的調子不會低於普通。" if int(r["level"]) == Clubhouse.LEVELS.size() else ""], 20, HEART, true))
+	for up: Array in [[id, r["level"]], [r["b"], r["level_b"]]]:
+		if int(up[1]) > 0:
+			rows.add_child(label("♥ 你和%s成為「%s」了！%s" % [CardRules.card(up[0])["name"], Clubhouse.level_name(up[1]), "從此他的調子不會低於普通。" if int(up[1]) == Clubhouse.LEVELS.size() else ""], 20, HEART, true))
 	for m: String in r["moods"]:
 		var step: Array = r["moods"][m]
 		var up := int(step[1]) > int(step[0])
 		rows.add_child(label("%s　調子%s：%s" % [CardRules.card(m)["name"], "上升" if up else "下滑", Roster.Growth.MOODS[int(step[1]) + 2]], 18, GOOD if up else BAD, true))
 	for p: Dictionary in r["points"]:
 		if int(p["gained"]) > 0:
-			rows.add_child(label("%s　%s修煉點 +%d%s" % [who, p["name"], p["gained"], "，能力 +%d" % p["ups"] if int(p["ups"]) > 0 else ""], 18, GOLD, true))
+			rows.add_child(label("%s　%s修煉點 +%d%s" % [CardRules.card(p["id"])["name"], p["name"], p["gained"], "，能力 +%d" % p["ups"] if int(p["ups"]) > 0 else ""], 18, GOLD, true))
 	if int(r["coins"]) > 0:
 		rows.add_child(label("球探幣 +%d" % r["coins"], 18, GOLD, true))
 	if r["keep"] != "":

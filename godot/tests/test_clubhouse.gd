@@ -16,11 +16,13 @@ func _init() -> void:
 	_test_data()
 	_test_quotes()
 	_test_choose()
+	_test_partner()
 	_test_loyal()
 	_test_flow()
 	_test_tips()
 	_test_guide()
 	_test_save()
+	_test_broken_saves()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -109,6 +111,17 @@ func _test_choose() -> void:
 	c.story = {"id": "song2", "a": "peng", "b": ""}
 	out = c.choose(0, r.members(), rng)
 	expect(out["grade"] == "bad" and out["keep"] == "song" and c.win_coins() == Clubhouse.KEEP_COINS, "踩雷也拿得到紀念品")
+
+
+func _test_partner() -> void:
+	print("故事裡的另一位")
+	var r := _team()
+	var team := r.members()
+	r.clubhouse.trust[team[1]] = 2
+	r.clubhouse.story = {"id": "lunch", "a": team[0], "b": team[1]}
+	var i := range(3).filter(func(n: int) -> bool: return n < Clubhouse.story_of("lunch")["options"].size() and Clubhouse.grade(Clubhouse.story_of("lunch")["options"][n], team[0]) != "bad")[0] as int
+	var out := r.clubhouse.choose(i, team, rng)
+	expect(out["level_b"] == 1 and out["points"].any(func(p: Dictionary) -> bool: return p["id"] == team[1] and p["gained"] > 0), "另一位升級也拿到修煉點")
 
 
 func _test_loyal() -> void:
@@ -231,3 +244,37 @@ func _test_save() -> void:
 	b.load_from("user://club_test.cfg")
 	expect(b.clubhouse.story.is_empty() and b.clubhouse.pending.is_empty() and b.clubhouse.trust.is_empty() and b.clubhouse.keepsakes.is_empty() and b.clubhouse.invites == 3, "壞掉的資料會被丟掉")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://club_test.cfg"))
+
+
+## 每一格資料輪流換成格式不對的東西，讀檔後還是要能正常排出陣容。
+func _test_broken_saves() -> void:
+	print("壞掉的存檔")
+	var path := "user://broken_test.cfg"
+	var r := _team()
+	r.add_custom({"id": "my_2", "name": "測試", "no": 1, "league": "TW", "note": "", "bat": [50, 50, 50, 50, 50], "pos": ["LF"], "side": 1})
+	expect(r.next_custom_id() == "my_3" and not Rules.is_custom("my_1"), "新的自創球員不會用到別人的號碼")
+	for i in 9:
+		r.finish_match(true, rng)
+	r.staff.hire("chicken")
+	r.save(path)
+	var clean := ConfigFile.new()
+	clean.load(path)
+	var id: String = r.members()[0]
+	var bad := []
+	for section: String in clean.get_sections():
+		for key: String in clean.get_section_keys(section):
+			for junk: Variant in [null, 7, -3, 1.5, "x", [], [null, 3, "x", {}], {}, {id: "x", "nobody": 3, 5: []}, {id: {"bat": "x", "pit": [1]}}, true]:
+				var f := ConfigFile.new()
+				f.load(path)
+				f.set_value(section, key, junk)
+				f.save("user://broken_one.cfg")
+				var b := Roster.new()
+				b.load_from("user://broken_one.cfg")
+				b.tips(9999)
+				b.finish_match(false, rng)
+				if b.owned.size() < Roster.new().owned.size() or (not key in ["slots", "custom"] and b.slots != r.slots):
+					bad.append("%s/%s = %s" % [section, key, junk])
+	expect(bad.is_empty(), "都讀得進來 %s" % [bad])
+	Rules.set_custom([])
+	for p: String in [path, "user://broken_one.cfg"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))

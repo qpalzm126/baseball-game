@@ -73,7 +73,10 @@ func my_cards() -> Array:
 
 ## 新的自創球員卡要用的 id。
 func next_custom_id() -> String:
-	return "my_%d" % (custom.filter(func(c: Dictionary) -> bool: return not Imports.is_import(c)).size() + 1)
+	var n := custom.filter(func(c: Dictionary) -> bool: return not Imports.is_import(c)).size() + 1
+	while custom.any(func(c: Dictionary) -> bool: return c["id"] == "my_%d" % n):     # 壞掉的卡讀檔時會被丟掉，號碼可能不連續
+		n += 1
+	return "my_%d" % n
 
 
 func add_custom(c: Dictionary) -> void:
@@ -513,7 +516,7 @@ func load_from(path := SAVE_PATH) -> void:
 	var saved_levels: Variant = f.get_value("team", "levels", {})
 	levels = {}
 	for id in saved_levels if saved_levels is Dictionary else {}:
-		if not Rules.card(str(id)).is_empty():
+		if not Rules.card(str(id)).is_empty() and (saved_levels[id] is int or saved_levels[id] is float):
 			levels[str(id)] = int(saved_levels[id])
 	growth.read(f)
 	var games: Variant = f.get_value("team", "played", Guide.VETERAN)
@@ -523,7 +526,8 @@ func load_from(path := SAVE_PATH) -> void:
 	apply_staff()
 	var got: Variant = f.get_value("album", "claimed", [])
 	album_claimed = (got if got is Array else []).filter(func(k: Variant) -> bool: return k is String and Album.reward(k) > 0)
-	all_open = f.get_value("team", "all_open", false) == true
+	var open_all: Variant = f.get_value("team", "all_open", false)
+	all_open = open_all is bool and open_all
 	var saved: Variant = f.get_value("team", "slots", {})
 	if not saved is Dictionary:
 		auto_build()

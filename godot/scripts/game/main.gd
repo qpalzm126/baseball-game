@@ -42,6 +42,7 @@ const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
 const AlbumScreen := preload("res://scripts/game/album_screen.gd")
 const Quotes := preload("res://scripts/cards/quotes.gd")
 const StaffScreen := preload("res://scripts/game/staff_screen.gd")
+const GiftScreen := preload("res://scripts/game/gift_screen.gd")
 const GuideScreen := preload("res://scripts/game/guide_screen.gd")
 const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
 const ImportScreen := preload("res://scripts/game/import_screen.gd")
@@ -281,9 +282,11 @@ var import_screen: ImportScreen
 var album_screen: AlbumScreen
 var staff_screen: StaffScreen
 var guide_screen: GuideScreen
+var gift_screen: GiftScreen
 var legend_screen: LegendScreen
 var _offers: Array = []          # 比賽結束後還沒挑的卡
 var _offers_title := ""
+var _gifts: Array = []           # 卡片都收藏完了，改成還沒挑的禮物
 var batter_override := 0         # 比賽中按 B 換左右打：只管這個打席，0 = 沒有換
 var my_hitters: Array = []
 var my_pitchers: Array = []
@@ -635,12 +638,9 @@ func _ready() -> void:
 	tour_screen.closed.connect(_open_main_menu)
 	tour_screen.play_requested.connect(func() -> void: _start_session(TourSession.new(tour)))
 	tour_screen.card_requested.connect(func() -> void:
-		var ids := roster.offers("first", rng)
-		if ids.is_empty():
-			return
 		_after_card = tour_screen.resume
 		tour_screen.visible = false
-		team_screen.show_reward(ids, "闖關獎勵：挑一張球員卡"))
+		_show_big_reward("闖關獎勵"))
 	if season == null:
 		season = Season.new(progress)
 	season_screen = SeasonScreen.new()
@@ -652,12 +652,9 @@ func _ready() -> void:
 	season_screen.start_requested.connect(func() -> void: season.start(rng, _season_guests()))
 	season_screen.play_requested.connect(func() -> void: _start_session(SeasonSession.new(season)))
 	season_screen.card_requested.connect(func() -> void:
-		var ids := roster.offers("first", rng)
-		if ids.is_empty():
-			return
 		_after_card = season_screen.resume
 		season_screen.visible = false
-		team_screen.show_reward(ids, "冠軍獎勵：挑一張球員卡"))
+		_show_big_reward("冠軍獎勵"))
 	legend_screen = LegendScreen.new()
 	legend_screen.setup(roster, career)
 	add_child(legend_screen)
@@ -694,6 +691,11 @@ func _ready() -> void:
 	add_child(staff_screen)
 	clubhouse_screen.staff_requested.connect(staff_screen.open)
 	staff_screen.closed.connect(clubhouse_screen.refresh)
+	gift_screen = GiftScreen.new()
+	gift_screen.setup(roster, career)
+	add_child(gift_screen)
+	gift_screen.opened.connect(menu.set_covered.bind(true))
+	gift_screen.closed.connect(_on_team_closed)
 	guide_screen = GuideScreen.new()
 	add_child(guide_screen)
 	guide_screen.closed.connect(_show_story)
@@ -809,6 +811,7 @@ func _apply_layout() -> void:
 	album_screen.apply_layout(portrait)
 	staff_screen.apply_layout(portrait)
 	guide_screen.apply_layout(portrait)
+	gift_screen.apply_layout(portrait)
 	legend_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
@@ -969,16 +972,20 @@ var _after_card := Callable()    # 挑完獎勵卡之後要回到哪個畫面
 
 
 func _claim_star_card() -> void:
-	var ids := roster.offers("first", rng)
-	if ids.is_empty():             # 全部收藏完了
-		progress.claim_milestone()
-		challenge_screen.rebuild()
-		return
 	_after_card = func() -> void:
 		progress.claim_milestone()
 		challenge_screen.open()
 	challenge_screen.visible = false
-	team_screen.show_reward(ids, "星星獎勵：挑一張球員卡")
+	_show_big_reward("星星獎勵")
+
+
+## 重要的獎勵：挑一張強力球員卡，全部收藏完了就挑一份大禮。
+func _show_big_reward(title: String) -> void:
+	var ids := roster.offers("first", rng)
+	if ids.is_empty():
+		gift_screen.show_gifts(GiftScreen.Gifts.offers(roster, "first", rng), title + "：挑一份大禮")
+	else:
+		team_screen.show_reward(ids, title + "：挑一張球員卡")
 
 
 func _on_team_closed() -> void:
@@ -3113,8 +3120,12 @@ func _game_over(walkoff: bool) -> void:
 			_offers.push_front(star)
 			_offers.resize(mini(_offers.size(), roster.offers_win()))
 		_offers_title = "挖角成功！%s願意加入，挑一張" % CardRules.card(star)["name"] if recruit else "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
-		menu.set_reward_pending(not _offers.is_empty())
 	_grow(res > 0, true, 1.0 + RIVAL_GROWTH * rival)
+	if not autoplay:                 # 禮物看的是成長之後的狀態，所以排在後面
+		if _offers.is_empty():
+			_gifts = GiftScreen.Gifts.offers(roster, "first" if first_win else ("win" if res > 0 else "other"), rng)
+			_offers_title = "首次擊敗%s！挑一份大禮" % teams_def[0]["name"] if first_win else ("贏球禮物：挑一份" if res > 0 else "安慰獎：挑一份")
+		menu.set_reward_pending(true, _offers.is_empty())
 
 
 ## 贏球：場上只留慶祝的球員，投打對決的東西全部收起來。
@@ -3144,6 +3155,12 @@ func _end_celebration() -> void:
 
 ## 還有賽後的卡沒挑就先去挑，回傳 true 代表已經打開挑卡畫面（挑完會回到比賽結束畫面）。
 func _claim_offers() -> bool:
+	if not _gifts.is_empty():
+		var gifts := _gifts
+		_gifts = []
+		menu.set_reward_pending(false)
+		gift_screen.show_gifts(gifts, _offers_title)
+		return true
 	if _offers.is_empty():
 		return false
 	var ids := _offers
