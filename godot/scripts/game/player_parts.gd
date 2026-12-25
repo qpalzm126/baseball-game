@@ -4,6 +4,9 @@ extends RefCounted
 
 const SKULL := Vector3(0.095, 0.11, 0.1)
 
+const GLOVE := preload("res://assets/characters/glove.res")
+const MITT := preload("res://assets/characters/mitt.res")
+
 const PART_FACE := 0
 const PART_SKIN := 1
 const PART_HAIR := 2
@@ -17,7 +20,7 @@ enum Hat { CAP, HELMET, CATCHER }
 enum Hair { NONE, SHORT, MEDIUM, LONG, CURLY, BOB, SPIKY, STRAIGHT, TWIN, PONY, CROP }    # BOB 以後是匯入人物用的動漫髮型
 
 static var _heads := {}
-static var _gloves := {}
+static var _leathers := {}
 
 
 class Builder:
@@ -208,39 +211,16 @@ static func _mask(b: Builder) -> void:
 	b.ellipsoid(Vector3(0, -0.118, -0.062), Basis(), Vector3(0.05, 0.018, 0.035), PART_PAD, Color.WHITE, 5, 10)
 
 
-# ---------------------------------------------------------------- 手套
+## 手套。模型是 tools/bake_glove.gd 做的，兩隻手共用（右手鏡像），皮革顏色由材質決定。
+static func glove(mitt: bool) -> Mesh:
+	return MITT if mitt else GLOVE
 
-## 手套（掛在手骨上）。+Y 是手指方向，+Z 是拇指那側，+X 是手掌朝的方向，原點在手腕。
-## mitt 為 true 是捕手的圓形手套。
-static func glove(mitt: bool, leather: Color) -> ArrayMesh:
-	var key := [mitt, leather]
-	if _gloves.has(key):
-		return _gloves[key]
-	var b := Builder.new()
-	var dark := leather.darkened(0.35)
-	var lace := leather.lightened(0.45)
-	var id := Basis()
-	if mitt:
-		b.ellipsoid(Vector3(-0.004, 0.115, 0.01), id, Vector3(0.026, 0.128, 0.122), 0, leather, 8, 16)
-		b.ellipsoid(Vector3(0.022, 0.115, 0.014), id, Vector3(0.012, 0.085, 0.08), 0, dark, 6, 14)     # 球窩
-		for i in 12:                                                                                  # 外圈的厚墊
-			var a := lerpf(-0.9, 4.0, i / 11.0)
-			b.ellipsoid(Vector3(0.016, 0.115 + sin(a) * 0.104, 0.01 + cos(a) * 0.098), id, Vector3(0.026, 0.032, 0.032), 0, leather, 5, 8)
-		b.ellipsoid(Vector3(0.02, 0.2, 0.062), Basis(Vector3.RIGHT, 0.6), Vector3(0.016, 0.03, 0.022), 0, lace, 5, 8)
-	else:
-		b.ellipsoid(Vector3(-0.004, 0.075, 0.0), id, Vector3(0.026, 0.075, 0.07), 0, leather, 7, 14)
-		b.ellipsoid(Vector3(0.02, 0.085, 0.012), id, Vector3(0.012, 0.055, 0.05), 0, dark, 6, 12)
-		for i in 4:                                                                                   # 四根手指，往外張開、指尖往掌心彎
-			var z := lerpf(-0.062, 0.03, i / 3.0)
-			var fan := lerpf(-0.34, 0.10, i / 3.0)
-			var length: float = [0.056, 0.066, 0.07, 0.066][i]
-			var turn := Basis(Vector3.RIGHT, fan) * Basis(Vector3.BACK, -0.28)
-			b.ellipsoid(Vector3(0.004, 0.125, z) + turn * Vector3(0, length * 0.55, 0), turn, Vector3(0.019, length, 0.0175), 0, leather, 6, 9)
-		var th := Basis(Vector3.RIGHT, 0.72) * Basis(Vector3.BACK, -0.2)
-		b.ellipsoid(Vector3(0.008, 0.055, 0.062) + th * Vector3(0, 0.05, 0), th, Vector3(0.021, 0.07, 0.021), 0, leather, 6, 9)
-		var web := Basis(Vector3.RIGHT, 0.42)
-		b.ellipsoid(Vector3(0.014, 0.142, 0.075), web, Vector3(0.008, 0.056, 0.034), 0, lace, 6, 10)
-		b.ellipsoid(Vector3(0.0, 0.012, 0.002), id, Vector3(0.036, 0.026, 0.052), 0, dark, 5, 12)     # 腕帶
-	var mesh := b.st.commit()
-	_gloves[key] = mesh
-	return mesh
+
+static func leather(color: Color) -> ShaderMaterial:
+	if not _leathers.has(color):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/glove.gdshader")
+		m.set_shader_parameter("leather", color)
+		m.set_shader_parameter("lace", color.lightened(0.55).lerp(Color(0.90, 0.76, 0.52), 0.5))
+		_leathers[color] = m
+	return _leathers[color]

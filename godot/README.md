@@ -239,7 +239,7 @@ scripts/game/      遊戲層
   device.gd          選檔案、輸入文字、網頁版缺字時用瀏覽器補字
   avatar.gd          讀 VRM／GLB，把骨頭對應到遊戲的骨架
   skinned_character.gd  有骨架的球員模型與 IK
-  player_parts.gd    頭（臉、頭髮、球帽、頭盔、面罩）與手套的網格
+  player_parts.gd    頭（臉、頭髮、球帽、頭盔、面罩）的網格，手套的皮革材質
   player_look.gd     每個球員的臉、膚色、髮型、體型（球員卡和場上是同一張臉）
   poses.gd           打者、投手、野手、跑者的程序動作（換動作時由 skinned_character 自動銜接）
   umpires.gd         三名裁判與手勢
@@ -291,10 +291,11 @@ godot --headless --path godot --fixed-fps 60 --quit-after 20000 -- --autoplay --
 
 ## 球員模型
 
-遊戲用的是 `assets/characters/player.scn`，由 `assets/characters/ubc/`（Quaternius，CC0，不會打包進網頁版）烤出來：把貼身的肌肉模型抹平、推成寬鬆的球衣球褲與球鞋，並產生遠處用的低面數版本。球衣配色、條紋、隊名、背號都在 `shaders/player_body.gdshader` 裡畫，顏色改 `main.gd` 的隊伍 `colors` 就好。
+遊戲用的是 `assets/characters/player.scn`，由 `assets/characters/ubc/`（Quaternius，CC0，不會打包進網頁版）烤出來：把貼身的肌肉模型抹平、推成寬鬆的球衣球褲與球鞋，並產生遠處用的低面數版本（`player_fine.scn` 是手指磨圓的版本，給投手、捕手、打者和卡片用）。球衣配色、條紋、隊名、背號都在 `shaders/player_body.gdshader` 裡畫，顏色改 `main.gd` 的隊伍 `colors` 就好。
 
 ```bash
 godot --headless --path godot -s res://tools/bake_player.gd        # 改了布料形狀之後
+godot --headless --path godot -s res://tools/bake_glove.gd         # 改了棒球手套、捕手手套的形狀之後（glove.res、mitt.res）
 python3 godot/tools/make_uniform_atlas.py <字型資料夾>               # 改了隊名或數字字型之後（Graduate、Lobster，都是 OFL）
 python3 godot/tools/make_wall_ads.py                               # 改了牆上（虛構）的廣告之後
 ```

@@ -115,6 +115,7 @@ func _shoot(card: Dictionary) -> void:
 	var c := Character.new()
 	_stage.add_child(c)
 	c.card = card
+	c.fine = true
 	c.setup("batter" if batter else "pitcher", {
 		"word": 0, "pinstripe": CardRules.rarity_of(card) == "SSR", "jersey": Color(0.95, 0.96, 0.97), "pants": Color(0.93, 0.94, 0.95),
 		"socks": dark, "trim": dark, "shoe": Color(0.08, 0.08, 0.1), "hat": dark, "gloves": league,
@@ -139,14 +140,14 @@ func _shoot(card: Dictionary) -> void:
 	if not batter:
 		var ball := MeshInstance3D.new()
 		var round_mesh := SphereMesh.new()
-		round_mesh.radius = BallPhysics.RADIUS * 1.15
+		round_mesh.radius = BallPhysics.RADIUS
 		round_mesh.height = round_mesh.radius * 2.0
 		ball.mesh = round_mesh
 		var skin := ShaderMaterial.new()
 		skin.shader = preload("res://shaders/baseball.gdshader")
 		ball.material_override = skin
 		_stage.add_child(ball)
-		ball.global_position = c.hand_pos["r" if side > 0 else "l"]
+		ball.global_position = c.ball_pos["r" if side > 0 else "l"]
 		ball.rotation = Vector3(0.5, 0.9 * side, 0.3)
 	# 每張卡的臉都在同一個位置、一樣大
 	var look := c.head_at() + Vector3(0, -0.09, 0)

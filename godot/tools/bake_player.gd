@@ -7,10 +7,17 @@ extends SceneTree
 
 const SOURCE := "res://assets/characters/ubc/Superhero_Male_FullBody.gltf"
 const OUT := "res://assets/characters/player.scn"
+const OUT_FINE := "res://assets/characters/player_fine.scn"      # 手指磨圓的版本，給近看的人用
 const ARM_AXIS := Vector2(1.455, -0.07)    # 手臂軸線的 y、z（T-pose）
 
 
 func _initialize() -> void:
+	_make(OUT, false)
+	_make(OUT_FINE, true)
+	quit()
+
+
+func _make(path: String, fine: bool) -> void:
 	var model: Node3D = (load(SOURCE) as PackedScene).instantiate()
 	var body: MeshInstance3D
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
@@ -20,7 +27,7 @@ func _initialize() -> void:
 			mi.get_parent().remove_child(mi)
 			mi.free()
 	var sk: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
-	body.mesh = _bake(body, sk)
+	body.mesh = _bake(body, sk, fine)
 	body.name = "Body"
 	model.name = "Player"
 	model.scene_file_path = ""
@@ -28,12 +35,11 @@ func _initialize() -> void:
 		n.owner = model
 	var packed := PackedScene.new()
 	packed.pack(model)
-	print("saved: ", ResourceSaver.save(packed, OUT, ResourceSaver.FLAG_COMPRESS), " bytes ", FileAccess.get_file_as_bytes(OUT).size())
+	print("saved: ", ResourceSaver.save(packed, path, ResourceSaver.FLAG_COMPRESS), " bytes ", FileAccess.get_file_as_bytes(path).size())
 	model.free()
-	quit()
 
 
-func _bake(mi: MeshInstance3D, sk: Skeleton3D) -> ArrayMesh:
+func _bake(mi: MeshInstance3D, sk: Skeleton3D, fine: bool) -> ArrayMesh:
 	var arr := mi.mesh.surface_get_arrays(0)
 	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
@@ -104,6 +110,21 @@ func _bake(mi: MeshInstance3D, sk: Skeleton3D) -> ArrayMesh:
 			pos[i].y = maxf(pos[i].y, 0.0)
 	var n1 := _normals(pos, kept, id)
 
+	# 底下都以焊接過的點為準
+	var tris := PackedInt32Array()
+	for k in kept:
+		tris.append(id[k])
+	var pull: Array[Dictionary] = []
+	pull.resize(pos.size())
+	for k in verts.size():
+		if pull[id[k]].is_empty():
+			for j in per:
+				if weights[k * per + j] > 0.0:
+					pull[id[k]][bones[k * per + j]] = weights[k * per + j]
+	if fine:
+		tris = _refine_hands(pos, tris, pull, rest)
+	n1 = _normals(pos, tris, PackedInt32Array(range(pos.size())))
+
 	# 只留用得到的頂點
 	var remap := {}
 	var out := []
@@ -114,17 +135,21 @@ func _bake(mi: MeshInstance3D, sk: Skeleton3D) -> ArrayMesh:
 	var bo := PackedInt32Array()
 	var we := PackedFloat32Array()
 	var ix := PackedInt32Array()
-	for k in kept:
-		if not remap.has(k):
-			remap[k] = v2.size()
-			var i := id[k]
+	for i in tris:
+		if not remap.has(i):
+			remap[i] = v2.size()
 			v2.append(pos[i])
 			nn.append(n1[i])
 			custom.append_array([pos[i].x, pos[i].y, pos[i].z])
+			var best: Array = pull[i].keys()
+			best.sort_custom(func(x: int, y: int) -> bool: return pull[i][x] > pull[i][y])
+			var total := 0.0
+			for j in mini(per, best.size()):
+				total += pull[i][best[j]]
 			for j in per:
-				bo.append(bones[k * per + j])
-				we.append(weights[k * per + j])
-		ix.append(remap[k])
+				bo.append(best[j] if j < best.size() else 0)
+				we.append(pull[i][best[j]] / total if j < best.size() else 0.0)
+		ix.append(remap[i])
 	out[Mesh.ARRAY_VERTEX] = v2
 	out[Mesh.ARRAY_NORMAL] = nn
 	out[Mesh.ARRAY_CUSTOM0] = custom
@@ -141,6 +166,76 @@ func _bake(mi: MeshInstance3D, sk: Skeleton3D) -> ArrayMesh:
 	for l in im.get_surface_lod_count(0):
 		print("  lod ", l, " tris ", im.get_surface_lod_indices(0, l).size() / 3, " size ", im.get_surface_lod_size(0, l))
 	return im.get_mesh()
+
+
+## 手掌和手指切細一次再磨圓（Loop 細分），近看手指才不會是方的。旁邊的三角形跟著切，不會裂開。
+func _refine_hands(pos: PackedVector3Array, tris: PackedInt32Array, pull: Array[Dictionary], rest: PackedVector3Array) -> PackedInt32Array:
+	var is_hand := func(i: int) -> bool: return absf(rest[i].x) > 0.67 and rest[i].y > 1.2
+	var across := {}         # 邊 -> 兩側對面的點
+	var ring := {}           # 點 -> 鄰居
+	var fixed := {}          # 旁邊有不切的三角形：位置不動
+	for t in range(0, tris.size(), 3):
+		var tri := [tris[t], tris[t + 1], tris[t + 2]]
+		var inside: bool = tri.all(is_hand)
+		for e in 3:
+			var a: int = tri[e]
+			var b: int = tri[(e + 1) % 3]
+			if not inside:
+				fixed[a] = true
+				continue
+			var key := Vector2i(mini(a, b), maxi(a, b))
+			if not across.has(key):
+				across[key] = []
+			across[key].append(tri[(e + 2) % 3])
+			for pair: Array in [[a, b], [b, a]]:
+				if not ring.has(pair[0]):
+					ring[pair[0]] = {}
+				ring[pair[0]][pair[1]] = true
+	var old := pos.duplicate()
+	var middle := {}
+	for key: Vector2i in across:
+		var o: Array = across[key]
+		var p := (old[key.x] + old[key.y]) * 0.5
+		if o.size() == 2:
+			p = (old[key.x] + old[key.y]) * 0.375 + (old[o[0]] + old[o[1]]) * 0.125
+		middle[key] = pos.size()
+		pos.append(p)
+		rest.append((rest[key.x] + rest[key.y]) * 0.5)
+		var mix := {}
+		for i in [key.x, key.y]:
+			for bone: int in pull[i]:
+				mix[bone] = mix.get(bone, 0.0) + pull[i][bone] * 0.5
+		pull.append(mix)
+	for i: int in ring:
+		if fixed.has(i):
+			continue
+		var n: int = ring[i].size()
+		var beta := 3.0 / 16.0 if n == 3 else 3.0 / (8.0 * n)
+		var sum := Vector3.ZERO
+		for j: int in ring[i]:
+			sum += old[j]
+		# 細分會讓細的東西縮水，手指只收一半
+		pos[i] = old[i].lerp(old[i] * (1.0 - n * beta) + sum * beta, 0.7)
+	var out := PackedInt32Array()
+	for t in range(0, tris.size(), 3):
+		var c := [tris[t], tris[t + 1], tris[t + 2]]
+		var m := []
+		for e in 3:
+			m.append(middle.get(Vector2i(mini(c[e], c[(e + 1) % 3]), maxi(c[e], c[(e + 1) % 3])), -1))
+		var loop := []
+		for e in 3:
+			loop.append(c[e])
+			if m[e] >= 0:
+				loop.append(m[e])
+		if loop.size() == 6:
+			out.append_array([c[0], m[0], m[2], m[0], c[1], m[1], m[2], m[1], c[2], m[0], m[1], m[2]])
+		elif loop.size() == 3:
+			out.append_array(c)
+		else:                # 邊界：從切出來的點扇形連出去
+			var s: int = loop.find(m.filter(func(x: int) -> bool: return x >= 0)[0])
+			for e in range(1, loop.size() - 1):
+				out.append_array([loop[s], loop[(s + e) % loop.size()], loop[(s + e + 1) % loop.size()]])
+	return out
 
 
 func _normals(pos: PackedVector3Array, index: PackedInt32Array, id: PackedInt32Array) -> PackedVector3Array:

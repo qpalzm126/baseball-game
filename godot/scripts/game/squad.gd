@@ -79,10 +79,12 @@ func _make_team(d: Dictionary) -> Dictionary:
 	for i in 9:
 		var c := Character.new()
 		add_child(c)
+		c.fine = i == PlaySim.C or i == PlaySim.P
 		c.setup("catcher" if i == PlaySim.C else "pitcher", d["colors"], str(d["numbers"][(i + 3) % 9]))
 		team["fielders"].append(c)
 	var b := Character.new()
 	add_child(b)
+	b.fine = true
 	b.setup("batter", d["colors"], str(d["numbers"][0]))
 	team["batter"] = b
 	for k in 3:
@@ -773,15 +775,15 @@ func ball_pos(play: Dictionary, t: float) -> Vector3:
 			var b: Vector3 = th["to"]
 			var hold := fielder(int(th["by"]))
 			if hold.visible:
-				a = hold.hand_pos["r"]
+				a = hold.ball_pos["r"]
 			var taker := fielder(int(th["to_fielder"]))
 			if taker.visible and taker.hand_pos["l"].distance_to(b) < 1.6:
-				b = b.lerp(taker.hand_pos["l"], smoothstep(0.3, 0.9, u))   # 飛進手套，不是飛到壘包正上方
+				b = b.lerp(taker.ball_pos["l"], smoothstep(0.3, 0.9, u))   # 飛進手套，不是飛到壘包正上方
 			var arc := 9.81 * pow(t1 - t0, 2.0) / 8.0 * 4.0 * u * (1.0 - u)
 			return a.lerp(b, u) + Vector3(0, arc * 0.5, 0)
 		holder = th["to_fielder"]
 	var c := fielder(holder)
 	for th in play["throws"]:
 		if th["by"] == holder and t > float(th["t0"]) - 0.3 and t < float(th["t0"]):
-			return c.hand_pos["r"]
-	return c.hand_pos["l"]
+			return c.ball_pos["r"]
+	return c.ball_pos["l"]
