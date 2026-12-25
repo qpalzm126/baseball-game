@@ -19,6 +19,7 @@ const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
 
 const Career := preload("res://scripts/modes/career.gd")
 
+const SMALL_HEIGHT := 608.0
 const ACCENT := Color("f59e0b")
 const DIM := Color(0.72, 0.78, 0.87)
 const BAD := Color("f87171")
@@ -31,6 +32,8 @@ const SPOTS := {"LF": Vector2(0.14, 0.17), "CF": Vector2(0.5, 0.15), "RF": Vecto
 var roster: Roster
 var career: Career             # 特訓要花球探幣
 var _portrait := false
+var _small := false                # 橫拿手機：整頁放大，跟直式一樣一次顯示一邊
+var _single := false               # 一次只顯示陣容或卡片清單其中一邊
 var _root: Control
 var _tab := "field"
 var _picking := false              # 直式：正在看卡片清單
@@ -100,6 +103,24 @@ func _ready() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.theme = theme
 	add_child(_root)
+	get_viewport().size_changed.connect(_on_resized)
+
+
+## 橫拿手機時畫面高度只有幾公分，把整層放大到 SMALL_HEIGHT 高的版面，字才看得清楚。
+func _fit() -> void:
+	var view := get_viewport().get_visible_rect().size
+	_small = not _portrait and view.y > SMALL_HEIGHT and (DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args())
+	_single = _portrait or _small
+	var k := view.y / SMALL_HEIGHT if _small else 1.0
+	scale = Vector2.ONE * k
+	_root.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_root.position = Vector2.ZERO
+	_root.size = view / k
+
+
+func _on_resized() -> void:
+	if visible:
+		_rebuild()
 
 
 func apply_layout(portrait: bool) -> void:
@@ -165,7 +186,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## 直式從卡片清單回陣容，其他情況離開組隊畫面。
 func _back() -> void:
-	if _portrait and _picking:
+	if _single and _picking:
 		_picking = false
 		_rebuild()
 	else:
@@ -241,6 +262,7 @@ func _changed() -> void:
 
 
 func _rebuild() -> void:
+	_fit()
 	if is_instance_valid(_scroll):
 		_scroll_y = _scroll.scroll_vertical
 	for c in _root.get_children():
@@ -253,7 +275,7 @@ func _rebuild() -> void:
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side: String in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 14 if _portrait else 24)
+		margin.add_theme_constant_override("margin_" + side, 14 if _single else 24)
 	_root.add_child(margin)
 	if not _reward.is_empty():
 		margin.add_child(_build_reward())
@@ -261,7 +283,7 @@ func _rebuild() -> void:
 	var page := _vbox(12)
 	margin.add_child(page)
 	_build_header(page)
-	if _portrait:
+	if _single:
 		page.add_child(_build_pool() if _picking else _build_team())
 	else:
 		var body := _hbox(24)
@@ -285,7 +307,7 @@ func _build_header(page: VBoxContainer) -> void:
 	bar.cap = CardRules.COST_CAP
 	bar.custom_minimum_size = Vector2(0, 50)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var back := _button("← 回陣容" if _portrait and _picking else "✓ 完成", _back, not (_portrait and _picking))
+	var back := _button("← 回陣容" if _single and _picking else "✓ 完成", _back, not (_single and _picking))
 	var auto := _button("自動編隊", func() -> void:
 		roster.auto_build()
 		_card = ""
@@ -298,6 +320,7 @@ func _build_header(page: VBoxContainer) -> void:
 	var waiting := roster.clubhouse.invites + int(not roster.clubhouse.story.is_empty())
 	var club := _button("休息室" + (" ●%d" % waiting if waiting > 0 else ""), func() -> void: clubhouse_requested.emit())
 	club.name = "Clubhouse"
+	club.visible = roster.unlocked("clubhouse")
 	if _portrait:
 		var row := _hbox(8)
 		for b: Button in [back, auto, club, free]:
@@ -309,18 +332,37 @@ func _build_header(page: VBoxContainer) -> void:
 	else:
 		var row := _hbox(16)
 		row.add_child(back)
-		row.add_child(_label("我的球隊", 34))
+		if not _small:
+			row.add_child(_label("我的球隊", 34))
 		row.add_child(bar)
 		row.add_child(club)
 		row.add_child(auto)
 		row.add_child(free)
 		page.add_child(row)
 	var problem := roster.problem()
-	var note := _message if _message != "" else ("⚠ " + problem if problem != "" else "可以出賽。點一個位置換人，或點右邊的球員卡看能力" if not _portrait else "點一個位置換人")
+	var note := _message if _message != "" else ("⚠ " + problem if problem != "" else "可以出賽。點一個位置換人，或點右邊的球員卡看能力" if not _single else "點一個位置換人")
 	if problem != "" and _message == "":
 		page.add_child(_label(note, 18, BAD, true))
-	else:
+	elif not _small or _message != "":        # 橫拿手機高度不夠，沒有要緊的事就不佔一行
 		page.add_child(_label(note, 18, ACCENT if _message != "" else DIM, true))
+	var tips := roster.tips(career.coins())
+	if problem == "" and not tips.is_empty() and not (_single and _picking):
+		var tip: Dictionary = tips[0]
+		var go := _button("下一步：%s　▶" % tip["text"], _follow.bind(tip), false, 17)
+		go.name = "Tip"
+		go.add_theme_color_override("font_color", ACCENT.lightened(0.25))
+		page.add_child(go)
+
+
+## 打開提示說的那一頁。
+func _follow(tip: Dictionary) -> void:
+	match tip["kind"]:
+		"story", "invite":
+			clubhouse_requested.emit()
+		"album":
+			album_requested.emit()
+		_:
+			growth_requested.emit(tip["id"])
 
 
 func _build_team() -> Control:
@@ -329,6 +371,8 @@ func _build_team() -> Control:
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var tabs := _hbox(8)
 	for t: String in TABS:
+		if t == "bond" and not roster.unlocked("bond"):
+			continue
 		var text: String = TABS[t]
 		if t == "bond":
 			text += " %d" % roster.growth.bond_list(roster.slots).filter(func(b: Dictionary) -> bool: return b["on"]).size()
@@ -372,7 +416,14 @@ func _slot_view(slot: String, card_size: Vector2) -> CardView:
 func _build_field(col: VBoxContainer) -> void:
 	var map := FieldMap.new()
 	map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(map)
+	var side := _hbox(16)                 # 橫拿手機：投手排在球場右邊
+	if _small:
+		side.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		side.add_child(map)
+		col.add_child(side)
+	else:
+		col.add_child(map)
 	var views := {}
 	for s: String in SPOTS:
 		views[s] = _slot_view(s, CardView.BASE)
@@ -388,6 +439,16 @@ func _build_field(col: VBoxContainer) -> void:
 			v.position = (map.size * SPOTS[s] - sz * 0.5).clamp(Vector2.ZERO, (map.size - sz).max(Vector2.ZERO))
 	map.resized.connect(arrange)
 	arrange.call()
+	if _small:
+		var arms := GridContainer.new()
+		arms.columns = 2
+		arms.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		arms.add_theme_constant_override("h_separation", 10)
+		arms.add_theme_constant_override("v_separation", 10)
+		for s: String in CardRules.PIT_SLOTS:
+			arms.add_child(_slot_view(s, Vector2(118, 153)))
+		side.add_child(arms)
+		return
 	var row := _hbox(10)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var pit_size := Vector2(100, 130) if _portrait else Vector2(112, 146)
@@ -522,7 +583,16 @@ func _build_pool() -> Control:
 	var col := _vbox(10)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(_build_detail())
+	var detail := _build_detail()
+	var outer: Control = col
+	if _small:                            # 橫拿手機：左邊看能力，右邊挑卡
+		outer = _hbox(14)
+		outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		detail.custom_minimum_size = Vector2(470, 0)
+		outer.add_child(detail)
+		outer.add_child(col)
+	else:
+		col.add_child(detail)
 	var filters := _hbox(6)
 	filters.add_child(_button("全部", func() -> void:
 		_league = ""
@@ -531,23 +601,24 @@ func _build_pool() -> Control:
 		filters.add_child(_button(CardRules.Data.LEAGUES[l]["name"], func() -> void:
 			_league = l
 			_rebuild(), _league == l, 17))
-	if _slot == "":
+	if _slot == "" and roster.unlocked("album"):
 		var ready := Roster.Album.claimable(roster).size()
 		var album := _button("圖鑑" + (" ●%d" % ready if ready > 0 else ""), func() -> void: album_requested.emit(), false, 17)
 		album.name = "Album"
 		filters.add_child(album)
-		var add := _button("＋匯入", func() -> void: import_requested.emit(""), false, 17)
-		add.name = "Import"
-		filters.add_child(add)
-	else:
+	elif _slot != "":
 		filters.add_child(_button("只看%s（取消）" % CardRules.SLOT_NAMES[_slot], func() -> void:
 			_slot = ""
 			_rebuild(), true, 17))
+	if _slot == "":
+		var add := _button("＋匯入", func() -> void: import_requested.emit(""), false, 17)
+		add.name = "Import"
+		filters.add_child(add)
 	col.add_child(filters)
 	_scroll = _scroller("Pool")
 	col.add_child(_scroll)
-	var width := 510.0 if _portrait else 700.0
-	var columns := 4 if _portrait else 5
+	var width := 510.0 if _portrait else (_root.size.x - 540.0 if _small else 700.0)
+	var columns := 4 if _portrait else (maxi(4, int(width / 125.0)) if _small else 5)
 	var w := (width - 10.0 * (columns - 1)) / columns
 	var grid := GridContainer.new()
 	grid.columns = columns
@@ -566,7 +637,7 @@ func _build_pool() -> Control:
 			_flipped = false
 			_rebuild())
 		grid.add_child(v)
-	return col
+	return outer
 
 
 ## 清單的內容：選了位置就只列能放的，本職排前面；其餘依 cost 由高到低，還沒收藏到的在最後。
@@ -632,9 +703,9 @@ func _build_detail() -> Control:
 	var info := _info(c)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(info)
-	row.add_child(_radar(c, Vector2(230, 200) if _portrait else Vector2(280, 220), CardRules.card(roster.slots.get(_slot, ""))))
+	row.add_child(_radar(c, Vector2(230, 200) if _single else Vector2(280, 220), CardRules.card(roster.slots.get(_slot, ""))))
 	col.add_child(_actions(c))
-	if roster.usable(_card):
+	if roster.usable(_card) and roster.unlocked("growth"):
 		col.add_child(_growth_button(c))
 	return panel
 
@@ -697,7 +768,7 @@ func _actions(c: Dictionary) -> Control:
 				roster.remove(s)
 			else:
 				roster.place(s, id)
-				if _portrait:
+				if _single:
 					_picking = false
 			_changed(), not here, 17)
 		b.name = "Place" + s
@@ -710,14 +781,14 @@ func _actions(c: Dictionary) -> Control:
 
 func _build_reward() -> Control:
 	var center := CenterContainer.new()
-	var col := _vbox(18)
+	var col := _vbox(10 if _small else 18)
 	center.add_child(col)
-	var title := _label(_reward_title, 26 if _portrait else 38, ACCENT)
+	var title := _label(_reward_title, 26 if _single else 38, ACCENT)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(title)
 	var cards := _hbox(12 if _portrait else 28)
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
-	var w := 160.0 if _portrait else 200.0
+	var w := minf(160.0, (510.0 - 12.0 * (_reward.size() - 1)) / _reward.size()) if _portrait else (140.0 if _small else 200.0)
 	for id: String in _reward:
 		var v := CardView.new(CardRules.card(id), Vector2(w, w * CardView.BASE.y / CardView.BASE.x))
 		v.name = "Reward_" + id
@@ -730,7 +801,7 @@ func _build_reward() -> Control:
 	col.add_child(cards)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _flat(Color(1, 1, 1, 0.06), 12, 16))
-	panel.custom_minimum_size = Vector2(510 if _portrait else 680, 250)
+	panel.custom_minimum_size = Vector2(510 if _portrait else 680, 200 if _small else 250)
 	col.add_child(panel)
 	var c := CardRules.card(_card)
 	if c.is_empty():

@@ -131,8 +131,10 @@ func _build_cards(col: VBoxContainer) -> void:
 			ids = Album.set_cards(s)
 			title = s["name"]
 	col.add_child(label(title, 22, ACCENT))
-	var columns := 4 if _portrait else 5
-	var w := ((500.0 if _portrait else 720.0) - 10.0 * (columns - 1)) / columns
+	# 橫式佔右半邊，寬度跟著畫面走（橫拿手機的版面比較窄）
+	var width := 500.0 if _portrait else _root.size.x * 0.5 - 60.0
+	var columns := 4 if _portrait or width < 600.0 else 5
+	var w := (width - 10.0 * (columns - 1)) / columns
 	var grid := GridContainer.new()
 	grid.columns = columns
 	grid.add_theme_constant_override("h_separation", 10)

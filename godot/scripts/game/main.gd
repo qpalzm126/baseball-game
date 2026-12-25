@@ -40,6 +40,9 @@ const CareerScreen := preload("res://scripts/game/career_screen.gd")
 const LegendScreen := preload("res://scripts/game/legend_screen.gd")
 const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
 const AlbumScreen := preload("res://scripts/game/album_screen.gd")
+const Quotes := preload("res://scripts/cards/quotes.gd")
+const StaffScreen := preload("res://scripts/game/staff_screen.gd")
+const GuideScreen := preload("res://scripts/game/guide_screen.gd")
 const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
 const ImportScreen := preload("res://scripts/game/import_screen.gd")
 const Device := preload("res://scripts/game/device.gd")
@@ -276,6 +279,8 @@ var growth_screen: GrowthScreen
 var clubhouse_screen: ClubhouseScreen
 var import_screen: ImportScreen
 var album_screen: AlbumScreen
+var staff_screen: StaffScreen
+var guide_screen: GuideScreen
 var legend_screen: LegendScreen
 var _offers: Array = []          # 比賽結束後還沒挑的卡
 var _offers_title := ""
@@ -606,7 +611,7 @@ func _ready() -> void:
 	career_screen.opened.connect(menu.set_covered.bind(true))
 	career_screen.closed.connect(_open_main_menu)
 	career_screen.scout_requested.connect(func() -> void:
-		var ids := roster.offers("win", rng)
+		var ids := roster.offers("win", rng).slice(0, Roster.OFFERS_WIN)     # 廟公只管贏球，球探固定三張
 		if ids.is_empty():
 			return
 		_after_card = func() -> void:
@@ -684,6 +689,14 @@ func _ready() -> void:
 	add_child(clubhouse_screen)
 	team_screen.clubhouse_requested.connect(clubhouse_screen.open)
 	clubhouse_screen.closed.connect(team_screen.refresh)
+	staff_screen = StaffScreen.new()
+	staff_screen.setup(roster, career)
+	add_child(staff_screen)
+	clubhouse_screen.staff_requested.connect(staff_screen.open)
+	staff_screen.closed.connect(clubhouse_screen.refresh)
+	guide_screen = GuideScreen.new()
+	add_child(guide_screen)
+	guide_screen.closed.connect(_show_story)
 	menu.set_team(roster)
 	hud.reliever_chosen.connect(_bring_in)
 	hud.pause_pressed.connect(func() -> void:
@@ -738,6 +751,8 @@ func _ready() -> void:
 			import_screen.open()
 			for step in arg.trim_prefix("--import=").split(",", false):
 				import_screen.demo(step)
+	if "--screen=staff" in OS.get_cmdline_user_args():
+		staff_screen.open()
 	if "--screen=clubhouse" in OS.get_cmdline_user_args():
 		clubhouse_screen.open()
 	for arg in OS.get_cmdline_user_args():
@@ -792,6 +807,8 @@ func _apply_layout() -> void:
 	clubhouse_screen.apply_layout(portrait)
 	import_screen.apply_layout(portrait)
 	album_screen.apply_layout(portrait)
+	staff_screen.apply_layout(portrait)
+	guide_screen.apply_layout(portrait)
 	legend_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
@@ -874,7 +891,7 @@ func _season_over(done: SeasonSession) -> void:
 	var before: Dictionary = season.run.duplicate(true)
 	var score := [game.score[GameState.AWAY], game.score[GameState.HOME]]
 	var rep := season.report(score, lines, rng)
-	var coins := WIN_COINS if done.success else LOSS_COINS
+	var coins := roundi(WIN_COINS * roster.staff.mult("win_coins") if done.success else LOSS_COINS * roster.staff.mult("loss_coins"))
 	if done.success:
 		_career("win")
 	var ended := {}
@@ -923,7 +940,7 @@ func _session_over() -> void:
 			_career("tour")
 			if tour.is_boss():
 				_career("clear")
-			career.earn(BOSS_COINS if tour.is_boss() else STAGE_COINS)
+			career.earn(roundi((BOSS_COINS if tour.is_boss() else STAGE_COINS) * roster.staff.mult("win_coins")))
 		tour_screen.show_result(done.result, tour.report(done.result, rng), before)
 	elif done is SeasonSession:
 		_season_over(done)
@@ -3077,7 +3094,7 @@ func _game_over(walkoff: bool) -> void:
 		if not first_win:
 			kicker = "解鎖強敵 Lv %d：更難，獎勵也更多" % (rival + 1)
 	records.save(RECORDS_PATH)
-	var coins := roundi((WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1) * (1.0 + RIVAL_COINS * rival)) + (roster.clubhouse.win_coins() if res > 0 else 0)
+	var coins := roundi((WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1) * (1.0 + RIVAL_COINS * rival) * roster.staff.mult("win_coins" if res > 0 else "loss_coins")) + (roster.clubhouse.win_coins() if res > 0 else 0)
 	career.earn(coins)
 	_career("win", int(res > 0))
 	progress.save()
@@ -3094,7 +3111,7 @@ func _game_over(walkoff: bool) -> void:
 		if recruit:                  # 贏了就能挖角：明星一定在可以挑的卡裡
 			_offers.erase(star)
 			_offers.push_front(star)
-			_offers.resize(mini(_offers.size(), Roster.OFFERS_WIN))
+			_offers.resize(mini(_offers.size(), roster.offers_win()))
 		_offers_title = "挖角成功！%s願意加入，挑一張" % CardRules.card(star)["name"] if recruit else "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
 		menu.set_reward_pending(not _offers.is_empty())
 	_grow(res > 0, true, 1.0 + RIVAL_GROWTH * rival)
@@ -3151,6 +3168,10 @@ func _tally(key: String) -> void:
 		var line: Dictionary = today.get(who, {})
 		line[key] = int(line.get(key, 0)) + 1
 		today[who] = line
+		if role == Role.BAT and key in ["hr", "k"]:
+			_quote.call_deferred(my_hitters[game.current_batter()]["card"], key)     # 等結果的大字先出來
+		elif role == Role.PITCH and key == "k":
+			_quote.call_deferred(_my_pitcher()["card"], "whiff")
 		if role == Role.PITCH:
 			var arm: Dictionary = pitch_lines.get(my_arm, {})
 			arm[key] = int(arm.get(key, 0)) + 1
@@ -3187,8 +3208,11 @@ func _grow(won: bool, full: bool, bonus := 1.0) -> void:
 	if autoplay:
 		return
 	if full:
-		roster.clubhouse.after_match(roster.members(), won, rng)
+		_opened = roster.finish_match(won, rng)
 		_story_due = true
+	var said := roster.staff.comment(won, rng)
+	if not said.is_empty():
+		report["coach"] = said
 	roster.save()
 	_growth_report = report
 	if not victory.active:        # 贏球要先慶祝，等成績單出來再一起看
@@ -3205,10 +3229,17 @@ func _show_growth() -> void:
 
 
 var _story_due := false          # 剛打完比賽，看完成長報告就說故事
+var _opened := {}                # 這場剛開放的系統，說故事之前先介紹
 
 
 func _show_story() -> void:
-	if _story_due:
+	if not _story_due:
+		return
+	if not _opened.is_empty():
+		var step := _opened
+		_opened = {}
+		guide_screen.show_step(step)       # 關掉之後會再回到這裡
+	else:
 		_story_due = false
 		clubhouse_screen.open_story()
 
@@ -3904,6 +3935,18 @@ func _announce_traits() -> void:
 			hud.show_trait(roster, who["card"], t)
 			sfx.play_whoosh()
 			return
+	if bat and not _announced.has("clutch") and ctx["last"] and (game.bases[1] >= 0 or game.bases[2] >= 0) and game.score[GameState.HOME] <= game.score[GameState.AWAY]:
+		_announced["clutch"] = true
+		_quote(who["card"], "clutch")
+
+
+## 球員開口說話（不一定每次都說）。
+func _quote(card: Dictionary, event: String) -> void:
+	if autoplay:
+		return
+	var text := Quotes.pick(card["id"], event, roster.growth.loyal.has(card["id"]), rng)
+	if text != "":
+		hud.show_quote(roster, card, text)
 
 
 ## 投手特殊能力看的局面。
@@ -4294,7 +4337,7 @@ func _update_batter() -> void:
 		if bat.t < BatModel.BLEND_TIME:
 			var f := bat.t / BatModel.BLEND_TIME
 			hands = rest_hands.lerp(bat.hands, f)
-			dir = rest_dir.slerp(bat.dir_at(BatModel.THETA_START), f)
+			dir = BatMesh.turn(rest_dir, bat.dir_at(BatModel.THETA_START), f)
 		else:
 			hands = bat.hands
 			dir = bat.dir_at(th)
@@ -4303,10 +4346,10 @@ func _update_batter() -> void:
 				var wrap_hands := Vector3(body_x + side * 0.05, 1.5, -0.18 + dz)
 				var wrap_dir := Vector3(-side * 0.35, -0.5, 0.8).normalized()
 				hands = hands.lerp(wrap_hands, w)
-				dir = dir.slerp(wrap_dir, w)
+				dir = BatMesh.turn(dir, wrap_dir, w)
 		if gloom > 0.0:   # 三振之後把球棒垂下來
 			hands = hands.lerp(Vector3(body_x + side * 0.12, 0.86, -0.16 + dz), gloom)
-			dir = dir.slerp(Vector3(side * 0.25, -0.95, -0.2).normalized(), gloom)
+			dir = BatMesh.turn(dir, Vector3(side * 0.25, -0.95, -0.2).normalized(), gloom)
 		vis_hands = hands
 		vis_dir = dir
 	else:
@@ -4315,7 +4358,7 @@ func _update_batter() -> void:
 			dir = Vector3(side * 0.25, -0.95, -0.2).normalized()
 		var k := 1.0 - exp(-(14.0 if bunt_pose else 7.0) * get_process_delta_time())
 		vis_hands = vis_hands.lerp(hands, k)
-		vis_dir = vis_dir.slerp(dir, k).normalized()
+		vis_dir = BatMesh.turn(vis_dir, dir, k)
 	bat_node.global_transform = BatMesh.aim(vis_hands, vis_dir)
 
 	var body_swing := clampf(progress / 0.42, 0.0, 1.0)

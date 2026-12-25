@@ -416,6 +416,7 @@ var _career_info := [0, 0]
 ## 任務按鈕上的球探幣和可以領的獎勵數。
 func set_career(coins: int, ready: int) -> void:
 	_career_info = [coins, ready]
+	set_team(_team)          # 球隊按鈕的提示數字也看球探幣
 	if _career_button == null:
 		return
 	if _portrait:
@@ -681,7 +682,8 @@ func set_team(roster: Roster) -> void:
 	if _team == null or _team_button == null:
 		return
 	var problem := _team.problem()
-	_team_button.text = "我的球隊　cost %d / %d" % [_team.cost(), Roster.Rules.COST_CAP] if problem == "" else "我的球隊　⚠ " + problem
+	var tips := _team.tips(_career_info[0]).size()
+	_team_button.text = "我的球隊　cost %d / %d" % [_team.cost(), Roster.Rules.COST_CAP] + ("　●%d" % tips if tips > 0 else "") if problem == "" else "我的球隊　⚠ " + problem
 
 
 func set_records(text: String) -> void:

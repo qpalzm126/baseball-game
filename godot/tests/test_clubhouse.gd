@@ -4,6 +4,7 @@ extends SceneTree
 const Rules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
+const Quotes := preload("res://scripts/cards/quotes.gd")
 const Data := preload("res://scripts/cards/clubhouse_data.gd")
 
 var failures := 0
@@ -13,9 +14,12 @@ var rng := RandomNumberGenerator.new()
 func _init() -> void:
 	rng.seed = 7
 	_test_data()
+	_test_quotes()
 	_test_choose()
 	_test_loyal()
 	_test_flow()
+	_test_tips()
+	_test_guide()
 	_test_save()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
@@ -76,6 +80,18 @@ func _test_data() -> void:
 	expect(Rules.Data.CARDS.all(func(c: Dictionary) -> bool: return Data.PERSONALITIES.has(Data.PERSONALITY_OF.get(c["id"], ""))), "每張卡都有個性")
 
 
+func _test_quotes() -> void:
+	print("比賽中的台詞")
+	var bad := []
+	for p: String in Data.PERSONALITIES:
+		for e: String in Quotes.CHANCE:
+			for l: String in Quotes.LINES.get(p, {}).get(e, [""]):
+				if l == "" or l.length() > 16:      # 特寫放得下兩行
+					bad.append("%s %s %s" % [p, e, l])
+	expect(bad.is_empty(), "每種個性、每種時機都有放得下的台詞 %s" % [bad])
+	expect(Quotes.pick("peng", "hr", false, rng) in Quotes.LINES["shy"]["hr"] and Quotes.pick("peng", "hr", true, rng) in Quotes.LOYAL_HR, "死忠的全壘打台詞不一樣")
+
+
 func _test_choose() -> void:
 	print("選擇")
 	var r := _team()
@@ -118,7 +134,7 @@ func _test_flow() -> void:
 	var worst := 0
 	var twice := false
 	var games_all := 0
-	for g in 300:
+	for g in 400:
 		c.after_match(r.members(), g % 2 == 0, rng)
 		if c.story.is_empty():
 			gap += 1
@@ -135,7 +151,7 @@ func _test_flow() -> void:
 		twice = twice or (out["keep"] != "" and c.keepsakes.count(out["keep"]) > 1)
 		if c.keepsakes.size() == Data.KEEPSAKES.size() and games_all == 0:
 			games_all = g + 1
-	expect(worst <= 1, "最多隔一場就有故事（300 場 %d 則）" % told)
+	expect(worst <= Clubhouse.QUIET_MAX and told < 180, "不會每場都有故事，也不會太久沒有（400 場 %d 則，最久隔 %d 場）" % [told, worst])
 	expect(games_all > 0 and not twice and c.pending.is_empty(), "紀念品 %d 場收齊，不會重複" % games_all)
 	expect(c.invites == Clubhouse.MAX_INVITES, "邀約最多存 %d 次" % Clubhouse.MAX_INVITES)
 	var lead: String = r.members()[0]
@@ -143,6 +159,50 @@ func _test_flow() -> void:
 	expect(not c.invite(lead, r.members(), rng), "故事還沒說完不能再約")
 	c.after_match([], true, rng)
 	expect(true, "沒有陣容也不會壞")
+
+
+func _test_tips() -> void:
+	print("下一步提示")
+	var r := _team()
+	r.played = Roster.Guide.VETERAN
+	expect(r.tips(9999).is_empty(), "剛開始沒有提示")
+	r.clubhouse.invites = 2
+	r.growth.set_mood("peng", -2)
+	for i in 5:
+		r.growth.practice("kao", "bat", i, 99999)
+	var kinds := func(coins: int) -> Array: return r.tips(coins).map(func(t: Dictionary) -> String: return t["kind"])
+	expect(kinds.call(9999) == ["awaken", "invite", "treat"], "覺醒最重要，再來是邀約和雞排 %s" % [kinds.call(9999)])
+	expect(kinds.call(0) == ["invite"], "沒錢就不提要花錢的")
+	r.clubhouse.story = {"id": "cat", "a": "peng", "b": ""}
+	expect(kinds.call(0) == ["story"], "有故事在等時先聽故事")
+
+
+func _test_guide() -> void:
+	print("逐步開放")
+	var r := _team()
+	expect(["growth", "clubhouse", "bond", "album", "staff"].all(func(k: String) -> bool: return not r.unlocked(k)), "新玩家一開始都還沒開放")
+	r.growth.set_mood("peng", -2)
+	expect(r.tips(9999).is_empty(), "還沒開放的系統不提示")
+	var got := []
+	for i in 8:
+		got.append(r.finish_match(true, rng).get("key", ""))
+		if i == 0:
+			expect(r.clubhouse.story.is_empty() and r.clubhouse.invites == 0, "休息室開放前沒有故事")
+		if i == 1:
+			expect(not r.clubhouse.story.is_empty(), "開放的那一場一定有故事")
+	expect(got == ["growth", "clubhouse", "bond", "album", "", "staff", "", ""], "一場最多介紹一個 %s" % [got])
+	r.save("user://guide_test.cfg")
+	var b := Roster.new()
+	b.load_from("user://guide_test.cfg")
+	expect(b.played == 8, "場數有存檔")
+	var f := ConfigFile.new()
+	f.load("user://guide_test.cfg")
+	f.erase_section_key("team", "played")
+	f.save("user://guide_test.cfg")
+	b = Roster.new()
+	b.load_from("user://guide_test.cfg")
+	expect(b.unlocked("staff"), "舊存檔全部開放")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://guide_test.cfg"))
 
 
 func _test_save() -> void:

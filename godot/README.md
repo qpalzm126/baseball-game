@@ -18,7 +18,11 @@
 
 球員會**養成**：上場打什麼就長什麼，每場比賽調子會變，練到一定程度可以**覺醒**第二個特殊能力；特定的人排在一起有**羈絆**加成，一起出賽越多場越強；每位球員都有在你球隊的生涯紀錄，達成里程碑會拿到稱號。贏球會解鎖更高等級的**強敵**，對手更強，球探幣和修煉點也更多。
 
-**休息室**（從「我的球隊」進去）：打完比賽，球員之間會發生小故事，你來決定怎麼回應。每個人有自己的個性（熱血、冷靜、吃貨、迷信、搞笑、害羞），說到心坎裡交情就會加深，踩到地雷調子會下滑。每打完一場可以約一位球員出去；有些故事會有後續，走完會留下紀念品。故事內容都在 `scripts/cards/clubhouse_data.gd`。
+**休息室**（從「我的球隊」進去）：打完比賽，球員之間會發生小故事，你來決定怎麼回應。每個人有自己的個性（熱血、冷靜、吃貨、迷信、搞笑、害羞），說到心坎裡交情就會加深，踩到地雷調子會下滑。每打完一場可以約一位球員出去；有些故事會有後續，走完會留下紀念品。故事內容都在 `scripts/cards/clubhouse_data.gd`。比賽中球員打出全壘打、被三振、三振對手或關鍵打席上場時，也會依個性說話（`scripts/cards/quotes.gd`），聽久了就猜得到他是哪種人。
+
+**教練團**（從休息室進去）：用球探幣聘請雞排店老闆、退休數學老師、廟公這些怪人，最多兩位同時上工。每位都有好處和代價，例如數學老師讓接觸練得快、力量練得慢。資料在 `scripts/cards/staff.gd`。
+
+**逐步開放**：新玩家打完第 1、2、3、4、6 場完整比賽後，依序開放養成、休息室、羈絆、圖鑑、教練團，每次用一頁說明。沒開放的系統照樣在背後累積；沒有場數紀錄的舊存檔直接全部開放。順序和文字在 `scripts/cards/guide.gd`。
 
 **球員圖鑑**（「我的球隊」的卡片清單上方）：每位球員有收藏、出賽、麻吉三個印章，印章越多圖鑑等級越高，上場拿的修煉點也越多；湊齊九組主題組合可以領球探幣。
 
@@ -43,6 +47,16 @@
 - 主選單的「打者」「投手」預設是「依球員」，照卡片的左右打、左右投；想固定用一邊再自己改。
 
 要加卡或改能力只動 `scripts/cards/card_data.gd`，cost 和等級由能力自動算出來。
+
+## 匯入自己的人物
+
+「我的球隊」的球員清單上方按「＋匯入」，把喜歡的人物變成球員卡（最多 12 位）：
+
+- **圖片**（PNG、JPG、WebP）當卡面，可以拖曳和縮放。場上用動漫風的臉，髮型五種，髮色和眼睛可以挑圖片裡的顏色。
+- **3D 模型**（VRM，或有人形骨架的 GLB，40 MB 以內）直接上場，打擊、投球、守備、跑壘都用同一套動作。
+- 選類型（重砲手、安打王、火球投手⋯⋯）和強度，能力和 cost 照一般規則算，也能特訓、修煉、覺醒。
+
+檔案只存在玩家的裝置（`user://imports`，網頁版是瀏覽器的 IndexedDB），不會上傳。遊戲本身不附任何現成的動漫角色。
 
 ## 在 Mac 上執行
 
@@ -141,6 +155,7 @@ scripts/cards/     球員卡，不依賴場景
   card_rules.gd      cost、等級、能力換算成比賽倍率、球隊加成
   growth.gd          球員養成：修煉點與潛力、調子、覺醒的第二能力、羈絆的深度
   bond_data.gd       球員羈絆的資料
+  imports.gd         匯入的人物：能力、存檔檢查、圖片剪裁與取色
   roster.gd          玩家的收藏與陣容、自動編隊、賽後選卡、存檔
 scripts/modes/     特殊模式，不依賴場景
   session.gd         一場特殊比賽的介面：怎麼開局、加哪些倍率、什麼時候算結束（main.gd 只認這個）
@@ -184,6 +199,9 @@ scripts/game/      遊戲層
   sfx.gd             音效合成
   hud.gd             介面
   ball_trail.gd      球的軌跡
+  import_screen.gd   匯入人物的畫面
+  device.gd          選檔案、輸入文字、網頁版缺字時用瀏覽器補字
+  avatar.gd          讀 VRM／GLB，把骨頭對應到遊戲的骨架
   skinned_character.gd  有骨架的球員模型與 IK
   player_parts.gd    頭（臉、頭髮、球帽、頭盔、面罩）與手套的網格
   player_look.gd     每個背號的膚色、髮型、鬍子、體型
@@ -198,6 +216,7 @@ tests/test_growth.gd     球員養成測試
 tests/test_legend.gd     草根傳奇測試與平衡模擬
 tests/test_camera.gd     追球鏡頭測試
 tests/test_poses.gd      球員動作測試
+tests/test_imports.gd    匯入人物測試（make_vrm.gd 用內建的 CC0 人形產生測試用的 VRM）
 tests/test_modes.gd      特殊模式的規則測試
 tests/test_batting.gd    打擊輔助測試
 ```
@@ -213,6 +232,7 @@ godot --headless --path godot -s res://tests/test_legend.gd
 godot --headless --path godot -s res://tests/test_camera.gd
 godot --headless --path godot -s res://tests/test_poses.gd
 godot --headless --path godot -s res://tests/test_modes.gd
+godot --headless --path godot -s res://tests/test_imports.gd
 godot --headless --path godot -s res://tests/test_batting.gd
 ```
 
