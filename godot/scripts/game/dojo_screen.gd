@@ -10,7 +10,7 @@ const Drill := preload("res://scripts/dojo/drill.gd")
 const InkScene := preload("res://scripts/dojo/ink_scene.gd")
 const PictureShader := preload("res://shaders/picture_fade.gdshader")
 const Tourney := Dojo.Tourney
-const Fishing := preload("res://scripts/dojo/drill_fishing.gd")
+const FishArt := preload("res://scripts/dojo/fish_art.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const Rules := Dojo.Roster.Rules
 
@@ -195,6 +195,24 @@ static func _picture(t: Array, id: String) -> void:
 	b.move_child(pic, 0)
 	var words: MarginContainer = b.get_child(1)
 	words.anchor_right = 0.66
+
+
+## 一張圓角的插圖，寬度照欄位、高度照比例。
+static func _framed(id: String, height: float) -> TextureRect:
+	var pic := TextureRect.new()
+	pic.texture = load("res://assets/dojo/%s.webp" % id)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.custom_minimum_size = Vector2(height * pic.texture.get_width() / pic.texture.get_height(), height)
+	pic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var mat := ShaderMaterial.new()
+	mat.shader = PictureShader
+	mat.set_shader_parameter("fade", 0.0)
+	mat.set_shader_parameter("radius", 14.0)
+	pic.material = mat
+	pic.resized.connect(func() -> void: mat.set_shader_parameter("size", pic.size))
+	return pic
 
 
 static func _bar(value: float, color: Color, height := 12.0) -> ProgressBar:
@@ -477,7 +495,7 @@ func _fish_row(f: Dictionary) -> Control:
 	var pic := Control.new()
 	pic.custom_minimum_size = Vector2(92, 62)
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pic.draw.connect(func() -> void: Fishing.paint_fish(pic, pic.size * 0.5, 0.8, f, known))
+	pic.draw.connect(func() -> void: FishArt.paint(pic, pic.size * 0.5, 0.8, f, known))
 	row.add_child(pic)
 	var v := vbox(0)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -520,7 +538,7 @@ func _fishing_result(col: VBoxContainer, o: Dictionary) -> void:
 		var row := hbox(12)
 		var pic := Control.new()
 		pic.custom_minimum_size = Vector2(100, 62)
-		pic.draw.connect(func() -> void: Fishing.paint_fish(pic, pic.size * 0.5, 0.85, f))
+		pic.draw.connect(func() -> void: FishArt.paint(pic, pic.size * 0.5, 0.85, f))
 		row.add_child(pic)
 		var v := vbox(0)
 		v.add_child(label(f["name"] + tag, 22, Dojo.Pond.RANKS[f["rank"]]["color"].lightened(0.2)))
@@ -835,6 +853,7 @@ func _build_result(page: VBoxContainer) -> void:
 	var left := cols[0]
 	col = cols[1]
 	var grade: String = o["grade"]
+	left.add_child(_framed(_game["id"], 150.0 if _portrait else 130.0))
 	left.add_child(label(_game["name"], 24, DIM, false, true))
 	var g := label(grade, 110, {"S": Color("fde047"), "A": Color("fb923c"), "B": Color("60a5fa")}.get(grade, DIM), false, true)
 	g.name = "Grade"
@@ -887,6 +906,7 @@ func _event_tile() -> Control:
 	var color: Color = _event["color"]
 	var t := tile(_go.bind(Page.EVENT), color.darkened(0.4), color.lightened(0.35))
 	(t[0] as Button).name = "Event"
+	_picture(t, "event_" + str(_event["id"]))
 	t[1].add_child(label("奇遇：%s" % _event["name"], 23, Color("fde047")))
 	t[1].add_child(label("回去的路上好像碰到了什麼，去看看", 16, Color(1, 1, 1, 0.85), true))
 	return t[0]
@@ -898,12 +918,17 @@ func _build_event(page: VBoxContainer) -> void:
 	for c in cols:
 		c.alignment = BoxContainer.ALIGNMENT_CENTER
 	var color: Color = _event["color"]
-	var seal := label(_event["seal"], 84, Color.WHITE, false, true)
+	var seal := label(_event["seal"], 36, Color.WHITE, false, true)
 	seal.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	seal.custom_minimum_size = Vector2(150, 150)
-	seal.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	seal.add_theme_stylebox_override("normal", flat(color, 20, 8, color.lightened(0.4)))
-	cols[0].add_child(seal)
+	seal.add_theme_stylebox_override("normal", flat(color, 10, 2, color.lightened(0.4)))
+	seal.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	seal.offset_left = -74
+	seal.offset_top = -74
+	seal.offset_right = -10
+	seal.offset_bottom = -10
+	var scene := _framed("event_" + str(_event["id"]), 330.0 if _portrait else 225.0)
+	scene.add_child(seal)
+	cols[0].add_child(scene)
 	cols[0].add_child(label(_event["name"], 26, color.lightened(0.55), true, true))
 	if _event_out.is_empty():
 		_event_choices(cols[1])

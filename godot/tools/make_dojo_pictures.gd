@@ -6,12 +6,13 @@ extends SceneTree
 const Dojo := preload("res://scripts/dojo/dojo.gd")
 const Art := preload("res://scripts/dojo/dojo_art.gd")
 const Drill := preload("res://scripts/dojo/drill.gd")
+const EventScene := preload("res://tools/dojo_event_scene.gd")
 const SIZE := Vector2i(360, 200)
 
 ## [開始後幾秒拍, 左上角 x, y, 寬]，畫面是 1280 × 720。高度照 SIZE 的比例。
 const SHOTS := {
 	"chop": [0.6, 400, 175, 700], "breath": [0.8, 370, 415, 540], "run": [0.7, 60, 270, 560],
-	"flies": [1.6, 480, 50, 660], "shuriken": [4.0, 330, 300, 700], "dummy": [0.5, 300, 52, 690],
+	"flies": [1.6, 480, 50, 660], "shuriken": [4.0, 230, 210, 880], "dummy": [0.5, 300, 52, 690],
 	"signs": [1.2, 370, 130, 560], "tribulation": [1.6, 330, 270, 640], "fishing": [0.3, 0, 180, 640],
 }
 
@@ -40,15 +41,23 @@ func _init() -> void:
 		await _save(scene[0], Rect2i(0, 0, 1280, 1280 * SIZE.y / SIZE.x))
 		scene[1].queue_free()
 		await process_frame
+	for e: Dictionary in Dojo.Encounter.LIST:
+		var scene := EventScene.new()
+		scene.id = e["id"]
+		root.add_child(scene)
+		scene.set_process(false)
+		await _save("event_" + scene.id, Rect2i(320, 0, 960, 720), Vector2i(400, 300))
+		scene.queue_free()
+		await process_frame
 	quit()
 
 
-func _save(id: String, box: Rect2i) -> void:
+func _save(id: String, box: Rect2i, size := SIZE) -> void:
 	for i in 4:
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image().get_region(box)
-	img.resize(SIZE.x, SIZE.y, Image.INTERPOLATE_LANCZOS)
+	img.resize(size.x, size.y, Image.INTERPOLATE_LANCZOS)
 	img.save_webp("res://assets/dojo/%s.webp" % id, true, 0.86)
 
 

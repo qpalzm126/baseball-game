@@ -137,7 +137,7 @@ static func limb(c: CanvasItem, from: Vector2, to: Vector2, width: float, color:
 ## 戴球帽、穿練功服的小人。at 是腳底，s = 1 時高約 96。
 ## hands：兩隻手的位置（相對於腳底）；feet：兩隻腳；face：1 朝右、-1 朝左；mood：0 平常、1 開心、-1 痛。
 ## 每個部分先畫大一圈的墨線再上色，所以有描邊。
-static func hero(c: CanvasItem, at: Vector2, s: float, hands: Array, feet: Array, face := 1.0, mood := 0, lean := 0.0, sit := false) -> void:
+static func hero(c: CanvasItem, at: Vector2, s: float, hands: Array, feet: Array, face := 1.0, mood := 0, lean := 0.0, sit := false, bun := Color.TRANSPARENT) -> void:
 	var hip := at + Vector2(0, -14 if sit else -28) * s
 	var neck := hip + Vector2(lean, -30) * s
 	var shade := ROBE.darkened(0.17)
@@ -201,6 +201,20 @@ static func hero(c: CanvasItem, at: Vector2, s: float, hands: Array, feet: Array
 		c.draw_arc(head + Vector2(ex, 6) * s, 4 * s, 0.1, PI - 0.1, 8, Color("9f1239"), 2.4 * s)
 	elif mood == 0 and not sit:
 		c.draw_line(head + Vector2(ex - 2, 9) * s, head + Vector2(ex + 2, 9) * s, Color("9f4a3a"), 1.6 * s)
+	if bun.a > 0.0:      # 不戴帽子，梳髮髻
+		c.draw_circle(head + Vector2(-3 * face, -25) * s, 8.5 * s + line, INK)
+		c.draw_circle(head + Vector2(-3 * face, -25) * s, 8.5 * s, bun)
+		c.draw_colored_polygon(_dome(head + Vector2(0, -3) * s, 20 * s + line), INK)
+		c.draw_colored_polygon(_dome(head + Vector2(0, -3) * s, 20 * s), bun)
+		c.draw_arc(head + Vector2(0, -3) * s, 14 * s, PI + 0.5, PI + 1.3, 8, bun.lightened(0.35), 3 * s)
+		c.draw_line(head + Vector2(-9 * face, -19) * s, head + Vector2(4 * face, -21) * s, Color("dc2626"), 3 * s)
+	else:
+		_cap(c, head, s, face)
+	_sleeve(c, neck + Vector2(clampf(hands[1].x, -8.0, 8.0), 5) * s, at + (hands[1] as Vector2) * s, s, ROBE.darkened(0.04))
+
+
+static func _cap(c: CanvasItem, head: Vector2, s: float, face: float) -> void:
+	var line := 2.2 * s
 	# 球帽：帽身、反光、隊徽、帽簷
 	c.draw_colored_polygon(_dome(head + Vector2(0, -3) * s, 20 * s + line), INK)
 	c.draw_line(head + Vector2(2 * face, -4) * s, head + Vector2(31 * face, -2) * s, INK, 5 * s + line * 1.6)
@@ -212,7 +226,6 @@ static func hero(c: CanvasItem, at: Vector2, s: float, hands: Array, feet: Array
 	c.draw_circle(head + Vector2(0, -23.5) * s, 2.2 * s, CAP.darkened(0.3))
 	c.draw_line(head + Vector2(3 * face, -4) * s, head + Vector2(29 * face, -2) * s, CAP.darkened(0.28), 5 * s)
 	c.draw_line(head + Vector2(4 * face, -5.4) * s, head + Vector2(28 * face, -3.4) * s, CAP.lightened(0.15), 1.6 * s)
-	_sleeve(c, neck + Vector2(clampf(hands[1].x, -8.0, 8.0), 5) * s, at + (hands[1] as Vector2) * s, s, ROBE.darkened(0.04))
 
 
 static func _dome(at: Vector2, r: float) -> PackedVector2Array:
@@ -244,29 +257,67 @@ static func run_pose(phase: float) -> Array:
 		[Vector2(24 * a, -maxf(0.0, cos(phase)) * 14.0), Vector2(-24 * a, -maxf(0.0, -cos(phase)) * 14.0)]]
 
 
-## 白鬍子師父。
-static func master(c: CanvasItem, at: Vector2, s: float, step := 0.0) -> void:
-	c.draw_colored_polygon(PackedVector2Array([at + Vector2(-20, 0) * s, at + Vector2(-9, -44) * s, at + Vector2(9, -44) * s, at + Vector2(20, 0) * s]), Color("6d28d9"))
-	c.draw_line(at + Vector2(24, 0) * s, at + Vector2(20 + sin(step) * 3, -62) * s, Color("78552f"), 4 * s)
-	limb(c, at + Vector2(6, -36) * s, at + Vector2(21, -34) * s, 7 * s, Color("7c3aed"))
+## 白鬍子老人，robe 是衣服顏色。at 是腳底，s = 1 時高約 80。
+static func master(c: CanvasItem, at: Vector2, s: float, step := 0.0, robe := Color("6d3fc4"), staff := true) -> void:
+	var skirt := PackedVector2Array([at + Vector2(-20, 0) * s, at + Vector2(-13, -44) * s, at + Vector2(13, -44) * s, at + Vector2(20, 0) * s])
+	if staff:
+		var top := at + Vector2(20 + sin(step) * 3, -64) * s
+		c.draw_line(at + Vector2(24, 0) * s, top, INK, 6 * s)
+		c.draw_line(at + Vector2(24, 0) * s, top, Color("8a6238"), 3.4 * s)
+		c.draw_circle(top, 4 * s, INK)
+		c.draw_circle(top, 2.8 * s, Color("a97b4a"))
+	c.draw_colored_polygon(skirt, robe)
+	c.draw_colored_polygon(PackedVector2Array([skirt[0], skirt[1], at + Vector2(-5, -44) * s, at + Vector2(-9, 0) * s]), robe.darkened(0.25))
+	skirt.append(skirt[0])
+	c.draw_polyline(skirt, INK, 2.2 * s)
+	c.draw_line(at + Vector2(-15, -24) * s, at + Vector2(15, -24) * s, Color("e0a526"), 4 * s)
+	limb(c, at + Vector2(6, -37) * s, at + Vector2(20, -34) * s, 11 * s, INK)
+	limb(c, at + Vector2(6, -37) * s, at + Vector2(18, -34) * s, 8 * s, robe.lightened(0.10))
+	c.draw_circle(at + Vector2(21, -34) * s, 4 * s, SKIN)
 	var head := at + Vector2(0, -56) * s
+	c.draw_circle(head + Vector2(0, -17) * s, 7.6 * s, INK)
+	c.draw_circle(head + Vector2(0, -17) * s, 6 * s, Color("f4f2ee"))
+	c.draw_circle(head, 16.8 * s, INK)
 	c.draw_circle(head, 15 * s, SKIN)
-	c.draw_colored_polygon(PackedVector2Array([head + Vector2(-9, 4) * s, head + Vector2(9, 4) * s, head + Vector2(0, 34) * s]), Color.WHITE)
-	c.draw_circle(head + Vector2(0, -17) * s, 6 * s, Color.WHITE)
+	c.draw_colored_polygon(_dome(head + Vector2(0, -5) * s, 14.6 * s), Color("f4f2ee"))
+	var beard := PackedVector2Array([head + Vector2(-12, 3) * s, head + Vector2(0, 6) * s, head + Vector2(12, 3) * s, head + Vector2(7, 21) * s, head + Vector2(sin(step * 0.5) * 2, 34) * s, head + Vector2(-7, 21) * s])
+	c.draw_colored_polygon(beard, Color("f4f2ee"))
+	beard.append(beard[0])
+	c.draw_polyline(beard, INK, 1.8 * s)
 	for e: float in [-5.0, 5.0]:
-		c.draw_line(head + Vector2(e - 3, -4) * s, head + Vector2(e + 3, -4) * s, Color.WHITE, 3 * s)
-		c.draw_circle(head + Vector2(e, 0) * s, 1.8 * s, INK)
+		c.draw_line(head + Vector2(e - 3, -4) * s, head + Vector2(e + 3, -4) * s, Color("d6d3dc"), 3 * s)
+		c.draw_circle(head + Vector2(e, 0) * s, 1.9 * s, INK)
+	for e: float in [-1.0, 1.0]:
+		ellipse(c, head + Vector2(e * 9, 3) * s, Vector2(2.6, 1.7) * s, Color("ef8a72", 0.5))
 
 
 static func cat(c: CanvasItem, at: Vector2, s: float, clock: float) -> void:
-	var fur := Color("f59e0b")
-	c.draw_arc(at + Vector2(20, -10) * s, 14 * s, -PI * 0.5 + sin(clock * 5.0) * 0.4, PI * 0.5, 10, fur, 6 * s)
+	var fur := Color("f0a13a")
+	var stripe := Color("b86a14")
+	var wag := sin(clock * 5.0) * 0.4
+	c.draw_arc(at + Vector2(20, -10) * s, 14 * s, -PI * 0.5 + wag, PI * 0.5, 12, INK, 9 * s)
+	c.draw_arc(at + Vector2(20, -10) * s, 14 * s, -PI * 0.5 + wag, PI * 0.5, 12, fur, 6 * s)
+	ellipse(c, at + Vector2(0, -14) * s, Vector2(22, 17) * s, INK)
 	ellipse(c, at + Vector2(0, -14) * s, Vector2(20, 15) * s, fur)
+	ellipse(c, at + Vector2(-6, -9) * s, Vector2(10, 9) * s, Color("fdeccb"))
+	for i in 3:
+		c.draw_line(at + Vector2(5 + i * 5, -27 + i * 2) * s, at + Vector2(7 + i * 4, -19 + i * 2) * s, stripe, 2.4 * s)
+	for x: float in [-12.0, -2.0]:
+		ellipse(c, at + Vector2(x, -1) * s, Vector2(6, 4) * s, INK)
+		ellipse(c, at + Vector2(x, -1.4) * s, Vector2(4.6, 2.8) * s, Color("fdeccb"))
 	var head := at + Vector2(-6, -36) * s
 	for e: float in [-1.0, 1.0]:
-		c.draw_colored_polygon(PackedVector2Array([head + Vector2(e * 14, -4) * s, head + Vector2(e * 12, -22) * s, head + Vector2(e * 3, -12) * s]), fur)
+		c.draw_colored_polygon(PackedVector2Array([head + Vector2(e * 16, -3) * s, head + Vector2(e * 14, -25) * s, head + Vector2(e * 1, -12) * s]), INK)
+		c.draw_colored_polygon(PackedVector2Array([head + Vector2(e * 14, -4) * s, head + Vector2(e * 12, -21) * s, head + Vector2(e * 3, -12) * s]), fur)
+		c.draw_colored_polygon(PackedVector2Array([head + Vector2(e * 12, -9) * s, head + Vector2(e * 11, -17) * s, head + Vector2(e * 6, -12) * s]), Color("f7b6a4"))
+	c.draw_circle(head, 16.8 * s, INK)
 	c.draw_circle(head, 15 * s, fur)
+	ellipse(c, head + Vector2(0, 5) * s, Vector2(9, 6.5) * s, Color("fdeccb"))
+	for i in 3:
+		c.draw_line(head + Vector2(-4 + i * 4, -14) * s, head + Vector2(-3 + i * 3, -8) * s, stripe, 2 * s)
 	for e: float in [-5.5, 5.5]:
-		c.draw_circle(head + Vector2(e, -1) * s, 2.4 * s, INK)
-		c.draw_line(head + Vector2(e, 5) * s, head + Vector2(e * 3.6, 7) * s, INK, 1.2 * s)
-	c.draw_circle(head + Vector2(0, 4) * s, 2 * s, Color("9f1239"))
+		ellipse(c, head + Vector2(e, -1) * s, Vector2(2.6, 3.2) * s, INK)
+		c.draw_circle(head + Vector2(e + 0.8, -2.2) * s, 0.9 * s, Color.WHITE)
+		c.draw_line(head + Vector2(e * 1.4, 4) * s, head + Vector2(e * 3.8, 3) * s, INK, 1 * s)
+		c.draw_line(head + Vector2(e * 1.4, 6) * s, head + Vector2(e * 3.7, 8) * s, INK, 1 * s)
+	c.draw_circle(head + Vector2(0, 3) * s, 1.9 * s, Color("9f1239"))

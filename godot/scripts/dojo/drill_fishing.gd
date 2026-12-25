@@ -2,6 +2,7 @@ extends "res://scripts/dojo/drill.gd"
 ## 靈池釣魚：看力道拋竿、等浮標沉下去時提竿，再按住收線、魚衝刺時放開。一次有四竿。
 ## 不計時，釣完四竿就結束；結果的 "fish" 是釣到的魚。
 
+const FishArt := preload("res://scripts/dojo/fish_art.gd")
 const Pond := preload("res://scripts/dojo/pond.gd")
 const CASTS := 4
 const BITE_TIME := 0.85          # 沉下去之後多久內要提竿
@@ -173,46 +174,6 @@ func _fish_at() -> Vector2:
 	return water(power).lerp(rod() + Vector2(90, 40), 1.0 - line) + Vector2(sin(t * 7.0) * 14.0 * (2.0 if dash > 0.0 else 1.0), 0)
 
 
-static func paint_fish(c: CanvasItem, at: Vector2, s: float, f: Dictionary, known := true) -> void:
-	var col: Color = f["color"] if known else Color("334155")
-	var dark := col.darkened(0.25)
-	match int(f["shape"]):
-		1:
-			for i in 9:
-				var u := i / 8.0
-				c.draw_circle(at + Vector2(lerpf(-46, 44, u), sin(u * 7.0) * 7.0) * s, lerpf(12, 4, u) * s, col)
-			c.draw_line(at + Vector2(-34, -10) * s, at + Vector2(20, -12) * s, dark, 4 * s)
-		2:
-			c.draw_colored_polygon(PackedVector2Array([at + Vector2(20, 0) * s, at + Vector2(46, -18) * s, at + Vector2(46, 18) * s]), dark)
-			c.draw_circle(at, 28 * s, col)
-			c.draw_circle(at + Vector2(-4, 9) * s, 16 * s, col.lightened(0.25))
-		3:
-			for i in 6:
-				var a := lerpf(0.1, 2.7, i / 5.0)
-				c.draw_circle(at + Vector2(cos(a) * -26, 14 - sin(a) * 26) * s, lerpf(13, 6, i / 5.0) * s, col.lightened(0.08 * (i % 2)))
-			for y: float in [-14.0, -4.0]:
-				c.draw_line(at + Vector2(-30, 6) * s, at + Vector2(-52, y) * s, dark, 3 * s)
-			c.draw_circle(at + Vector2(-51, 12) * s, 8 * s, dark)
-		4:
-			for i in 6:
-				var x := -22.0 + i * 9.0
-				c.draw_polyline(PackedVector2Array([at + Vector2(x, 6) * s, at + Vector2(x * 1.3, 20) * s, at + Vector2(x * 1.5 + 6, 28) * s]), dark if i % 2 else col, 7 * s)
-			c.draw_circle(at + Vector2(0, -8) * s, 22 * s, col)
-			c.draw_circle(at + Vector2(-8, 4) * s, 6 * s, col.lightened(0.3))
-		_:
-			c.draw_colored_polygon(PackedVector2Array([at + Vector2(24, 0) * s, at + Vector2(48, -17) * s, at + Vector2(48, 17) * s]), dark)
-			c.draw_colored_polygon(PackedVector2Array([at + Vector2(-8, -12) * s, at + Vector2(10, -28) * s, at + Vector2(16, -8) * s]), dark)
-			var body := PackedVector2Array()
-			for i in 20:
-				body.append(at + Vector2.from_angle(TAU * i / 20.0) * Vector2(34, 17) * s)
-			c.draw_colored_polygon(body, col)
-			c.draw_line(at + Vector2(-14, 6) * s, at + Vector2(20, 6) * s, col.lightened(0.35), 4 * s)
-	if known:
-		var eye := at + (Vector2(-46, -3) if int(f["shape"]) == 1 else (Vector2(-28, 2) if int(f["shape"]) == 3 else Vector2(-18, -5))) * s
-		c.draw_circle(eye, 5 * s, Color.WHITE)
-		c.draw_circle(eye + Vector2(-1, 0) * s, 2.6 * s, Color("0f172a"))
-
-
 func _scenery() -> Dictionary:
 	return {"sky_a": Color("ef9f86"), "sky_b": Color("fce9d2"), "sun": Vector3(0.7, 0.2, 30), "sun_color": Color("fff0c4"),
 		"far_color": Color("b09bb0"), "near_color": Color("5d6f86"), "mist": Color("f8dccb"), "hills": 0.42, "rise": 0.20, "seed": 0.65}
@@ -328,7 +289,7 @@ func _paint_catch() -> void:
 	var grow := minf(1.0, clock * 5.0)
 	draw_circle(mid, 116 * grow, Color(0.04, 0.08, 0.14, 0.82))
 	draw_arc(mid, 116 * grow, 0, TAU, 48, rank["color"], 5)
-	paint_fish(self, mid + Vector2(0, -12), 1.5 * grow, f)
+	FishArt.paint(self, mid + Vector2(0, -12), 1.5 * grow, f)
 	write(f["name"], mid + Vector2(0, 54), 26, rank["color"])
 	write("%s　%d 公分" % [rank["name"], hooked["size"]], mid + Vector2(0, 84), 19)
 
