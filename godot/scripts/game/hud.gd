@@ -247,10 +247,8 @@ signal bunt_pressed
 signal special_pressed
 signal pitch_selected(index: int)
 
-const Radar := preload("res://scripts/game/radar.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 var _stamina: StaminaBar
-var _radar: Radar
 var _bullpen_panel: PanelContainer
 var _bullpen_box: VBoxContainer
 const BatButtons := preload("res://scripts/game/bat_buttons.gd")
@@ -361,12 +359,6 @@ func _ready() -> void:
 	_stamina.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stamina.visible = false
 	root.add_child(_stamina)
-	_radar = Radar.new()
-	_radar.size = Vector2(190, 170)
-	_radar.backdrop = true
-	_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_radar.visible = false
-	root.add_child(_radar)
 	_line_holder = CenterContainer.new()
 	_line_holder.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_line_holder.offset_top = 120
@@ -494,6 +486,16 @@ func _ready() -> void:
 	_steal_button.pressed.connect(func() -> void: steal_pressed.emit())
 	_steal_button.visible = false
 	root.add_child(_steal_button)
+
+	_tactics_button = Button.new()
+	_tactics_button.focus_mode = Control.FOCUS_NONE
+	_tactics_button.add_theme_font_size_override("font_size", 20)
+	_tactics_button.pressed.connect(func() -> void:
+		set_tactics(not _tactics)
+		tactics_toggled.emit(_tactics))
+	_tactics_button.visible = false
+	root.add_child(_tactics_button)
+	set_tactics(false)
 
 	_power_button = Button.new()
 	_power_button.focus_mode = Control.FOCUS_NONE
@@ -635,6 +637,12 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_bunt_button.offset_right = -m
 		_bunt_button.offset_top = -92.0
 		_bunt_button.offset_bottom = -40.0
+	# 「戰術」：直式在左邊、猜球的上面；橫式在「專注」的左邊
+	_tactics_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if portrait else Control.PRESET_CENTER_RIGHT)
+	_tactics_button.offset_left = m if portrait else -m - 268.0
+	_tactics_button.offset_right = _tactics_button.offset_left + 130.0
+	_tactics_button.offset_top = -324.0 if portrait else -154.0
+	_tactics_button.offset_bottom = _tactics_button.offset_top + (56.0 if portrait else 52.0)
 	bat_buttons.apply_layout(portrait, touch)
 	_chart.offset_left = -m - 140.0
 	_chart.offset_right = -m
@@ -730,6 +738,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 
 	# 操作說明：觸控裝置只講點畫面怎麼玩
 	_help_label.add_theme_font_size_override("font_size", 16)
+	_help_label.grow_vertical = Control.GROW_DIRECTION_BEGIN      # 字多換成三行時往上長，不會掉出畫面
 	if portrait:
 		_help_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 		_help_label.offset_left = m
@@ -767,8 +776,23 @@ func set_bat_style(style: int) -> void:
 	set_role(_pitching)
 
 
+## 手機上的說明只在每一邊的前幾球出現，會玩了就不佔畫面。
+const HELP_PITCHES := 6
+var _seen := [0, 0]
+
+
+func pitch_seen() -> void:
+	_seen[int(_pitching)] += 1
+	_sync_help()
+
+
+func _sync_help() -> void:
+	_help_label.visible = not _touch or int(_seen[int(_pitching)]) < HELP_PITCHES
+
+
 func set_role(pitching: bool) -> void:
 	_pitching = pitching
+	_sync_help()
 	if _touch:
 		_help_label.text = HELP_PITCH_TOUCH if pitching else (HELP_TIMING % "點一下" if _bat_style == 0 else HELP_BAT_TOUCH)
 	else:
@@ -929,7 +953,8 @@ var _power_on := -1
 
 ## 強力揮棒開關：visible = 現在是玩家打擊，on = 已經開啟。
 func set_power(visible: bool, on: bool) -> void:
-	_power_button.visible = visible
+	_power_button.visible = visible and (tactics_open() or on)
+	_tactics_button.visible = visible and _touch
 	reticle.power = on
 	var keys := "" if _touch or _portrait else "（Q）"
 	_power_button.text = ("強打：開" if on else "強打：關") + keys
@@ -951,11 +976,27 @@ func sync_chart() -> void:
 	_chart.visible = not _chart.pitches.is_empty() and not _portrait and not _hit_panel.visible
 
 
+signal tactics_toggled(open: bool)
+var _tactics_button: Button
+var _tactics := false
+
+
+## 手機上強打、觸擊、猜球平常收在「戰術」裡，畫面才不會一排按鈕；已經開著的會留在畫面上。用鍵盤的裝置全部顯示。
+func tactics_open() -> bool:
+	return _tactics or not _touch
+
+
+func set_tactics(open: bool) -> void:
+	_tactics = open
+	_tactics_button.text = "戰術 ▲" if open else "戰術 ▼"
+	Look.dress(_tactics_button, Look.NEUTRAL)
+
+
 var _bunt_style := -1
 
 
 func set_bunt(visible: bool, on: bool) -> void:
-	_bunt_button.visible = visible
+	_bunt_button.visible = visible and (tactics_open() or on)
 	if _bunt_style == int(on):
 		_bunt_button.text = ("觸擊中" if on else "觸擊") + ("" if _touch or _portrait else "（E）")
 		return
@@ -1119,16 +1160,15 @@ func set_game_mode(on: bool) -> void:
 	_matchup_label.visible = on
 	_stamina.visible = on
 	if not on:
-		_radar.visible = false
 		hide_bullpen()
 	_top_left.visible = not on
 	_sync_settings_visible()
 	set_role(_pitching)
 
 
-## 直式比賽時上方已經有記分板跟對戰資訊，放不下設定，改到暫停選單看。
+## 比賽時左上角已經有記分板跟對戰資訊，設定到暫停選單看就好；練習模式才顯示。
 func _sync_settings_visible() -> void:
-	_settings_label.visible = not (_game and _portrait)
+	_settings_label.visible = not _game
 
 
 ## 投手的氣勢條，集滿會發光。
@@ -1168,7 +1208,6 @@ func set_special(show: bool, value := 0.0, ready := false, armed := false, title
 	if _momentum.visible != show:
 		_momentum.visible = show
 		_momentum.position = _stamina.position + Vector2(0, 21)
-		_radar.position = _stamina.position + Vector2(0, 28 + (21 if show else 0))
 	if _momentum.value != value or _momentum.color != color:
 		_momentum.value = value
 		_momentum.color = color
@@ -1265,19 +1304,12 @@ func set_scoreboard(data: Dictionary, matchup: String) -> void:
 	_stamina.position = _matchup_label.position + Vector2(0, _matchup_label.get_minimum_size().y + 4)
 	if _momentum:
 		_momentum.position = _stamina.position + Vector2(0, 21)
-	_radar.position = _stamina.position + Vector2(0, 28 + (21 if _momentum and _momentum.visible else 0))
 
 
 ## 場上投手的體力，1 = 滿的。
 func set_stamina(value: float) -> void:
 	_stamina.value = value
 	_stamina.queue_redraw()
-
-
-## 自己場上球員的能力雷達圖（打擊時是打者，投球時是投手）。直式沒有空間就不顯示。
-func set_radar(names: Array, stats: Array) -> void:
-	_radar.visible = not _portrait
-	_radar.show_stats(names, stats)
 
 
 ## 畫面上方跳出一行短提示（出局、得分），往上飄後消失。同時跳好幾個會往下排。
