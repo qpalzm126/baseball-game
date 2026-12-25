@@ -158,6 +158,7 @@ func _build_staff() -> Control:
 	var names: Array = roster.staff.active.map(func(id: String) -> String: return roster.staff.coach(id)["name"])
 	var b := button("教練團　%s　▶" % ("、".join(names) if not names.is_empty() else "還沒有人，去聘請"), func() -> void: staff_requested.emit(), false, 18)
 	b.name = "Staff"
+	b.visible = roster.unlocked("staff")
 	return b
 
 

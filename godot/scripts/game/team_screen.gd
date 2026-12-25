@@ -319,6 +319,7 @@ func _build_header(page: VBoxContainer) -> void:
 	var waiting := roster.clubhouse.invites + int(not roster.clubhouse.story.is_empty())
 	var club := _button("休息室" + (" ●%d" % waiting if waiting > 0 else ""), func() -> void: clubhouse_requested.emit())
 	club.name = "Clubhouse"
+	club.visible = roster.unlocked("clubhouse")
 	if _portrait:
 		var row := _hbox(8)
 		for b: Button in [back, auto, club, free]:
@@ -369,6 +370,8 @@ func _build_team() -> Control:
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var tabs := _hbox(8)
 	for t: String in TABS:
+		if t == "bond" and not roster.unlocked("bond"):
+			continue
 		var text: String = TABS[t]
 		if t == "bond":
 			text += " %d" % roster.growth.bond_list(roster.slots).filter(func(b: Dictionary) -> bool: return b["on"]).size()
@@ -597,12 +600,12 @@ func _build_pool() -> Control:
 		filters.add_child(_button(CardRules.Data.LEAGUES[l]["name"], func() -> void:
 			_league = l
 			_rebuild(), _league == l, 17))
-	if _slot == "":
+	if _slot == "" and roster.unlocked("album"):
 		var ready := Roster.Album.claimable(roster).size()
 		var album := _button("圖鑑" + (" ●%d" % ready if ready > 0 else ""), func() -> void: album_requested.emit(), false, 17)
 		album.name = "Album"
 		filters.add_child(album)
-	else:
+	elif _slot != "":
 		filters.add_child(_button("只看%s（取消）" % CardRules.SLOT_NAMES[_slot], func() -> void:
 			_slot = ""
 			_rebuild(), true, 17))
@@ -697,7 +700,7 @@ func _build_detail() -> Control:
 	row.add_child(info)
 	row.add_child(_radar(c, Vector2(230, 200) if _single else Vector2(280, 220), CardRules.card(roster.slots.get(_slot, ""))))
 	col.add_child(_actions(c))
-	if roster.usable(_card):
+	if roster.usable(_card) and roster.unlocked("growth"):
 		col.add_child(_growth_button(c))
 	return panel
 

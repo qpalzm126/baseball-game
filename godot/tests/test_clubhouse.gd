@@ -19,6 +19,7 @@ func _init() -> void:
 	_test_loyal()
 	_test_flow()
 	_test_tips()
+	_test_guide()
 	_test_save()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
@@ -163,6 +164,7 @@ func _test_flow() -> void:
 func _test_tips() -> void:
 	print("下一步提示")
 	var r := _team()
+	r.played = Roster.Guide.VETERAN
 	expect(r.tips(9999).is_empty(), "剛開始沒有提示")
 	r.clubhouse.invites = 2
 	r.growth.set_mood("peng", -2)
@@ -173,6 +175,34 @@ func _test_tips() -> void:
 	expect(kinds.call(0) == ["invite"], "沒錢就不提要花錢的")
 	r.clubhouse.story = {"id": "cat", "a": "peng", "b": ""}
 	expect(kinds.call(0) == ["story"], "有故事在等時先聽故事")
+
+
+func _test_guide() -> void:
+	print("逐步開放")
+	var r := _team()
+	expect(["growth", "clubhouse", "bond", "album", "staff"].all(func(k: String) -> bool: return not r.unlocked(k)), "新玩家一開始都還沒開放")
+	r.growth.set_mood("peng", -2)
+	expect(r.tips(9999).is_empty(), "還沒開放的系統不提示")
+	var got := []
+	for i in 8:
+		got.append(r.finish_match(true, rng).get("key", ""))
+		if i == 0:
+			expect(r.clubhouse.story.is_empty() and r.clubhouse.invites == 0, "休息室開放前沒有故事")
+		if i == 1:
+			expect(not r.clubhouse.story.is_empty(), "開放的那一場一定有故事")
+	expect(got == ["growth", "clubhouse", "bond", "album", "", "staff", "", ""], "一場最多介紹一個 %s" % [got])
+	r.save("user://guide_test.cfg")
+	var b := Roster.new()
+	b.load_from("user://guide_test.cfg")
+	expect(b.played == 8, "場數有存檔")
+	var f := ConfigFile.new()
+	f.load("user://guide_test.cfg")
+	f.erase_section_key("team", "played")
+	f.save("user://guide_test.cfg")
+	b = Roster.new()
+	b.load_from("user://guide_test.cfg")
+	expect(b.unlocked("staff"), "舊存檔全部開放")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://guide_test.cfg"))
 
 
 func _test_save() -> void:

@@ -6,6 +6,7 @@ const Growth := preload("res://scripts/cards/growth.gd")
 const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
 const Album := preload("res://scripts/cards/album.gd")
 const Staff := preload("res://scripts/cards/staff.gd")
+const Guide := preload("res://scripts/cards/guide.gd")
 
 const SAVE_PATH := "user://team.cfg"
 ## 一開始就有的卡：全部 N 卡，加上這幾張。
@@ -29,6 +30,7 @@ var custom: Array = []          # 自創球員卡，包含退休的
 var growth := Growth.new()      # 修煉點、調子、覺醒、羈絆
 var clubhouse := Clubhouse.new(growth)      # 休息室故事、交情、紀念品
 var staff := Staff.new()        # 教練團
+var played := 0                 # 打完幾場完整的比賽，決定開放哪些系統
 var album_claimed: Array = []   # 圖鑑領過的獎勵
 var all_open := false           # 自由模式：不管收藏，所有卡都能用
 var slots := {}                 # BAT_SLOTS + PIT_SLOTS → 卡片 id（"" = 空）
@@ -222,8 +224,32 @@ func move_in_order(i: int, dir: int) -> void:
 
 # ---------------------------------------------------------------- 下一步
 
+## 每種提示屬於哪個系統，還沒開放就不提。
+const TIP_SYSTEM := {"story": "clubhouse", "invite": "clubhouse", "awaken": "growth", "treat": "growth", "album": "album"}
+
+
+## 這個系統開放了沒（Guide.STEPS 的 key）。
+func unlocked(key: String) -> bool:
+	return Guide.unlocked(key, played)
+
+
+## 打完一場完整的比賽：休息室開放後才有故事和邀約，剛開放的那一場一定有一則。回傳剛開放的系統（Guide.STEPS 的一項，可能是空的）。
+func finish_match(won: bool, rng: RandomNumberGenerator) -> Dictionary:
+	played += 1
+	var step := Guide.opened_at(played)
+	if unlocked("clubhouse"):
+		if step.get("key", "") == "clubhouse":
+			clubhouse.quiet = Clubhouse.QUIET_MAX
+		clubhouse.after_match(members(), won, rng)
+	return step
+
+
 ## 現在值得做的事，最重要的排前面：[{"kind"（story、awaken、album、invite、treat）, "id"（球員，可能是空的）, "text"}]。coins：手上的球探幣，付不起的不列。
 func tips(coins: int) -> Array:
+	return _all_tips(coins).filter(func(t: Dictionary) -> bool: return unlocked(TIP_SYSTEM[t["kind"]]))
+
+
+func _all_tips(coins: int) -> Array:
 	var out := []
 	if not clubhouse.story.is_empty():
 		out.append({"kind": "story", "id": clubhouse.story["a"], "text": "%s在休息室等你" % Rules.card(clubhouse.story["a"])["name"]})
@@ -429,6 +455,7 @@ func save(path := SAVE_PATH) -> void:
 	f.set_value("team", "owned", owned.keys())
 	f.set_value("team", "levels", levels)
 	f.set_value("team", "custom", custom)
+	f.set_value("team", "played", played)
 	f.set_value("team", "all_open", all_open)
 	f.set_value("team", "slots", slots)
 	f.set_value("team", "order", order)
@@ -473,6 +500,8 @@ func load_from(path := SAVE_PATH) -> void:
 		if not Rules.card(str(id)).is_empty():
 			levels[str(id)] = int(saved_levels[id])
 	growth.read(f)
+	var games: Variant = f.get_value("team", "played", Guide.VETERAN)
+	played = maxi(0, games) if games is int else Guide.VETERAN
 	clubhouse.read(f)
 	staff.read(f)
 	apply_staff()

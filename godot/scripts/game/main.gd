@@ -42,6 +42,7 @@ const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
 const AlbumScreen := preload("res://scripts/game/album_screen.gd")
 const Quotes := preload("res://scripts/cards/quotes.gd")
 const StaffScreen := preload("res://scripts/game/staff_screen.gd")
+const GuideScreen := preload("res://scripts/game/guide_screen.gd")
 const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
@@ -275,6 +276,7 @@ var growth_screen: GrowthScreen
 var clubhouse_screen: ClubhouseScreen
 var album_screen: AlbumScreen
 var staff_screen: StaffScreen
+var guide_screen: GuideScreen
 var legend_screen: LegendScreen
 var _offers: Array = []          # 比賽結束後還沒挑的卡
 var _offers_title := ""
@@ -682,6 +684,9 @@ func _ready() -> void:
 	add_child(staff_screen)
 	clubhouse_screen.staff_requested.connect(staff_screen.open)
 	staff_screen.closed.connect(clubhouse_screen.refresh)
+	guide_screen = GuideScreen.new()
+	add_child(guide_screen)
+	guide_screen.closed.connect(_show_story)
 	menu.set_team(roster)
 	hud.reliever_chosen.connect(_bring_in)
 	hud.pause_pressed.connect(func() -> void:
@@ -787,6 +792,7 @@ func _apply_layout() -> void:
 	clubhouse_screen.apply_layout(portrait)
 	album_screen.apply_layout(portrait)
 	staff_screen.apply_layout(portrait)
+	guide_screen.apply_layout(portrait)
 	legend_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
@@ -3182,7 +3188,7 @@ func _grow(won: bool, full: bool, bonus := 1.0) -> void:
 	if autoplay:
 		return
 	if full:
-		roster.clubhouse.after_match(roster.members(), won, rng)
+		_opened = roster.finish_match(won, rng)
 		_story_due = true
 	var said := roster.staff.comment(won, rng)
 	if not said.is_empty():
@@ -3203,10 +3209,17 @@ func _show_growth() -> void:
 
 
 var _story_due := false          # 剛打完比賽，看完成長報告就說故事
+var _opened := {}                # 這場剛開放的系統，說故事之前先介紹
 
 
 func _show_story() -> void:
-	if _story_due:
+	if not _story_due:
+		return
+	if not _opened.is_empty():
+		var step := _opened
+		_opened = {}
+		guide_screen.show_step(step)       # 關掉之後會再回到這裡
+	else:
 		_story_due = false
 		clubhouse_screen.open_story()
 
