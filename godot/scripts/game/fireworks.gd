@@ -68,3 +68,33 @@ func _burst() -> void:
 	p.emitting = true
 	burst.emit(p.position.length())
 	get_tree().create_timer(p.lifetime + 0.5, true, false, true).timeout.connect(p.queue_free)
+
+
+## 空中目標被打中的小爆炸。
+func pop(at: Vector3) -> void:
+	var p := CPUParticles3D.new()
+	p.mesh = _mesh
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.amount = 60
+	p.lifetime = 1.2
+	p.spread = 180.0
+	p.initial_velocity_min = 9.0
+	p.initial_velocity_max = 18.0
+	p.gravity = Vector3(0, -9.0, 0)
+	p.scale_amount_min = 0.4
+	p.scale_amount_max = 0.9
+	p.color_initial_ramp = _confetti()
+	add_child(p)
+	p.global_position = at
+	p.emitting = true
+	burst.emit(at.length())
+	get_tree().create_timer(p.lifetime + 0.5, true, false, true).timeout.connect(p.queue_free)
+
+
+static func _confetti() -> Gradient:
+	var g := Gradient.new()
+	g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	g.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75])
+	g.colors = PackedColorArray([COLORS[0], COLORS[1], COLORS[2], COLORS[3]])
+	return g
