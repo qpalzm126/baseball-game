@@ -28,7 +28,6 @@ func setup(p_roster: Roster, p_career: Career) -> void:
 
 func _ready() -> void:
 	super()
-	_cover = 0.985
 	layer = 12                  # 蓋在組隊畫面和各模式的結果畫面上
 
 

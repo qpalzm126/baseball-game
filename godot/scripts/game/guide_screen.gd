@@ -8,7 +8,6 @@ var _step := {}
 
 func _ready() -> void:
 	super()
-	_cover = 0.97
 	layer = 12
 
 
