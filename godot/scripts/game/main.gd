@@ -40,6 +40,7 @@ const CareerScreen := preload("res://scripts/game/career_screen.gd")
 const LegendScreen := preload("res://scripts/game/legend_screen.gd")
 const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
 const AlbumScreen := preload("res://scripts/game/album_screen.gd")
+const Wishes := preload("res://scripts/cards/wishes.gd")
 const Quotes := preload("res://scripts/cards/quotes.gd")
 const StaffScreen := preload("res://scripts/game/staff_screen.gd")
 const PactScreen := preload("res://scripts/game/pact_screen.gd")
@@ -1057,6 +1058,7 @@ func _new_game() -> void:
 	box = {"bat": {}, "pitch": {}}
 	today = {}
 	pitch_lines = {}
+	_make_wish()
 	steal_from = -1
 	pa_new = true
 	recent_pitches.clear()
@@ -3181,8 +3183,42 @@ func _tally(key: String) -> void:
 			var arm: Dictionary = pitch_lines.get(my_arm, {})
 			arm[key] = int(arm.get(key, 0)) + 1
 			pitch_lines[my_arm] = arm
+		_check_wish.call_deferred()
 		var side: Dictionary = box["pitch" if role == Role.PITCH else "bat"]
 		side[key] = int(side.get(key, 0)) + 1
+
+
+var _wish := {}                  # 這場的賽前約定（Wishes.pick），沒有就是空的
+
+
+## 比賽開始時決定誰來許願。只有完整的比賽，而且休息室開放之後才有。
+func _make_wish() -> void:
+	_wish = {}
+	if game == null or autoplay or session is Challenge or not roster.unlocked("clubhouse"):
+		return
+	var own := func(who: Dictionary) -> bool: return not who.get("guest", false)
+	var starter: String = my_pitchers[0]["card"]["id"] if own.call(my_pitchers[0]) else ""
+	_wish = Wishes.pick(my_hitters.filter(own).map(func(h: Dictionary) -> String: return h["card"]["id"]), starter, rng)
+
+
+## 許願的人的本場紀錄。
+func _wish_line() -> Dictionary:
+	if _wish["key"] == "pit":
+		return pitch_lines.get(0, {})
+	for s in 9:
+		if my_hitters[s]["card"]["id"] == _wish["id"]:
+			return today.get(GameState.HOME * 9 + s, {})
+	return {}
+
+
+## 剛好做到約定：當場說一句話。
+func _check_wish() -> void:
+	if _wish.is_empty() or _wish["done"] or not Wishes.reached(_wish, _wish_line()):
+		return
+	_wish["done"] = true
+	var card := CardRules.card(_wish["id"])
+	hud.popup("約定達成！", Color("fbbf24"))
+	hud.show_quote(roster, card, Wishes.thanks(_wish))
 
 
 ## 在自己第 slot 棒的本場紀錄多記一筆（賽後成長用）。
@@ -3191,6 +3227,7 @@ func _note(slot: int, key: String) -> void:
 	var line: Dictionary = today.get(who, {})
 	line[key] = int(line.get(key, 0)) + 1
 	today[who] = line
+	_check_wish.call_deferred()
 
 
 var _growth_report := {}         # 還沒給玩家看的成長報告
@@ -3212,6 +3249,10 @@ func _grow(won: bool, full: bool, bonus := 1.0) -> void:
 	_log("growth %s" % [report])
 	if autoplay:
 		return
+	if not _wish.is_empty():
+		_check_wish()          # 最後一球才做到的，延後的檢查可能還沒跑
+		report["wish"] = Wishes.settle(roster, _wish)
+		_wish = {}
 	if full:
 		_opened = roster.finish_match(won, rng)
 		_story_due = true
@@ -3251,8 +3292,11 @@ func _show_story() -> void:
 
 func _today_text(team: int, slot: int) -> String:
 	var line: Dictionary = today.get(team * 9 + slot, {})
+	var wish := ""
+	if team == GameState.HOME and not _wish.is_empty() and _wish["key"] == "bat" and _wish["id"] == my_hitters[slot]["card"]["id"]:
+		wish = "　♥ 約定%s" % ("達成" if _wish["done"] else "：" + str(_wish["goal"]["name"]))
 	if int(line.get("pa", 0)) == 0:
-		return "本場首打席"
+		return "本場首打席" + wish
 	var parts: Array[String] = ["本場 %d 打數 %d 安打" % [int(line.get("ab", 0)), int(line.get("hits", 0))]]
 	if int(line.get("hr", 0)) > 0:
 		parts.append("%d 轟" % int(line["hr"]))
@@ -3262,7 +3306,7 @@ func _today_text(team: int, slot: int) -> String:
 		parts.append("%d 觸身球" % int(line["hbp"]))
 	if int(line.get("k", 0)) > 0:
 		parts.append("%d 三振" % int(line["k"]))
-	return "、".join(parts)
+	return "、".join(parts) + wish
 
 
 ## 比賽結束畫面上的個人成績。
@@ -3934,6 +3978,10 @@ func _announce_traits() -> void:
 	var turn := "%s %d %s %s" % [key, game.inning, who["card"]["id"], stats["pa"] if bat else 0]
 	if _announced.get("turn", "") != turn:
 		_announced = {"turn": turn}
+	if not _wish.is_empty() and not _wish["told"] and _wish["key"] == key and _wish["id"] == who["card"]["id"]:
+		_wish["told"] = true
+		hud.show_quote(roster, who["card"], Wishes.ask(_wish))
+		return
 	for t: String in who["traits"]:
 		if not _announced.has(t) and CardRules.boosts(key, [t], ctx).any(func(v: int) -> bool: return v > 0):
 			_announced[t] = true

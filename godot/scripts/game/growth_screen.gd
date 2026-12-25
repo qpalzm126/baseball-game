@@ -341,6 +341,8 @@ func _build_report(page: VBoxContainer) -> void:
 		rows.append(panel(label("♥ 羈絆「%s」升到 %d 級！　%s" % [b["bond"]["name"], b["level"], TeamScreen.bond_effect(b["bond"], Growth.BOND_BONUS[int(b["level"]) - 1])], 18, GOOD, true), Color(GOOD, 0.16), 12))
 	for m: Dictionary in _report["milestones"].slice(0, 3):
 		rows.append(panel(label("★ %s　%s，獲得稱號「%s」" % [CardRules.card(m["id"])["name"], m["text"], m["name"]], 18, GROWN, true), Color(GROWN, 0.18), 12))
+	if _report.has("wish"):
+		rows.append(_wish_row(_report["wish"]))
 	var shown := maxi(2, REPORT_ROWS - rows.size())     # 有大消息時少列幾位，一頁放得下
 	for l: Dictionary in players.slice(0, shown):
 		rows.append(_report_row(l))
@@ -359,6 +361,20 @@ func _build_report(page: VBoxContainer) -> void:
 		var t := create_tween()
 		t.tween_interval(0.08 * i)
 		t.tween_property(rows[i], "modulate:a", 1.0, 0.2)
+
+
+## 賽前約定的結果。
+func _wish_row(w: Dictionary) -> Control:
+	var name: String = CardRules.card(w["id"])["name"]
+	if not w["done"]:
+		return panel(label("約定　%s想%s，這次還差一點，下次再來。" % [name, w["name"]], 17, DIM, true), Color(1, 1, 1, 0.05), 12)
+	var got := ["交情 +%d" % w["trust"], "調子上升"]
+	for p: Dictionary in w["points"]:
+		if int(p["gained"]) > 0:
+			got.append("%s %s" % [p["name"], "+%d" % p["ups"] if int(p["ups"]) > 0 else "修煉點 +%d" % p["gained"]])
+	if int(w["level"]) > 0:
+		got.append("成為「%s」" % Roster.Clubhouse.level_name(w["level"]))
+	return panel(label("♥ 約定達成！%s說要%s，真的做到了　%s" % [name, w["name"], "、".join(got)], 18, Color("fb7185"), true), Color(Color("fb7185"), 0.16), 12)
 
 
 func _report_row(l: Dictionary) -> Control:
