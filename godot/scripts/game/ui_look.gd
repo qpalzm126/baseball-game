@@ -77,6 +77,8 @@ static func bar(to: RID, rect: Rect2, value: float, color: Color) -> void:
 
 ## 上下漸層的圓角矩形。
 static func gradient(to: RID, rect: Rect2, r: float, from: Color, until: Color) -> void:
+	if rect.size.x < 1.0 or rect.size.y < 1.0:      # 版面還沒排好
+		return
 	var pts := rounded(rect, r)
 	var colors := PackedColorArray()
 	for p in pts:
