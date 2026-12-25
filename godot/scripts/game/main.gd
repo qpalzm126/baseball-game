@@ -37,6 +37,8 @@ const Tour := preload("res://scripts/modes/tour.gd")
 const TourSession := preload("res://scripts/modes/tour_session.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const CareerScreen := preload("res://scripts/game/career_screen.gd")
+const Dojo := preload("res://scripts/dojo/dojo.gd")
+const DojoScreen := preload("res://scripts/game/dojo_screen.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
 const SeasonScreen := preload("res://scripts/game/season_screen.gd")
@@ -248,6 +250,7 @@ var progress := Progress.new()
 var challenge_screen: ChallengeScreen
 var career: Career
 var career_screen: CareerScreen
+var dojo_screen: DojoScreen
 var tour: Tour
 var tour_screen: TourScreen
 var season: Season
@@ -582,6 +585,12 @@ func _ready() -> void:
 	menu.career_requested.connect(career_screen.open)
 	career_screen.opened.connect(menu.set_covered.bind(true))
 	career_screen.closed.connect(_open_main_menu)
+	dojo_screen = DojoScreen.new()
+	dojo_screen.setup(Dojo.new(progress, career, roster))
+	add_child(dojo_screen)
+	menu.dojo_requested.connect(dojo_screen.open)
+	dojo_screen.opened.connect(menu.set_covered.bind(true))
+	dojo_screen.closed.connect(_open_main_menu)
 	career_screen.scout_requested.connect(func() -> void:
 		var ids := roster.offers("win", rng)
 		if ids.is_empty():
@@ -658,6 +667,8 @@ func _ready() -> void:
 	if "--screen=team" in OS.get_cmdline_user_args():
 		team_screen.open()
 		team_screen.show_card(roster.hitters()[0]["card"]["id"])
+	if "--screen=dojo" in OS.get_cmdline_user_args():
+		dojo_screen.open()
 	if "--screen=career" in OS.get_cmdline_user_args():
 		career_screen.open()
 	if "--screen=tour" in OS.get_cmdline_user_args():
@@ -699,6 +710,7 @@ func _apply_layout() -> void:
 	tour_screen.apply_layout(portrait)
 	season_screen.apply_layout(portrait)
 	career_screen.apply_layout(portrait)
+	dojo_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
 		hud.set_pitch_info(_pitch_prompt(), Color.WHITE)

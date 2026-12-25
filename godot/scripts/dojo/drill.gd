@@ -1,0 +1,283 @@
+extends Control
+## 修煉小遊戲的共用部分：倒數、計時、分數與連擊、飄字、碎片、震動、輸入。
+## 子類別實作 _begin / _step / _press / _release / _drag / _paint，用「單位座標」畫圖：
+## 畫面短邊固定是 540 單位（直式 540×960 左右，橫式 960×540 左右），w、h 是目前的寬高。
+
+signal finished(result: Dictionary)
+signal cue(sound: String, pitch: float)     # 要播的音效，名稱見 dojo_sfx.gd
+
+const Art := preload("res://scripts/dojo/dojo_art.gd")
+const UNIT := 540.0
+const READY := 1.8               # 開始前的倒數
+const OUTRO := 1.1               # 時間到之後停一下再結算
+const GOLD := Color("fbbf24")
+const GOOD := Color("4ade80")
+const BAD := Color("f87171")
+const TOP := 74.0                # 上方計時與分數佔的高度
+
+var level := 0                   # 難度 0–2（渡劫是境界）
+var rng := RandomNumberGenerator.new()
+var duration := 35.0
+var par := 100.0                 # 拿滿分（評價 1.0）需要的分數
+var hint := ""                   # 倒數時顯示的一句操作說明
+
+var t := -READY                  # 遊戲時間，倒數時是負的
+var points := 0.0
+var combo := 0
+var best_combo := 0
+var holding := false
+var pointer := Vector2.ZERO
+var k := 1.0
+var w := UNIT
+var h := 960.0
+
+var _over := false
+var _outro := 0.0
+var _begun := false
+var _shake := 0.0
+var _pops: Array[Dictionary] = []
+var _bits: Array[Dictionary] = []
+var _backdrop: Control
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	clip_contents = true
+	_backdrop = Control.new()
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backdrop.show_behind_parent = true
+	_backdrop.draw.connect(func() -> void:
+		_measure()
+		_backdrop.draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+		_paint_backdrop(_backdrop))
+	add_child(_backdrop)
+	resized.connect(_measure)
+	_measure()
+
+
+func _measure() -> void:
+	k = maxf(minf(size.x, size.y), 1.0) / UNIT
+	w = size.x / k
+	h = size.y / k
+	if _begun:
+		_layout()
+
+
+func _process(delta: float) -> void:
+	advance(minf(delta, 0.05))
+	queue_redraw()
+
+
+## 推進一步。測試也直接呼叫這個，不需要真的等時間過。
+func advance(dt: float) -> void:
+	if not _begun:
+		_begun = true
+		_begin()
+		_layout()
+	_shake = maxf(0.0, _shake - dt * 30.0)
+	for p in _pops:
+		p["age"] += dt
+	_pops = _pops.filter(func(p: Dictionary) -> bool: return p["age"] < 0.9)
+	for b in _bits:
+		b["age"] += dt
+		b["vel"].y += float(b["g"]) * dt
+		b["at"] += b["vel"] * dt
+	_bits = _bits.filter(func(b: Dictionary) -> bool: return b["age"] < b["life"])
+	if _over:
+		_outro += dt
+		if _outro >= OUTRO:
+			_over = false
+			set_process(false)
+			finished.emit(result())
+		return
+	if _outro > 0.0:
+		return
+	var before := t
+	t += dt
+	if t < 0.0:
+		if ceilf(-before / 0.6) != ceilf(-t / 0.6):
+			cue.emit("tick", 1.0)
+		return
+	if before < 0.0:
+		cue.emit("gong", 1.0)
+	_step(dt)
+	if t >= duration:
+		end()
+
+
+func running() -> bool:
+	return t >= 0.0 and not _over and _outro == 0.0
+
+
+func end() -> void:
+	if not _over and _outro == 0.0:
+		_over = true
+		holding = false
+		cue.emit("gong", 0.8)
+
+
+func rating() -> float:
+	return clampf(points / par, 0.0, 1.0)
+
+
+func result() -> Dictionary:
+	return {"score": rating(), "points": roundi(points), "combo": best_combo, "passed": true}
+
+
+# ---------------------------------------------------------------- 子類別實作
+
+func _begin() -> void:
+	pass
+
+
+## 畫面大小改變（轉向）時重新擺位置。
+func _layout() -> void:
+	pass
+
+
+func _step(_dt: float) -> void:
+	pass
+
+
+func _press(_at: Vector2) -> void:
+	pass
+
+
+func _release(_at: Vector2) -> void:
+	pass
+
+
+func _paint() -> void:
+	pass
+
+
+## 不會動的背景，只在大小改變時畫一次。
+func _paint_backdrop(_c: CanvasItem) -> void:
+	pass
+
+
+# ---------------------------------------------------------------- 分數與效果
+
+## 連擊加成：每一連多 4%，最多 +60%。
+func combo_mult() -> float:
+	return 1.0 + minf(combo, 15) * 0.04
+
+
+func hit(base: float, at: Vector2, text := "", color := GOLD) -> void:
+	var got := base * combo_mult()
+	points += got
+	combo += 1
+	best_combo = maxi(best_combo, combo)
+	pop(("%s +%d" % [text, roundi(got)]).strip_edges(), at, color)
+
+
+func miss(at: Vector2, text := "", shake := 6.0) -> void:
+	combo = 0
+	_shake = shake
+	if text != "":
+		pop(text, at, BAD)
+
+
+func pop(text: String, at: Vector2, color := Color.WHITE, font_size := 26.0) -> void:
+	_pops.append({"text": text, "at": at, "color": color, "size": font_size, "age": 0.0})
+
+
+func burst(at: Vector2, color: Color, n := 12, speed := 260.0, dot := 5.0, gravity := 700.0) -> void:
+	for _i in n:
+		_bits.append({"at": at, "vel": Vector2.from_angle(rng.randf() * TAU) * speed * rng.randf_range(0.3, 1.0) + Vector2(0, -speed * 0.4),
+			"color": color, "dot": dot * rng.randf_range(0.6, 1.3), "age": 0.0, "life": rng.randf_range(0.35, 0.75), "g": gravity})
+
+
+# ---------------------------------------------------------------- 輸入
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		touch(event.position / k, event.pressed)
+		accept_event()
+	elif event is InputEventMouseMotion:
+		pointer = event.position / k
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
+		touch(pointer, event.pressed)
+		get_viewport().set_input_as_handled()
+
+
+func touch(at: Vector2, down: bool) -> void:
+	pointer = at
+	var was := holding
+	holding = down
+	if not running():
+		return
+	if down:
+		_press(at)
+	elif was:
+		_release(at)
+
+
+# ---------------------------------------------------------------- 畫面
+
+func _base() -> void:
+	var off := Vector2(sin(_shake * 7.0), cos(_shake * 9.0)) * _shake
+	draw_set_transform(off * k, 0.0, Vector2(k, k))
+
+
+## 之後畫的東西以 at 為原點、轉 angle、放大 s。用完呼叫 _base() 還原。
+func _at(at: Vector2, angle := 0.0, s := Vector2.ONE) -> void:
+	draw_set_transform(at * k, angle, s * k)
+
+
+## 字用實際像素大小畫才會清楚。align：-1 靠左、0 置中、1 靠右，at 是那一側的基線位置。
+func write(text: String, at: Vector2, font_size: float, color := Color.WHITE, align := 0, outline := true) -> void:
+	var font := get_theme_default_font()
+	var fs := maxi(1, int(font_size * k))
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var px := at * k - Vector2(width * (0.5 if align == 0 else (1.0 if align > 0 else 0.0)), 0)
+	draw_set_transform(Vector2.ZERO)
+	if outline:
+		draw_string_outline(font, px, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(2, int(fs * 0.22)), Color(0.04, 0.05, 0.1, color.a * 0.75))
+	draw_string(font, px, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, color)
+	_base()
+
+
+func _draw() -> void:
+	if not _begun:
+		return
+	_base()
+	_paint()
+	_base()
+	for b in _bits:
+		var f: float = 1.0 - b["age"] / b["life"]
+		draw_circle(b["at"], b["dot"] * f, Color(b["color"], f))
+	for p in _pops:
+		var a: float = p["age"] / 0.9
+		var grow := 1.0 + 0.35 * maxf(0.0, 1.0 - a * 6.0)
+		var at: Vector2 = p["at"] + Vector2(0, -46.0 * a)
+		at.x = clampf(at.x, 70.0, w - 70.0)
+		write(p["text"], at, float(p["size"]) * grow, Color(p["color"], 1.0 - a * a))
+	_paint_hud()
+
+
+func _paint_hud() -> void:
+	var left := clampf(1.0 - t / duration, 0.0, 1.0)
+	var bar := Rect2(76, 20, w - 76 - 16, 12)
+	draw_rect(bar, Color(0, 0, 0, 0.4))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * left, bar.size.y)), BAD if left < 0.2 else GOLD)
+	write("%d" % roundi(points), Vector2(76, 62), 28, Color.WHITE, -1)
+	if combo >= 2:
+		write("連擊 %d" % combo, Vector2(w - 16, 62), 24, GOLD, 1)
+	if t < 0.0:
+		write(hint, Vector2(w * 0.5, h * 0.36), 24)
+		var n := ceili(-t / 0.6)
+		var f := fposmod(-t, 0.6) / 0.6
+		write(str(n), Vector2(w * 0.5, h * 0.36 + 100), 70 + 30 * f, GOLD)
+	elif t < 0.5:
+		write("開始！", Vector2(w * 0.5, h * 0.36 + 80), 56, Color(GOLD, 1.0 - t * 2.0))
+	elif _over or _outro > 0.0:
+		write(_end_text(), Vector2(w * 0.5, h * 0.42), 60, GOLD)
+
+
+func _end_text() -> String:
+	return "收功！"

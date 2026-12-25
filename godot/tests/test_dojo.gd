@@ -1,0 +1,260 @@
+extends SceneTree
+## 修煉場的規則與六個小遊戲的測試：讓機器人真的玩完一輪，確認玩得好會拿高分、亂玩和不玩拿低分。
+## 執行：godot --headless --path godot -s res://tests/test_dojo.gd
+
+const Dojo := preload("res://scripts/dojo/dojo.gd")
+const Progress := preload("res://scripts/modes/progress.gd")
+const Career := preload("res://scripts/modes/career.gd")
+const Roster := preload("res://scripts/cards/roster.gd")
+const Drill := preload("res://scripts/dojo/drill.gd")
+const DojoSfx := preload("res://scripts/dojo/dojo_sfx.gd")
+
+const DT := 1.0 / 60.0
+const TEAM_PATH := "user://team.cfg"
+
+var failures := 0
+
+
+func _init() -> void:
+	await process_frame
+	_test_data()
+	_test_rules()
+	_test_sounds()
+	for portrait: bool in [true, false]:
+		_test_drills(Vector2(540, 960) if portrait else Vector2(1600, 900))
+	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
+	quit(1 if failures > 0 else 0)
+
+
+func expect(cond: bool, msg: String) -> void:
+	print(("  ok   " if cond else "  FAIL ") + msg)
+	if not cond:
+		failures += 1
+
+
+func _test_data() -> void:
+	print("data")
+	for key: String in ["bat", "pit"]:
+		var got := Dojo.DRILLS.map(func(d: Dictionary) -> int: return d[key])
+		got.sort()
+		expect(got == [0, 1, 2, 3, 4], "五個小遊戲剛好各練一項 %s 能力" % key)
+	for d: Dictionary in Dojo.DRILLS + [Dojo.TRIBULATION]:
+		expect(load(d["script"]) != null and Dojo.find(d["id"]) == d, "%s 載得到" % d["name"])
+
+
+func _test_rules() -> void:
+	print("rules")
+	# 不要動到玩家真正的存檔：roster.save() 寫固定路徑，先備份
+	var had := FileAccess.file_exists(TEAM_PATH)
+	var backup := FileAccess.get_file_as_bytes(TEAM_PATH) if had else PackedByteArray()
+	var path := "user://test_dojo.cfg"
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var p := Progress.new()
+	p.load_from(path)
+	var career := Career.new(p)
+	var roster := Roster.new()
+	var dojo := Dojo.new(p, career, roster)
+	var chop := Dojo.find("chop")
+	expect(dojo.realm() == 0 and dojo.power() == 0 and not dojo.ready_to_break(), "從凡人開始")
+	expect(dojo.level_open(0) and not dojo.level_open(1), "一開始只有入門難度")
+	expect(is_equal_approx(dojo.bonus("chop", 0, "d1"), 2.0), "今天第一次加倍")
+	var o := dojo.finish(chop, 0, "peng", "bat", 1.0, "d1")
+	expect(o["grade"] == "S" and o["daily"] and o["record"], "滿分是 S、有加倍、是新紀錄")
+	expect(o["growth"]["gained"] == 60 and o["growth"]["ups"] == 1, "滿分加倍給 60 點，力量升一點")
+	expect(o["coins"] == 12 and career.coins() == 12, "拿到球探幣")
+	o = dojo.finish(chop, 0, "peng", "bat", 0.5, "d1")
+	expect(not o["daily"] and not o["record"] and o["growth"]["gained"] == 15, "第二次沒有加倍")
+	expect(dojo.fresh_today("run", "d1") and dojo.fresh_today("chop", "d2"), "每個小遊戲分開算、隔天重新加倍")
+	expect(dojo.finish_tribulation(true)["passed"] == false and dojo.realm() == 0, "修為沒滿不能突破")
+	for _i in 10:
+		dojo.finish(chop, 0, "peng", "bat", 1.0, "d1")
+	expect(dojo.power() == Dojo.REALMS[0]["need"] and dojo.ready_to_break(), "修為累積到滿就停")
+	var f := dojo.finish_tribulation(false)
+	expect(f["lost"] == 12 and dojo.power() == 108 and not dojo.ready_to_break(), "渡劫失敗掉一成修為")
+	dojo.finish(chop, 0, "peng", "bat", 1.0, "d1")
+	var coins := career.coins()
+	f = dojo.finish_tribulation(true)
+	expect(f["passed"] and dojo.realm() == 1 and dojo.power() == 0 and career.coins() == coins + 100, "突破到練氣並拿到獎勵")
+	expect(dojo.level_open(1) and is_equal_approx(dojo.bonus("chop", 1, "d1"), 1.25 * 1.05), "開放進階難度，修煉點多 5%")
+	for _i in 60:
+		o = dojo.finish(chop, 0, "peng", "bat", 1.0, "d1")
+	expect(o["growth"]["max"] and o["coins"] == 22, "練到潛力上限後多給球探幣")
+	p.file.set_value("dojo", "realm", Dojo.REALMS.size() - 1)
+	o = dojo.finish(chop, 2, "peng", "bat", 1.0, "d1")
+	expect(o["power"] == 0 and not dojo.ready_to_break(), "最高境界不再累積修為")
+	expect(["peng", "bat"] in dojo.disciples() and not ["ohtani", "bat"] in dojo.disciples(), "只有收藏到的球員能修煉")
+	roster.owned["ohtani"] = true
+	expect(["ohtani", "bat"] in dojo.disciples() and ["ohtani", "pit"] in dojo.disciples(), "二刀流兩邊都能練")
+	dojo.remember(["ohtani", "pit"])
+	var again := Progress.new()
+	again.load_from(path)
+	expect(Dojo.new(again, Career.new(again), roster).last_disciple() == ["ohtani", "pit"], "記得上次修煉的人")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	if had:
+		FileAccess.open(TEAM_PATH, FileAccess.WRITE).store_buffer(backup)
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEAM_PATH))
+
+
+func _test_sounds() -> void:
+	print("sounds")
+	for n: String in DojoSfx.VOLUME:
+		var s := DojoSfx.make(n)
+		var ok := s.size() > 500
+		for v in s:
+			ok = ok and is_finite(v)
+		expect(ok, "音效 %s" % n)
+
+
+# ---------------------------------------------------------------- 機器人
+
+func _test_drills(view: Vector2) -> void:
+	print("drills %s" % view)
+	for d: Dictionary in Dojo.DRILLS + [Dojo.TRIBULATION]:
+		for level in ([0, 4] if d["id"] == "tribulation" else [0, 2]):
+			var got := {}
+			for skill: String in ["idle", "mash", "ok", "good"]:
+				var sum := 0.0
+				var passed := 0
+				for s in 4:
+					var r := _run(d, level, view, skill, s + 1)
+					sum += r["score"] / 4.0
+					passed += int(r["passed"])
+				got[skill] = [snappedf(sum, 0.01), passed]
+			var line := "%s 難度 %d：%s" % [d["name"], level, got]
+			if d["id"] == "tribulation":
+				expect(got["idle"][1] == 0 and got["good"][1] >= 3, line)
+			else:
+				expect(got["idle"][0] < 0.35 and got["mash"][0] < 0.5 and got["ok"][0] > got["mash"][0] and got["good"][0] >= 0.75, line)
+
+
+func _run(d: Dictionary, level: int, view: Vector2, skill: String, p_seed: int) -> Dictionary:
+	var g: Drill = (load(d["script"]) as GDScript).new()
+	g.level = level
+	g.rng.seed = p_seed
+	get_root().add_child(g)
+	g.set_process(false)
+	g.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	g.size = view
+	g._measure()
+	var out := []
+	g.finished.connect(func(r: Dictionary) -> void: out.append(r))
+	var bot := RandomNumberGenerator.new()
+	bot.seed = p_seed * 77
+	var mem := {"wait": 0.0}
+	var steps := 0
+	while out.is_empty() and steps < 6000:
+		steps += 1
+		g.advance(DT)
+		if g.running():
+			mem["wait"] -= DT
+			if skill == "mash":
+				if mem["wait"] <= 0.0:
+					mem["wait"] = 0.2
+					var at := Vector2(bot.randf_range(20, g.w - 20), bot.randf_range(80, g.h * 0.75))
+					g.touch(at, true)
+					g.touch(at, d["id"] == "tribulation")
+			elif skill != "idle":
+				call("_bot_" + str(d["id"]), g, bot, mem, 1.0 if skill == "good" else 0.45)
+	var g_points := g.points
+	g.free()
+	if "--raw" in OS.get_cmdline_user_args():     # 調 par 用
+		print("    raw %s %d %s %d" % [d["id"], level, skill, g_points])
+	return out[0] if not out.is_empty() else {"score": -1.0, "passed": false}
+
+
+func _bot_chop(g: Drill, bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:
+	if g.wait > 0.0 or g.cat > 0.0 or mem["wait"] > 0.0:
+		return
+	if not mem.has("aim"):
+		mem["aim"] = bot.randfn(0.0, lerpf(0.14, 0.035, skill))
+	if absf(g.needle - g.zone - mem["aim"]) < g.speed() * DT:
+		mem.erase("aim")
+		mem["wait"] = 0.3
+		g.touch(Vector2.ZERO, true)
+		g.touch(Vector2.ZERO, false)
+
+
+func _bot_breath(g: Drill, _bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:
+	if mem["wait"] <= 0.0:
+		mem["wait"] = lerpf(0.5, 0.1, skill)
+		g.touch(Vector2.ZERO, g.y + g.vy * 0.25 < g.center(g.t + 0.2))
+
+
+func _bot_run(g: Drill, bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:
+	if g.alt > 0.0:
+		var pit := false
+		for o: Dictionary in g.things:
+			pit = pit or (o["kind"] == "gap" and o["x"] - g.dist < 10.0 and o["x"] + o["w"] - g.dist > 20.0)
+		if pit and g.vel < -200.0 and g.jumps < 2:
+			g.touch(Vector2.ZERO, true)
+		return
+	g.touch(Vector2.ZERO, false)
+	for o: Dictionary in g.things:
+		if not o["kind"] in ["rock", "gap"] or o.has("seen"):
+			continue
+		var ahead: float = o["x"] - o["w"] * (0.5 if o["kind"] == "rock" else 0.0) - g.dist
+		if ahead > 0.0 and ahead < g.speed() * 0.19:
+			o["seen"] = true
+			if bot.randf() < lerpf(0.4, 0.99, skill):
+				g.touch(Vector2.ZERO, true)
+			return
+
+
+func _bot_flies(g: Drill, bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:
+	if mem["wait"] > 0.0 or g.stun > 0.0:
+		return
+	mem["wait"] = lerpf(1.0, 0.5, skill)
+	var pick := {}
+	for f: Dictionary in g.flies:
+		if f["kind"] != "bee" and g._area().has_point(f["at"]) and (pick.is_empty() or f["kind"] == "gold"):
+			pick = f
+	if not pick.is_empty():
+		var off := Vector2(bot.randfn(0, 1), bot.randfn(0, 1)) * lerpf(45, 16, skill)
+		g.touch(pick["at"] + off, true)
+		g.touch(pick["at"] + off, false)
+
+
+func _bot_shuriken(g: Drill, bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:
+	if mem["wait"] > 0.0:
+		return
+	mem["wait"] = lerpf(1.1, 0.65, skill)
+	for o: Dictionary in g.targets:
+		if o["kind"] == "master" or o["x"] < 60 or o["x"] > g.w - 60:
+			continue
+		var from: Vector2 = g.origin() + Vector2(0, -50)
+		var at: Vector2 = g.spot(o)
+		for _i in 3:
+			at.x = o["x"] + o["v"] * from.distance_to(at) / g.FLY
+		at.x += bot.randfn(0, lerpf(45, 12, skill))
+		var dir := (at - from).normalized()
+		g.touch(g.origin() + dir * 300, true)
+		g.touch(g.origin() + dir * 300, false)
+		return
+
+
+func _bot_tribulation(g: Drill, _bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:
+	if mem["wait"] > 0.0:
+		return
+	mem["wait"] = lerpf(0.4, 0.12, skill)
+	var best := INF
+	var goal: float = g.x
+	for i in 40:
+		var x: float = lerpf(24, g.w - 24, i / 39.0)
+		var bad: float = absf(x - g.x) * 0.002
+		for s: Dictionary in g.strikes:
+			var d := absf(s["x"] - x)
+			if s["in"] > 0.0 and d < s["w"] * 0.5 + 26:
+				bad += 3.0 / (0.3 + s["in"])
+			var way: float = absf(s["x"] - g.x) / g.MOVE
+			if s["in"] > 0.0 and (s["x"] - g.x) * (s["x"] - x) < 0.0 and absf(way - s["in"]) < 0.1:
+				bad += 3.0
+		for b: Dictionary in g.balls:
+			var left: float = (g.floor_y() - 42 - b["at"].y) / b["vel"].y
+			if left > -0.1 and left < 1.0 and absf(b["at"].x + b["vel"].x * left - x) < 60:
+				bad += 4.0
+		if bad < best:
+			best = bad
+			goal = x
+	g.touch(Vector2(goal, g.h * 0.8), true)

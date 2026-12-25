@@ -6,6 +6,7 @@ signal resume_requested
 signal restart_requested
 signal main_menu_requested
 signal team_requested
+signal dojo_requested
 signal career_requested
 signal setting_changed(key: String, value: Variant)
 
@@ -394,6 +395,7 @@ const FEATURED := [
 	[5, "闖關模式", "六關、兩條命，每關挑一個強化", Color("7c3aed")],
 	[4, "挑戰模式", "一分鐘一關的關鍵時刻", Color("b91c1c")],
 	[3, "全壘打大賽", "打中熱氣球和飛碟加分", Color("b45309")],
+	[-2, "修煉場", "劈柴、打坐、夾蒼蠅，練強你的球員", Color("a16207")],
 	[-1, "任務與成就", "", Color("0f766e")],
 ]
 var _career_button: Button
@@ -414,7 +416,7 @@ func set_career(coins: int, ready: int) -> void:
 ## 直接進入特色模式的捷徑：橫式放在右下角，直式排成一列。
 func _build_featured(page: Control, col: VBoxContainer) -> void:
 	var box: BoxContainer = HBoxContainer.new() if _portrait else VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8 if _portrait else 14)
+	box.add_theme_constant_override("separation", 6 if _portrait else 12)
 	if _portrait:
 		col.add_child(box)
 	else:
@@ -431,7 +433,7 @@ func _build_featured(page: Control, col: VBoxContainer) -> void:
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER if _portrait else HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size = Vector2(0, 56) if _portrait else Vector2(400, 88)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 20 if _portrait else 24)
+		b.add_theme_font_size_override("font_size", 18 if _portrait else 24)
 		for st: Array in [["normal", 0.0], ["hover", 0.12], ["pressed", 0.25], ["focus", 0.12]]:
 			var sb := StyleBoxFlat.new()
 			sb.bg_color = Color((f[3] as Color).lightened(st[1]), 0.88)
@@ -439,6 +441,11 @@ func _build_featured(page: Control, col: VBoxContainer) -> void:
 			sb.content_margin_left = 4 if _portrait else 24
 			sb.content_margin_right = 4 if _portrait else 24
 			b.add_theme_stylebox_override(st[0], sb)
+		if int(f[0]) == -2:
+			b.name = "Dojo"
+			b.pressed.connect(func() -> void: dojo_requested.emit())
+			box.add_child(b)
+			continue
 		if int(f[0]) < 0:
 			b.name = "Career"
 			_career_button = b
