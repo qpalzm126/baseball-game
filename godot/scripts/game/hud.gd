@@ -671,26 +671,25 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_settings_label.add_theme_font_size_override("font_size", 18)
 
 	# 球種與球速
-	var pw := 520.0 if portrait else 600.0
-	_pitch_label.offset_left = -pw * 0.5
-	_pitch_label.offset_right = pw * 0.5
 	_pitch_label.offset_top = -150.0 if portrait else -110.0
 	_pitch_label.offset_bottom = _pitch_label.offset_top + 50.0
 	_pitch_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
 	_pitch_label.add_theme_font_size_override("font_size", 28 if portrait else 34)
 
-	# 擊球數據：直式放在上方天空的位置，橫式放在右側
+	# 擊球數據：直式放在下方、按鈕的上面，橫式放在右側
 	if portrait:
 		_hit_panel.anchor_left = 0.0
 		_hit_panel.anchor_right = 1.0
-		_hit_panel.anchor_top = 0.0
-		_hit_panel.anchor_bottom = 0.0
+		_hit_panel.anchor_top = 1.0
+		_hit_panel.anchor_bottom = 1.0
 		_hit_panel.offset_left = m
 		_hit_panel.offset_right = -m
-		_hit_panel.offset_top = 205.0
-		_hit_panel.offset_bottom = 205.0
-		_hit_panel.grow_vertical = Control.GROW_DIRECTION_END
-		_hit_label.add_theme_font_size_override("font_size", 20)
+		_hit_panel.offset_top = -272.0
+		_hit_panel.offset_bottom = -272.0
+		_hit_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_hit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_hit_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_hit_label.add_theme_font_size_override("font_size", 18)
 	else:
 		_hit_panel.anchor_left = 1.0
 		_hit_panel.anchor_right = 1.0
@@ -700,6 +699,9 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_hit_panel.offset_right = -24.0
 		_hit_panel.offset_top = -170.0
 		_hit_panel.offset_bottom = 120.0
+		_hit_panel.grow_vertical = Control.GROW_DIRECTION_END
+		_hit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_hit_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_hit_label.add_theme_font_size_override("font_size", 24)
 
 	# 中央大字
@@ -718,14 +720,12 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_sub_banner.add_theme_font_size_override("font_size", 22 if portrait else 28)
 
 	# 出手時機條
-	var mw := 440.0 if portrait else 520.0
-	_meter.offset_left = -mw * 0.5
-	_meter.offset_right = mw * 0.5
 	_meter.offset_top = -230.0 if portrait else -190.0
 	_meter.offset_bottom = _meter.offset_top + 60.0
+	_place_meter()
 	_timing.offset_left = -190.0
 	_timing.offset_right = 190.0
-	_timing.offset_top = -400.0 if portrait else _meter.offset_top - 20.0    # 直式：放在右下那排按鈕上面
+	_timing.offset_top = -440.0 if portrait else _meter.offset_top - 20.0    # 直式：放在右下那排按鈕上面
 	_timing.offset_bottom = _timing.offset_top + 58.0
 
 	# 球種選單
@@ -793,6 +793,7 @@ func _sync_help() -> void:
 func set_role(pitching: bool) -> void:
 	_pitching = pitching
 	_sync_help()
+	_place_meter()
 	if _touch:
 		_help_label.text = HELP_PITCH_TOUCH if pitching else (HELP_TIMING % "點一下" if _bat_style == 0 else HELP_BAT_TOUCH)
 	else:
@@ -803,6 +804,25 @@ func set_role(pitching: bool) -> void:
 	if not pitching:
 		_meter.visible = false
 		_pitch_menu.visible = false
+
+
+var _pitcher_side := 1.0
+
+
+## 橫式投球時投手站在畫面的右邊（左投在左邊），時機條和提示要讓開，才不會被身體擋住。
+func set_pitcher_side(hand: float) -> void:
+	if hand != _pitcher_side:
+		_pitcher_side = hand
+		_place_meter()
+
+
+func _place_meter() -> void:
+	var mid := 0.0
+	if _pitching and not _portrait:
+		mid = -135.0 if _pitcher_side > 0.0 else 170.0
+	for item: Array in [[_meter, 440.0 if _portrait else 520.0], [_pitch_label, 520.0 if _portrait else 600.0]]:
+		(item[0] as Control).offset_left = mid - float(item[1]) * 0.5
+		(item[0] as Control).offset_right = mid + float(item[1]) * 0.5
 
 
 func set_meter(show: bool, value: float, locked: float, sweet: float) -> void:
@@ -857,7 +877,8 @@ func set_help_visible(on: bool) -> void:
 
 
 func set_pitch_menu_visible(show: bool) -> void:
-	_pitch_menu.visible = show and _pitching
+	# 直式的時機條就在清單的位置，跑的時候清單先收起來
+	_pitch_menu.visible = show and _pitching and not (_portrait and _meter.visible)
 
 
 ## items：球種定義（name / mph / color），selected：目前選的索引。
@@ -1115,13 +1136,24 @@ func set_pitch_info(text: String, color: Color) -> void:
 	_pitch_label.modulate = Color(color.r, color.g, color.b, 1.0).lerp(Color.WHITE, 0.35)
 
 
-## brief：直式全壘打大賽只留初速和距離，才看得到天上的目標。
-func show_hit_info(text: String, brief := false) -> void:
-	if brief and _portrait:
-		var lines := text.split("\n")
-		text = "　　".join([lines[0], lines[3]]) if lines.size() > 3 else text
-	_hit_label.text = text
+## data：speed、angle、field、distance、timing、spot、where，都是寫好的字。
+## 直式只有兩行，放在畫面下方，不蓋住打者資料和球；brief（全壘打大賽）與投球時只留結果，揮棒的細節是給打者看的。
+func show_hit_info(data: Dictionary, brief := false) -> void:
+	var short := brief or _pitching
+	if _portrait:
+		_hit_label.text = "%s　%s　%s　%s" % [data["speed"], data["angle"], data["field"], data["distance"]]
+		if not short:
+			_hit_label.text += "\n時機%s　%s　%s" % [data["timing"], str(data["spot"]).get_slice("（", 0), str(data["where"]).get_slice("（", 0)]
+	else:
+		_hit_label.text = "擊球初速　%s\n仰角　　　%s\n方向　　　%s\n飛行距離　%s" % [data["speed"], data["angle"], data["field"], data["distance"]]
+		if not _pitching:
+			_hit_label.text += "\n時機　　　%s\n擊球點　　%s\n擊中位置　%s" % [data["timing"], data["spot"], data["where"]]
 	_hit_panel.visible = true
+	# 高度照行數長：直式從底邊往上，橫式從上往下
+	if _portrait:
+		_hit_panel.offset_top = _hit_panel.offset_bottom
+	else:
+		_hit_panel.offset_bottom = _hit_panel.offset_top
 
 
 func hide_hit_info() -> void:

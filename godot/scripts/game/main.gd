@@ -3562,7 +3562,8 @@ func _update_hit_panel() -> void:
 		vert = "球的上半部"
 	elif rho > 0.5:
 		vert = "球的下緣"
-	hud.show_hit_info("擊球初速　%.1f mph\n仰角　　　%d°\n方向　　　%s\n飛行距離　%d ft\n時機　　　%s\n擊球點　　%s\n擊中位置　%s" % [ev * MPH, roundi(la), field, roundi(float(hit["carry"]) * FT), timing, spot, vert], kind == GameKind.DERBY)
+	hud.show_hit_info({"speed": "%.1f mph" % (ev * MPH), "angle": "%d°" % roundi(la), "field": field, "distance": "%d ft" % roundi(float(hit["carry"]) * FT),
+		"timing": timing, "spot": spot, "where": vert}, kind == GameKind.DERBY)
 
 
 # ---------------------------------------------------------------- 狀態
@@ -4378,6 +4379,7 @@ func _update_pitch_overlay(r) -> void:
 	var b := cam.unproject_position(c + Vector3(0.07, -0.07, 0))
 	r.rect = Rect2(a, b - a).abs()
 	r.queue_redraw()
+	hud.set_pitcher_side(float(pitcher_hand))
 	hud.set_meter(state == State.WINDUP, meter_value, meter_locked, METER_SWEET)
 	hud.set_pitch_menu_visible(state == State.WAIT or state == State.WINDUP or _can_set_up_pitch())
 
