@@ -636,7 +636,7 @@ func _build_pool() -> Control:
 			_slot = ""
 			_rebuild(), true, 17))
 	if _slot == "":
-		var add := _button("＋匯入", func() -> void: import_requested.emit(""), false, 17)
+		var add := _button("＋捏角色", func() -> void: import_requested.emit(""), false, 17)
 		add.name = "Import"
 		filters.add_child(add)
 	col.add_child(filters)

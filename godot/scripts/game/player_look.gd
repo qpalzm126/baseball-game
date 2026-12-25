@@ -12,20 +12,17 @@ const LEATHERS := [Color("9c5a2a"), Color("c08a4e"), Color("2a2422"), Color("7a2
 static var cast := {}
 
 
-## 匯入的人物：體型由 id 決定，臉、髮型和顏色照卡片的 look。
+## 捏的或匯入的人物：照卡片的 look，沒寫到的（身高、袖套、手套⋯⋯）由 id 決定。
 static func imported(card: Dictionary) -> Dictionary:
 	var out := of(str(card["id"]), int(card["no"]))
 	var look: Dictionary = card["look"]
 	out["beard"] = 0
 	out["eye_black"] = false
 	out["brows"] = 0.8
-	out["skin"] = look["skin"]
-	out["hair_color"] = look["hair_color"]
-	out["eye_color"] = look["eye_color"]
-	out["hair"] = int(look["hair"])
-	out["face"] = int(look.get("face", 1 if out["hair"] == Parts.Hair.SPIKY else 0))
 	out["anime"] = true
 	out["bulk"] = -0.010
+	out["face"] = 1 if int(look["hair"]) in [Parts.Hair.SPIKY, Parts.Hair.CROP] else 0
+	out.merge(look, true)
 	return out
 
 

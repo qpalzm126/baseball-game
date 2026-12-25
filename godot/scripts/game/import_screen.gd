@@ -1,5 +1,5 @@
 extends "res://scripts/game/overlay_screen.gd"
-## 匯入人物的畫面：選圖片或 3D 模型，設定名字、類型和造型，變成一張球員卡。規則在 cards/imports.gd。
+## 捏角色的畫面：挑臉、頭髮、身材，或用自己的圖片、3D 模型，設定名字和類型，變成一張球員卡。規則在 cards/imports.gd。
 
 signal imported(id: String)           # 新增或修改了一位人物
 
@@ -7,6 +7,7 @@ const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const Imports := preload("res://scripts/cards/imports.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
+const Preview := preload("res://scripts/game/look_preview.gd")
 const Portraits := preload("res://scripts/game/portraits.gd")
 const PlayerLook := preload("res://scripts/game/player_look.gd")
 const Avatar := preload("res://scripts/game/avatar.gd")
@@ -15,7 +16,8 @@ const Radar := preload("res://scripts/game/radar.gd")
 
 const PICTURE_BYTES := 20 * 1024 * 1024
 const DRAFT := "draft"                # 還沒按儲存的模型只放在記憶體裡（Avatar 的快取），用這個代號
-const FIELD := "#field"               # 「場上的樣子」那張照片的 id 後綴
+## 編輯頁的分頁：[代號, 名字, 預覽看哪裡]。
+const TABS := [["hair", "頭髮", "head"], ["face", "臉", "head"], ["body", "身材裝備", "body"], ["skill", "能力", "body"], ["file", "圖片模型", "body"]]
 
 var roster: Roster
 var device := Device.new()
@@ -34,7 +36,18 @@ var _removing := ""
 var _scroll: ScrollContainer
 var _scroll_y := 0
 var _card_view: CardView
-var _field_view: TextureRect
+var _preview: Preview
+var _tab := "hair"
+
+
+## 會動的人物，左右拖曳可以轉身。
+class Turntable extends TextureRect:
+	var preview: Preview
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			preview.turn(event.relative.x * 0.012)
+			accept_event()
 
 
 ## 剪裁預覽：拖曳移動圖片。
@@ -72,6 +85,9 @@ func setup(p_roster: Roster) -> void:
 func _ready() -> void:
 	super()
 	add_child(device)
+	_preview = Preview.new()
+	add_child(_preview)
+	closed.connect(_preview.rest)
 	device.file_chosen.connect(_on_file)
 	device.text_entered.connect(_on_name)
 
@@ -162,21 +178,25 @@ func demo(step: String) -> void:
 # ---------------------------------------------------------------- 清單
 
 func _build_home(page: VBoxContainer) -> void:
-	_head(page, "← 返回", "匯入人物")
+	_head(page, "← 返回", "捏角色")
 	var col := _body(page)
-	col.add_child(label("把你喜歡的人物帶進球隊。圖片會變成卡面，場上用你選的髮型和顏色；有 3D 模型（VRM 或 GLB）的話，就直接用模型上場打球。", 18, DIM, true))
-	col.add_child(label("檔案只存在這台裝置，不會上傳，別人也看不到。清除瀏覽器資料會一起刪掉，原始檔案請自己留著。", 16, DIM, true))
+	col.add_child(label("捏一個自己的球員：挑臉、髮型、顏色、身材和能力，排進陣容就能上場。也可以用喜歡的圖片當卡面，或直接用 3D 模型（VRM、GLB）打球。", 18, DIM, true))
+	col.add_child(label("資料只存在這台裝置，不會上傳，別人也看不到。清除瀏覽器資料會一起刪掉，圖片和模型的原始檔請自己留著。", 16, DIM, true))
 	var mine := Imports.cards(roster.custom)
 	var full := mine.size() >= Imports.MAX_CARDS or Imports.free_numbers().is_empty()
-	var add := button("名額滿了，先移除一位" if full else "＋ 匯入新人物", func() -> void:
-		_def = Imports.blank(roster.custom, rng)
-		_start_edit()
-		rebuild(), not full, 24)
-	add.name = "New"
-	add.disabled = full
-	add.custom_minimum_size.y = 64
-	col.add_child(add)
-	col.add_child(label("我匯入的人物　%d / %d" % [mine.size(), Imports.MAX_CARDS], 22, ACCENT))
+	var adds := HFlowContainer.new()
+	adds.add_theme_constant_override("h_separation", 12)
+	adds.add_theme_constant_override("v_separation", 10)
+	col.add_child(adds)
+	for a: Array in [["New", "名額滿了，先移除一位" if full else "＋ 捏一個新角色", "hair", true], ["Import", "＋ 用圖片或 3D 模型", "file", false]]:
+		var add := button(a[1], _create.bind(a[2]), a[3] and not full, 24)
+		add.name = a[0]
+		add.disabled = full
+		add.visible = a[3] or not full
+		add.custom_minimum_size = Vector2(280, 64)
+		add.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		adds.add_child(add)
+	col.add_child(label("我的角色　%d / %d" % [mine.size(), Imports.MAX_CARDS], 22, ACCENT))
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 14)
 	flow.add_theme_constant_override("v_separation", 14)
@@ -205,6 +225,13 @@ func _build_home(page: VBoxContainer) -> void:
 			out.add_theme_color_override("font_color", BAD)
 		box.add_child(out)
 		flow.add_child(box)
+
+
+func _create(tab: String) -> void:
+	_def = Imports.blank(roster.custom, rng)
+	_start_edit()
+	_tab = tab
+	rebuild()
 
 
 func _remove(id: String) -> void:
@@ -238,6 +265,7 @@ func _edit(id: String) -> void:
 
 func _start_edit() -> void:
 	_page = "edit"
+	_tab = "file" if _def.has("model") else "hair"
 	_message = ""
 	_image = null
 	_model = PackedByteArray()
@@ -250,7 +278,7 @@ func _start_edit() -> void:
 func _leave() -> void:
 	_drop_draft()
 	Portraits.forget(_def["id"])
-	Portraits.forget(_def["id"] + FIELD)
+	_preview.rest()
 	_page = "home"
 	_message = ""
 	_scroll_y = 0
@@ -262,10 +290,10 @@ func _drop_draft() -> void:
 	_model = PackedByteArray()
 
 
-## 造型或圖片改了：卡面和場上的照片都重拍。
+## 造型或圖片改了：卡面重拍，旁邊的人物跟著換。
 func _refresh_photos() -> void:
 	Portraits.forget(_def["id"])
-	Portraits.forget(_def["id"] + FIELD)
+	_preview.show_card(Imports.card(_def))
 	if _image:
 		var art := Imports.crop(_image, _zoom, _center)
 		art.generate_mipmaps()
@@ -281,23 +309,16 @@ func _draft_card() -> Dictionary:
 	return c
 
 
-func _field_card() -> Dictionary:
-	var c := _draft_card()
-	c.erase("picture")
-	c["id"] += FIELD
-	return c
-
-
 func _build_edit(page: VBoxContainer) -> void:
-	var head := _head(page, "← 不儲存", "匯入人物")
+	var head := _head(page, "← 不儲存", "捏角色")
 	var ok := button("儲存", _save, true, 22)
 	ok.name = "Save"
 	ok.custom_minimum_size.x = 120
 	head.add_child(ok)
 	if _portrait:
-		var col := _body(page)
-		_build_preview(col)
-		_build_form(col)
+		_build_preview(page)
+		_build_tabs(page)
+		_build_form(_body(page))
 	else:
 		var row := hbox(28)
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -306,33 +327,130 @@ func _build_edit(page: VBoxContainer) -> void:
 		left.custom_minimum_size.x = 470
 		row.add_child(left)
 		_build_preview(left)
-		_build_form(_body(row))
+		var right := vbox(12)
+		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(right)
+		_build_tabs(right)
+		_build_form(_body(right))
 
 
 func _build_preview(col: VBoxContainer) -> void:
 	var c := _draft_card()
-	var row := hbox(16)
-	col.add_child(row)
-	_card_view = CardView.new(c, CardView.BASE * (1.5 if _portrait else 1.75))
-	_card_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(_card_view)
-	var side := vbox(6)
-	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := hbox(12)
+	var side := vbox(8)
 	row.add_child(side)
-	side.add_child(label("場上的樣子", 17, DIM))
-	_field_view = TextureRect.new()
-	_field_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_field_view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_field_view.custom_minimum_size = Vector2(220, 203)
-	side.add_child(_field_view)
-	_show_field("")
-	var s := Portraits.studio()
-	if s and not s.ready_for.is_connected(_show_field):
-		s.ready_for.connect(_show_field)
+	_card_view = CardView.new(c, CardView.BASE * (1.25 if _portrait else 1.5))
+	_card_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	side.add_child(_card_view)
+	if not _def.has("model"):
+		var dice := button("隨機捏一個", _roll, false, 18)
+		dice.name = "Random"
+		side.add_child(dice)
+	var who := Turntable.new()
+	who.preview = _preview
+	who.texture = _preview.get_texture()
+	who.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	who.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	who.custom_minimum_size = Vector2(240, 250)
+	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	who.tooltip_text = "左右拖曳可以轉身"
+	if _portrait:
+		row.add_child(who)
+	else:                              # 橫式：人物放大在上面，卡片在下面
+		who.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		col.add_child(who)
+	col.add_child(row)
+	_preview.frame(TABS[_tab_index()][2])
 	var bat: bool = c.has("bat")
 	var stats: Array = c["bat" if bat else "pit"]
 	var names: Array = CardRules.Data.BAT_STATS if bat else CardRules.Data.PIT_STATS
-	col.add_child(label("%s　cost %d　　%s" % [CardRules.rarity_of(c), CardRules.cost_of(c), "　".join(range(5).map(func(i: int) -> String: return "%s %d" % [names[i], stats[i]]))], 16, DIM, true))
+	var about := label("%s　cost %d　　%s" % [CardRules.rarity_of(c), CardRules.cost_of(c), "　".join(range(5).map(func(i: int) -> String: return "%s %d" % [names[i], stats[i]]))], 16, DIM, true)
+	about.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(col if _portrait else row).add_child(about)
+
+
+func _tab_index() -> int:
+	return TABS.find_custom(func(t: Array) -> bool: return t[0] == _tab)
+
+
+func _build_tabs(col: VBoxContainer) -> void:
+	_build_name(col)
+	var row := hbox(6)
+	for t: Array in TABS:
+		var b := button(t[1], _show_tab.bind(t[0]), t[0] == _tab, 17)
+		b.name = "Tab_" + t[0]
+		b.custom_minimum_size.y = 46
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(b)
+	col.add_child(row)
+
+
+func _show_tab(tab: String) -> void:
+	_tab = tab
+	_scroll = null
+	_scroll_y = 0
+	rebuild()
+
+
+func _roll() -> void:
+	_def["look"] = Imports.random_look(rng)
+	_refresh_photos()
+	_again()
+
+
+func _build_form(col: VBoxContainer) -> void:
+	match _tab:
+		"file":
+			_build_files(col)
+		"skill":
+			_build_skill(col)
+		_:
+			if _def.has("model"):        # 用自己的模型上場，造型選項沒有作用
+				col.add_child(label("上場會直接用你的 3D 模型。到「圖片模型」拿掉模型，就能改用這裡的造型。", 18, DIM, true))
+			else:
+				call("_build_" + _tab, col)
+
+
+func _build_hair(col: VBoxContainer) -> void:
+	_section(col, "髮型", _choices("hair", Imports.HAIRS, true))
+	_section(col, "髮色" + ("（前面幾個是從圖片取的）" if not _colors.is_empty() else ""), _swatches("hair_color", _colors + Imports.HAIR_COLORS))
+	_section(col, "髮尾顏色", _swatches("tip", _colors + Imports.HAIR_COLORS, true))
+
+
+func _build_face(col: VBoxContainer) -> void:
+	_section(col, "臉型", _choices("face", Imports.FACES, true))
+	_look_choices(col, [["jaw", "下巴"], ["eye_size", "眼睛大小"], ["eye_tilt", "眼角"]])
+	_section(col, "眼睛顏色", _swatches("eye_color", _colors + Imports.EYE_COLORS))
+	_look_choices(col, [["brow_tilt", "眉毛"]])
+	_section(col, "膚色", _swatches("skin", Imports.SKINS))
+	_look_choices(col, [["blush", "腮紅"], ["mark", "臉上的記號"], ["glasses", "眼鏡"]])
+
+
+func _build_body(col: VBoxContainer) -> void:
+	_look_choices(col, [["height", "身高"], ["bulk", "體格"], ["sleeves", "袖套"], ["long_pants", "褲子"]])
+	_section(col, "手套顏色", _swatches("leather", Imports.LEATHERS))
+	col.add_child(label("身高和體格只影響外觀，不影響能力。", 15, DIM, true))
+
+
+func _look_choices(col: VBoxContainer, keys: Array) -> void:
+	for k: Array in keys:
+		_section(col, k[1], _choices(k[0], Imports.OPTIONS[k[0]], true))
+
+
+func _build_files(col: VBoxContainer) -> void:
+	var files := hbox(10)
+	for f: Array in [["picture", "選圖片", "換一張圖片", _image != null or _def.has("picture")], ["model", "選 3D 模型", "換 3D 模型", _def.has("model")]]:
+		var kind: String = f[0]
+		var b := button(f[2] if f[3] else f[1], _choose.bind(kind), not f[3] and kind == "picture", 20)
+		b.name = "Pick_" + kind
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		files.add_child(b)
+		if f[3]:
+			var x := button("拿掉", _clear.bind(kind), false, 16)
+			x.name = "Clear_" + kind
+			files.add_child(x)
+	col.add_child(files)
+	col.add_child(label("圖片：PNG、JPG、WebP。模型：VRM，或有人形骨架的 GLB，%d MB 以內。兩種都可以不選。" % (Avatar.MAX_BYTES / 1048576), 15, DIM, true))
 	if _image:
 		var crop := CropBox.new()
 		crop.texture = ImageTexture.create_from_image(_image)
@@ -357,27 +475,7 @@ func _build_preview(col: VBoxContainer) -> void:
 		col.add_child(line)
 
 
-func _show_field(_id: String) -> void:
-	if _page == "edit" and visible and is_instance_valid(_field_view):
-		_field_view.texture = Portraits.photo(_field_card())
-
-
-func _build_form(col: VBoxContainer) -> void:
-	# 檔案
-	var files := hbox(10)
-	for f: Array in [["picture", "選圖片", "換一張圖片", _image != null or _def.has("picture")], ["model", "選 3D 模型", "換 3D 模型", _def.has("model")]]:
-		var kind: String = f[0]
-		var b := button(f[2] if f[3] else f[1], _choose.bind(kind), not f[3] and kind == "picture", 20)
-		b.name = "Pick_" + kind
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		files.add_child(b)
-		if f[3]:
-			var x := button("拿掉", _clear.bind(kind), false, 16)
-			x.name = "Clear_" + kind
-			files.add_child(x)
-	col.add_child(files)
-	col.add_child(label("圖片：PNG、JPG、WebP。模型：VRM，或有人形骨架的 GLB，%d MB 以內。兩種都可以不選，只選造型。" % (Avatar.MAX_BYTES / 1048576), 15, DIM, true))
-	# 名字
+func _build_name(col: VBoxContainer) -> void:
 	var who := hbox(10)
 	if Device.on_web():
 		var b := button(_def["name"] if _def["name"] != "" else "點這裡取名字", func() -> void: device.ask_text("人物的名字（最多 %d 個字）" % Imports.NAME_LENGTH, _def["name"]), _def["name"] == "", 22)
@@ -401,7 +499,9 @@ func _build_form(col: VBoxContainer) -> void:
 	who.add_child(label("#%d" % _def["no"], 24))
 	who.add_child(button("＋", _step_number.bind(1)))
 	col.add_child(who)
-	# 能力
+
+
+func _build_skill(col: VBoxContainer) -> void:
 	var bat: bool = Imports.TYPES[_def["build"]]["key"] == "bat"
 	_section(col, "類型", _choices("build", Imports.TYPES.keys().map(func(k: String) -> Array: return [k, Imports.TYPES[k]["name"]])))
 	_section(col, "強度（越強 cost 越高）", _choices("tier", Imports.TIERS.keys().map(func(k: String) -> Array: return [k, "%s %s" % [k, Imports.TIERS[k][0]]])))
@@ -411,15 +511,6 @@ func _build_form(col: VBoxContainer) -> void:
 	if bat:
 		_section(col, "守備位置", _choices("pos", CardRules.FIELD_SLOTS.map(func(s: String) -> Array: return [s, CardRules.SLOT_NAMES[s]])))
 	_section(col, "聯盟（湊球隊加成用）", _choices("league", CardRules.Data.LEAGUES.keys().map(func(k: String) -> Array: return [k, CardRules.Data.LEAGUES[k]["name"]])))
-	# 造型
-	if _def.has("model"):
-		col.add_child(label("上場會直接用你的 3D 模型。拿掉模型就能改用下面的造型。", 16, DIM, true))
-		return
-	_section(col, "髮型", _choices("hair", Imports.HAIRS, true))
-	_section(col, "臉型", _choices("face", Imports.FACES, true))
-	_section(col, "髮色" + ("（前面幾個是從圖片取的）" if not _colors.is_empty() else ""), _swatches("hair_color", _colors + Imports.HAIR_COLORS))
-	_section(col, "眼睛", _swatches("eye_color", _colors + Imports.EYE_COLORS))
-	_section(col, "膚色", _swatches("skin", Imports.SKINS))
 
 
 func _section(col: VBoxContainer, title: String, content: Control) -> void:
@@ -437,7 +528,7 @@ static func _flow() -> HFlowContainer:
 ## 一排選項，options：[[值, 文字], …]。look 為 true 時改的是造型。
 func _choices(key: String, options: Array, look := false) -> HFlowContainer:
 	var row := _flow()
-	var now: Variant = _def["look"].get(key, PlayerLook.imported(_def)[key]) if look else _def[key]
+	var now: Variant = _def["look"].get(key, PlayerLook.imported(_def).get(key, Imports.DEFAULTS.get(key))) if look else _def[key]
 	for o: Array in options:
 		var b := button(o[1], _pick.bind(key, o[0], look), now == o[0], 18)
 		b.name = "%s_%s" % [key, o[0]]
@@ -447,11 +538,19 @@ func _choices(key: String, options: Array, look := false) -> HFlowContainer:
 	return row
 
 
-func _swatches(key: String, colors: Array) -> HFlowContainer:
+## optional：可以不選顏色。
+func _swatches(key: String, colors: Array, optional := false) -> HFlowContainer:
 	var row := _flow()
+	var now: Variant = _def["look"].get(key, PlayerLook.imported(_def).get(key))
+	if optional:
+		var none := button("沒有", _pick.bind(key, null, true), now == null, 18)
+		none.name = key + "_none"
+		none.custom_minimum_size = Vector2(76, 46)
+		none.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(none)
 	for i in colors.size():
 		var c: Color = colors[i]
-		var on: bool = (_def["look"][key] as Color).is_equal_approx(c)
+		var on: bool = now is Color and c.is_equal_approx(now)
 		var b := button("", _pick.bind(key, c, true))
 		b.name = "%s_%d" % [key, i]
 		b.custom_minimum_size = Vector2(50, 46)
@@ -463,7 +562,9 @@ func _swatches(key: String, colors: Array) -> HFlowContainer:
 
 
 func _pick(key: String, value: Variant, look: bool) -> void:
-	if look:
+	if look and value == null:
+		_def["look"].erase(key)
+	elif look:
 		_def["look"][key] = value
 	else:
 		_def[key] = value
@@ -581,7 +682,6 @@ func _save() -> void:
 	roster.save()
 	device.keep_files()
 	Portraits.forget(id)
-	Portraits.forget(id + FIELD)
 	_page = "home"
 	_image = null
 	_scroll_y = 0

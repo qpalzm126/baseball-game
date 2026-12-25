@@ -16,6 +16,7 @@ const HEAD_SHADER := preload("res://shaders/player_head.gdshader")
 const ATLAS := preload("res://assets/characters/uniform_atlas.png")
 const FOLDS := preload("res://assets/characters/cloth_folds.png")
 const Parts := preload("res://scripts/game/player_parts.gd")
+const Eyewear := preload("res://scripts/game/eyewear.gd")
 const Look := preload("res://scripts/game/player_look.gd")
 const Poses := preload("res://scripts/game/poses.gd")
 const Avatar := preload("res://scripts/game/avatar.gd")
@@ -84,6 +85,7 @@ var _head: MeshInstance3D
 var _head_mat: ShaderMaterial
 var _face: MeshInstance3D            # 動漫臉，匯入的人物才有
 var _hair: MeshInstance3D
+var _glasses: MeshInstance3D
 var _anime_mat: ShaderMaterial
 var _blink := 0.0
 var blinks := true           # 拍照時關掉，才不會剛好閉眼
@@ -706,10 +708,13 @@ func _refresh_head() -> void:
 		_anime_mat.set_shader_parameter("strands", load(ANIME + "hair.png"))
 		_face = _add_anime_part()
 		_hair = _add_anime_part()
+		_glasses = _add_anime_part()
+		_glasses.material_override = Eyewear.material()
 	if _face == null:
 		return
 	_face.visible = anime
 	_hair.visible = anime
+	_glasses.visible = anime
 	if not anime:
 		return
 	var face: String = ANIME_FACES[_look["face"]]
@@ -718,6 +723,11 @@ func _refresh_head() -> void:
 	_anime_mat.set_shader_parameter("face", load(ANIME + face + ".png"))
 	for key: String in ["skin", "hair_color", "eye_color"]:
 		_anime_mat.set_shader_parameter(key.trim_suffix("_color") if key == "hair_color" else key, _look[key])
+	for key: String in ["eye_size", "eye_tilt", "brow_tilt", "jaw", "blush", "mark"]:
+		_anime_mat.set_shader_parameter(key, _look.get(key, 0))
+	_anime_mat.set_shader_parameter("brow_drop", [0.021, 0.009][_look["face"]])
+	_anime_mat.set_shader_parameter("tip", _look.get("tip", Color.TRANSPARENT))
+	_glasses.mesh = Eyewear.mesh(_look.get("glasses", Eyewear.Kind.NONE))
 	_show_mood()
 
 

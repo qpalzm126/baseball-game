@@ -1,9 +1,9 @@
 extends RefCounted
-## 玩家自己匯入的人物：圖片和 3D 模型存在這台裝置上（user://imports），卡片本身跟自創球員一樣放在 Roster.custom。
+## 玩家自己捏的或匯入的人物：圖片和 3D 模型存在這台裝置上（user://imports），卡片本身跟自創球員一樣放在 Roster.custom。
 ## 遊戲不附任何現成的角色，也不會把檔案傳出去。純邏輯，畫面在 scripts/game/import_screen.gd。
 ##
 ## 匯入的卡比一般的卡多這些欄位：
-## look = {"skin", "hair_color", "eye_color": Color, "hair": Parts.Hair, "face": 0 柔和、1 俐落（可省略，照髮型決定）}、picture（卡面圖片的路徑，可省略）、model（3D 模型的路徑，可省略）、
+## look = {"skin", "hair_color", "eye_color": Color, "hair": Parts.Hair, "face": 0 柔和、1 俐落（可省略，照髮型決定），"tip": 髮尾顏色（可省略），其他見 OPTIONS}、picture（卡面圖片的路徑，可省略）、model（3D 模型的路徑，可省略）、
 ## build（TYPES 的 key）、tier（TIERS 的 key）。能力由類型和等級算出來，cost 照一般規則，沒有折扣。
 
 const Rules := preload("res://scripts/cards/card_rules.gd")
@@ -32,6 +32,22 @@ const EXTRA_POS := {"C": "1B", "1B": "LF", "2B": "SS", "3B": "1B", "SS": "2B", "
 const HAIRS := [[Parts.Hair.BOB, "短髮"], [Parts.Hair.SPIKY, "刺蝟頭"], [Parts.Hair.CROP, "俐落短髮"], [Parts.Hair.STRAIGHT, "長直髮"], [Parts.Hair.TWIN, "雙馬尾"], [Parts.Hair.PONY, "馬尾"]]
 const SKINS := [Color("fbe3d2"), Color("f3cfb3"), Color("dba67c"), Color("a86f4a"), Color("6d4630")]
 const FACES := [[0, "柔和"], [1, "俐落"]]
+## 其他造型選項：look 的欄位 → [[值, 名字], …]，值直接給 skinned_character.gd 用。新人物用 DEFAULTS，舊的卡沒有這些欄位也能用。
+const OPTIONS := {
+	"eye_size": [[-1.0, "細長"], [0.0, "標準"], [1.0, "圓大"]],
+	"eye_tilt": [[-1.0, "下垂"], [0.0, "標準"], [1.0, "上揚"]],
+	"brow_tilt": [[-1.0, "溫和"], [0.0, "自然"], [1.0, "英氣"]],
+	"jaw": [[-1.0, "尖"], [0.0, "標準"], [1.0, "圓"]],
+	"blush": [[0.0, "沒有"], [0.45, "淡淡的"], [0.9, "明顯"]],
+	"mark": [[0, "沒有"], [1, "雀斑"], [2, "淚痣"], [3, "眼黑"], [4, "鼻貼"]],
+	"glasses": [[0, "沒有"], [1, "圓框眼鏡"], [2, "方框眼鏡"], [3, "運動墨鏡"]],
+	"height": [[0.94, "嬌小"], [0.97, "偏矮"], [1.0, "中等"], [1.03, "偏高"], [1.06, "高大"]],
+	"bulk": [[-0.016, "纖細"], [-0.010, "標準"], [0.0, "結實"], [0.010, "壯碩"]],
+	"sleeves": [[Vector2.ZERO, "沒有"], [Vector2.ONE, "兩手"], [Vector2(1, 0), "左手"], [Vector2(0, 1), "右手"]],
+	"long_pants": [[false, "露出長襪"], [true, "長褲"]],
+}
+const DEFAULTS := {"eye_size": 0.0, "eye_tilt": 0.0, "brow_tilt": 0.0, "jaw": 0.0, "blush": 0.0, "mark": 0, "glasses": 0, "height": 1.0, "bulk": -0.010, "sleeves": Vector2.ZERO, "long_pants": false}
+const LEATHERS := [Color("9c5a2a"), Color("c08a4e"), Color("2a2422"), Color("7a2b1e"), Color("2f4a86"), Color("d8d2c4")]
 const HAIR_COLORS := [Color("241c22"), Color("6b3f2a"), Color("e0b04a"), Color("d8dbe6"), Color("c8423b"), Color("e98ab0"), Color("6a55c8"), Color("3f7fd0"), Color("3f9a6c")]
 const EYE_COLORS := [Color("5b3a26"), Color("3568c4"), Color("2f9464"), Color("c23b3b"), Color("8650c0"), Color("d09a2c")]
 
@@ -64,8 +80,26 @@ static func free_numbers(except := "") -> Array:
 ## 還沒填的新人物。
 static func blank(custom: Array, rng: RandomNumberGenerator) -> Dictionary:
 	var free := free_numbers()
+	var look := {"skin": SKINS[0], "hair": HAIRS[rng.randi() % HAIRS.size()][0], "hair_color": HAIR_COLORS[rng.randi() % HAIR_COLORS.size()], "eye_color": EYE_COLORS[rng.randi() % EYE_COLORS.size()], "leather": LEATHERS[0]}
+	look["face"] = 1 if look["hair"] in [Parts.Hair.SPIKY, Parts.Hair.CROP] else 0
+	look.merge(DEFAULTS)
 	return {"id": next_id(custom), "name": "", "no": free[rng.randi() % free.size()] if not free.is_empty() else 0, "league": "JP", "build": "slugger", "tier": "R", "side": 1, "pos": "CF", "trait": "perfect",
-		"look": {"skin": SKINS[0], "hair": HAIRS[rng.randi() % HAIRS.size()][0], "hair_color": HAIR_COLORS[rng.randi() % HAIR_COLORS.size()], "eye_color": EYE_COLORS[rng.randi() % EYE_COLORS.size()]}}
+		"look": look}
+
+
+## 隨機捏一個。
+static func random_look(rng: RandomNumberGenerator) -> Dictionary:
+	var pick := func(from: Array) -> Variant: return from[rng.randi() % from.size()]
+	var look := {"skin": pick.call(SKINS), "hair": pick.call(HAIRS)[0], "face": pick.call(FACES)[0], "hair_color": pick.call(HAIR_COLORS), "eye_color": pick.call(EYE_COLORS), "leather": pick.call(LEATHERS)}
+	for k: String in OPTIONS:
+		look[k] = pick.call(OPTIONS[k])[0]
+	# 腮紅、記號、眼鏡、髮尾不要每個人都有
+	for k: String in ["blush", "mark", "glasses"]:
+		if rng.randf() < 0.6:
+			look[k] = DEFAULTS[k]
+	if rng.randf() < 0.25:
+		look["tip"] = pick.call(HAIR_COLORS)
+	return look
 
 
 ## 名字只留看得見的字，太長就截斷。
@@ -131,6 +165,12 @@ static func valid(c: Dictionary) -> bool:
 		return false
 	if look.has("face") and not look["face"] in [0, 1]:
 		look.erase("face")
+	for k: String in OPTIONS:
+		if look.has(k) and not OPTIONS[k].any(func(o: Array) -> bool: return typeof(o[0]) == typeof(look[k]) and o[0] == look[k]):
+			look.erase(k)
+	for k: String in ["tip", "leather"]:
+		if look.has(k) and not look[k] is Color:
+			look.erase(k)
 	for k: String in ["picture", "model"]:
 		if c.has(k) and not (str(c[k]).begins_with(DIR + "/") and FileAccess.file_exists(str(c[k]))):
 			c.erase(k)

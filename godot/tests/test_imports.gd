@@ -23,6 +23,7 @@ func _init() -> void:
 
 func _run() -> void:
 	_test_cards()
+	_test_look()
 	_test_save()
 	_test_picture()
 	_test_bad_files()
@@ -65,6 +66,26 @@ func _test_cards() -> void:
 	expect(fair, "每種類型、每個強度的 cost 都落在該等級")
 	expect(known, "卡片格式正確，改回表單再存一次不會變")
 	expect(not Imports.free_numbers().has(17) and Imports.free_numbers().has(12), "背號避開已經有人用的")
+
+
+## 捏的造型：隨機的都合法、存檔讀回來一樣、壞掉的欄位只丟掉那一個。
+func _test_look() -> void:
+	print("捏角色")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var fine := true
+	for i in 200:
+		var d := _def("contact", "R")
+		d["look"] = Imports.random_look(rng)
+		var c := Imports.card(d)
+		var before: Dictionary = c["look"].duplicate()
+		fine = fine and Imports.valid(c) and c["look"] == before and Imports.form(c)["look"] == before
+	expect(fine, "隨機 200 個造型都合法，修改時讀回來一樣")
+	var c := Imports.card(_def("contact", "R"))
+	c["look"].merge({"eye_size": 99.0, "height": "高", "tip": 3, "glasses": 2}, true)
+	expect(Imports.valid(c) and not c["look"].has("eye_size") and not c["look"].has("height") and not c["look"].has("tip") and c["look"]["glasses"] == 2, "看不懂的造型欄位拿掉，其他留著")
+	c["look"] = {"skin": Color.WHITE, "hair_color": Color.RED, "eye_color": Color.BLUE, "hair": Imports.HAIRS[0][0]}
+	expect(Imports.valid(c) and Look.imported(c).has("height") and Look.imported(c)["face"] == 0, "以前匯入的人物沒有新欄位也能用")
 
 
 func _test_save() -> void:
@@ -192,6 +213,17 @@ func _test_anime() -> void:
 		for mood: int in Character.Mood.values():
 			c.set_mood(mood)
 			expect(is_equal_approx(c._face.get_blend_shape_value(2), 1.0 if mood == Character.Mood.HAPPY else 0.0), "表情 %d 正確" % mood)
+		for k: String in Imports.OPTIONS:
+			for o: Array in Imports.OPTIONS[k]:
+				c.card = Imports.card(_def("contact", "SR"))
+				c.card["look"][k] = o[0]
+				c.set_number("7")
+				var got: Variant = c._look[k]
+				if k in ["eye_size", "eye_tilt", "brow_tilt", "jaw", "blush", "mark"]:
+					got = c._anime_mat.get_shader_parameter(k)
+				expect(got == o[0], "%s：%s「%s」有套上去" % [kind, k, o[1]])
+				if k == "glasses":
+					expect((c._glasses.mesh == null) == (o[0] == 0), "眼鏡「%s」的網格正確" % o[1])
 		c.card = {}
 		c.set_number("8")
 		expect(not c._face.visible and not c._hair.visible, "一般球員不會戴著動漫臉")
