@@ -15,6 +15,7 @@ func _init() -> void:
 	_test_bonds()
 	_test_after_match()
 	_test_save()
+	_test_pacts()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -164,3 +165,37 @@ func _test_save() -> void:
 	d.load_from(path)
 	expect(d.growth.points.is_empty() and d.growth.awake.is_empty() and d.growth.bonds.is_empty(), "壞掉的養成資料會忽略")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func _test_pacts() -> void:
+	print("結拜")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var r := Roster.new()
+	r.auto_build()
+	var m := r.members()
+	var full := {}
+	for id: String in m:
+		full[id] = 7
+	expect(r.swear(m[0], m[1], "iron", rng).is_empty() and not r.can_swear(), "不夠熟不能結拜")
+	r.clubhouse.trust = full
+	expect(r.can_swear() and r.tips(0).is_empty(), "羈絆還沒開放時不提示")
+	r.played = Roster.Guide.VETERAN
+	expect(r.tips(0).any(func(t: Dictionary) -> bool: return t["kind"] == "pact"), "可以結拜時有提示")
+	var before: Dictionary = r.growth.bond_bonus(r.slots)
+	var bond := r.swear(m[0], m[1], "iron", rng)
+	expect(not bond.is_empty() and r.swear(m[1], m[2], "eye", rng).is_empty(), "一個人只能結拜一次")
+	var key := "bat" if Rules.is_batter(Rules.card(m[0])) else "pit"
+	expect(r.growth.bond_bonus(r.slots)[m[0]][key][0] >= 3 and str(before) != str(r.growth.bond_bonus(r.slots)), "兩個人都有加成")
+	r.growth.after_match({m[0]: {}}, {}, [], r.slots, true, rng)
+	expect(r.growth.bonds.get(bond["id"], 0) == 1, "一起出賽會加深")
+	r.swear(m[2], m[3], "eye", rng)
+	r.swear(m[4], m[5], "run", rng)
+	expect(r.growth.pacts.size() == 3 and r.swear(m[6], m[7], "run", rng).is_empty() and not r.can_swear(), "最多三組")
+	r.save("user://pact_test.cfg")
+	var b := Roster.new()
+	b.load_from("user://pact_test.cfg")
+	expect(b.growth.pacts == r.growth.pacts and b.growth.bonds == r.growth.bonds, "存檔讀回來一樣")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://pact_test.cfg"))
+	r.growth.part(m[1])
+	expect(r.growth.pacts.size() == 2 and not r.growth.bonds.has(bond["id"]) and m[0] in r.pact_ready(), "解散之後可以再找別人")

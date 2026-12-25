@@ -42,6 +42,7 @@ const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
 const AlbumScreen := preload("res://scripts/game/album_screen.gd")
 const Quotes := preload("res://scripts/cards/quotes.gd")
 const StaffScreen := preload("res://scripts/game/staff_screen.gd")
+const PactScreen := preload("res://scripts/game/pact_screen.gd")
 const GiftScreen := preload("res://scripts/game/gift_screen.gd")
 const GuideScreen := preload("res://scripts/game/guide_screen.gd")
 const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
@@ -279,6 +280,7 @@ var album_screen: AlbumScreen
 var staff_screen: StaffScreen
 var guide_screen: GuideScreen
 var gift_screen: GiftScreen
+var pact_screen: PactScreen
 var legend_screen: LegendScreen
 var _offers: Array = []          # 比賽結束後還沒挑的卡
 var _offers_title := ""
@@ -681,6 +683,11 @@ func _ready() -> void:
 	add_child(staff_screen)
 	clubhouse_screen.staff_requested.connect(staff_screen.open)
 	staff_screen.closed.connect(clubhouse_screen.refresh)
+	pact_screen = PactScreen.new()
+	pact_screen.setup(roster)
+	add_child(pact_screen)
+	team_screen.pact_requested.connect(pact_screen.open)
+	pact_screen.closed.connect(team_screen.refresh)
 	gift_screen = GiftScreen.new()
 	gift_screen.setup(roster, career)
 	add_child(gift_screen)
@@ -796,6 +803,7 @@ func _apply_layout() -> void:
 	staff_screen.apply_layout(portrait)
 	guide_screen.apply_layout(portrait)
 	gift_screen.apply_layout(portrait)
+	pact_screen.apply_layout(portrait)
 	legend_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
