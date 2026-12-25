@@ -27,6 +27,8 @@ const SEAT := Color(0.07, 0.20, 0.42)
 const HOME_SHIRTS := [Color("1f4fc4"), Color("f8fafc"), Color("3b82f6"), Color("eef3fa"), Color("1e3a8a")]
 const AWAY_SHIRTS := [Color("dc2626"), Color("fbf5ee"), Color("b91c1c"), Color("ef5a47")]
 const PLAIN_SHIRTS := [Color("64748b"), Color("cbd5e1"), Color("1f2937"), Color("e7c98f"), Color("4d9068"), Color("f0a53a"), Color("c26a8c"), Color("6fb3c9")]
+const DUGOUT_AT := 106.0           # 休息區的中心在幾度，兩邊各一個
+const DUGOUT_HALF := 9.0
 const TOWERS := [-152.0, -100.0, -30.0, 30.0, 100.0, 152.0]
 
 var crowd_material: ShaderMaterial
@@ -51,6 +53,7 @@ func build(env: Environment, sun: DirectionalLight3D) -> void:
 	_build_wall()
 	_build_ads()
 	_build_stands()
+	_build_dugouts()
 	_build_crowd()
 	_build_poles()
 	_build_towers()
@@ -299,6 +302,44 @@ func _fill_row(a: float, b: float, depth: float, y: float, empty: float) -> void
 		_shirts.append(shirt)
 
 
+## 兩側的休息區：屋頂、欄杆、長椅，坐著各隊的板凳球員。一壘側是主隊。
+func _build_dugouts() -> void:
+	var st := _start()
+	var steel := Color(0.72, 0.76, 0.82)
+	for sgn: float in [-1.0, 1.0]:
+		var team: Color = HOME_SHIRTS[0] if sgn > 0.0 else AWAY_SHIRTS[0]
+		var from := (DUGOUT_AT - DUGOUT_HALF) * sgn
+		var span := DUGOUT_HALF * 2.0 * sgn / 8.0
+		for i in 8:
+			var a := from + span * i
+			var b := a + span
+			_band(st, a, b, Vector2(-0.12, 0.0), Vector2(-0.12, 2.5), Color(0.16, 0.20, 0.27), Part.PLAIN, 0.0, 1.0)
+			_band(st, a, b, Vector2(-3.3, 0.04), Vector2(-0.1, 0.04), Color(0.30, 0.31, 0.33), Part.PLAIN, 0.0, 1.0)
+			_band(st, a, b, Vector2(-0.95, 0.46), Vector2(-0.35, 0.46), Color(0.62, 0.44, 0.27), Part.PLAIN, 0.0, 1.0)
+			_band(st, a, b, Vector2(-0.95, 0.30), Vector2(-0.95, 0.46), Color(0.45, 0.31, 0.19), Part.PLAIN, 0.0, 1.0)
+			# 屋頂：上面深色、前緣是隊色和一條白線
+			_band(st, a, b, Vector2(-3.5, 2.52), Vector2(0.3, 2.72), Color(0.20, 0.24, 0.31), Part.PLAIN, 0.0, 1.0)
+			_band(st, a, b, Vector2(-3.4, 2.40), Vector2(0.0, 2.45), Color(0.11, 0.13, 0.17), Part.PLAIN, 0.0, 1.0)
+			_band(st, a, b, Vector2(-3.5, 2.12), Vector2(-3.5, 2.56), team, Part.PLAIN, 0.0, 1.0)
+			_band(st, a, b, Vector2(-3.52, 2.20), Vector2(-3.52, 2.26), Color.WHITE, Part.PLAIN, 0.0, 1.0)
+			# 前面的護欄：下面是軟墊，上面一根扶手
+			if i != 0 and i != 7:
+				_band(st, a, b, Vector2(-3.3, 0.0), Vector2(-3.3, 0.72), team.darkened(0.45), Part.PLAIN, 0.0, 1.0)
+				_band(st, a, b, Vector2(-3.32, 0.98), Vector2(-3.32, 1.06), steel, Part.PLAIN, 0.0, 1.0)
+			var post := _at(a, -3.3, 1.1)
+			_box(st, Transform3D(Basis(), post), Vector3(0.10, 2.2, 0.10), steel)
+			for n in 2:
+				if randf() < 0.85:
+					_seats.append(Transform3D(Basis.from_scale(Vector3(1.05, 1.2, 1.05)), _at(a + span * (0.25 + n * 0.5), -0.75, 0.80)))
+					var shirt: Color = (Color("f8fafc") if sgn > 0.0 else Color("c9ced6")).srgb_to_linear()
+					shirt.a = 1.0 if sgn > 0.0 else 0.0
+					_shirts.append(shirt)
+		for e: float in [from, from + span * 8.0]:      # 兩端的牆
+			var out := FieldBuilder.dir_of(e + 90.0 * sgn)
+			_quad(st, [_at(e, -3.3, 0.0), _at(e, -0.1, 0.0), _at(e, -0.1, 2.5), _at(e, -3.3, 2.5)], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN], out, Color(0.26, 0.31, 0.39), Part.PLAIN)
+	_mesh(st, _vertex_material(0.75))
+
+
 func _build_crowd() -> void:
 	var person := QuadMesh.new()
 	person.size = Vector2(0.72, 1.1)
@@ -355,7 +396,33 @@ func _build_poles() -> void:
 		_box(st, Transform3D(turn, p + side * 1.05 + Vector3(0.0, 9.9, 0.0)), Vector3(0.07, 11.5, 0.07), yellow)
 	# 打者之眼的深色背板
 	_box(st, Transform3D(Basis(), Vector3(0.0, 7.0, -(FieldBuilder.CENTER_DISTANCE + 9.0))), Vector3(31.0, 14.0, 1.0), Color(0.05, 0.12, 0.10))
+	_build_trees(st)
 	_mesh(st, _vertex_material(0.8))
+
+
+## 打者之眼前面的一排針葉樹：深色，不會干擾打者看球。每棵三層圓錐，朝光的一面亮一點。
+static func _build_trees(st: SurfaceTool) -> void:
+	for i in 30:
+		var back := i % 2
+		var x := lerpf(-15.0, 15.0, i / 29.0) + randf_range(-0.4, 0.4)
+		var foot := Vector3(x, FieldBuilder.FENCE_HEIGHT + 0.3 + back * 1.8, -(FieldBuilder.CENTER_DISTANCE + 3.6 + back * 2.6))
+		var tall := randf_range(4.6, 6.4) + back * 2.4
+		var wide := randf_range(2.0, 2.7)
+		var tone := Color(0.08, 0.21, 0.14).lerp(Color(0.13, 0.27, 0.15), randf())
+		for tier in 3:
+			var low := foot + Vector3(0.0, tall * tier * 0.25, 0.0)
+			var tip := foot + Vector3(0.0, tall * (0.55 + tier * 0.225), 0.0)
+			var r := wide * (1.0 - tier * 0.26)
+			for k in 7:
+				var a := TAU * k / 7.0 + tier
+				var b := TAU * (k + 1) / 7.0 + tier
+				var n := Vector3(sin((a + b) * 0.5), 0.45, cos((a + b) * 0.5)).normalized()
+				st.set_normal(n)
+				st.set_uv(Vector2.ZERO)
+				st.set_uv2(Vector2.ZERO)
+				for v: Array in [[tip, 1.35], [low + Vector3(sin(b), 0.0, cos(b)) * r, 0.62], [low + Vector3(sin(a), 0.0, cos(a)) * r, 0.62]]:
+					st.set_color(Color(tone.r * v[1], tone.g * v[1], tone.b * v[1]))
+					st.add_vertex(v[0])
 
 
 func _build_towers() -> void:
