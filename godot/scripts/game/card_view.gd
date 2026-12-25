@@ -105,6 +105,11 @@ func _build_layers() -> void:
 
 func _refresh() -> void:
 	queue_redraw()
+	_sync()
+
+
+## 讓底和照片跟上現在的 card。每次重畫前也會做，外面改了 card 或照片只要 queue_redraw() 就好。
+func _sync() -> void:
 	if _face == null:
 		return
 	var k := size.x / BASE.x
@@ -148,6 +153,7 @@ func _draw() -> void:
 	if card.is_empty():
 		_draw_empty(k)
 		return
+	_sync()
 	if face_down:
 		_draw_state(k)
 		return
