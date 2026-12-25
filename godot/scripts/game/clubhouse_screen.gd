@@ -11,6 +11,7 @@ const KeepsakeIcon := preload("res://scripts/game/keepsake_icon.gd")
 const Stage := preload("res://scripts/game/story_stage.gd")
 
 signal staff_requested
+signal duel_requested
 
 const GOLD := Color("fbbf24")
 const HEART := Color("fb7185")
@@ -96,6 +97,7 @@ func _build_home(page: VBoxContainer) -> void:
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
 	var shelf := vbox(12)
+	shelf.add_child(_build_duel())
 	shelf.add_child(_build_staff())
 	shelf.add_child(_build_shelf())
 	shelf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -167,6 +169,13 @@ func _build_staff() -> Control:
 	var b := button("教練團　%s　▶" % ("、".join(names) if not names.is_empty() else "還沒有人，去聘請"), func() -> void: staff_requested.emit(), false, 18)
 	b.name = "Staff"
 	b.visible = roster.unlocked("staff")
+	return b
+
+
+func _build_duel() -> Control:
+	var left := roster.duels.paid_left(Career.today())
+	var b := button("牌桌　%s　▶" % ("和教練來一局" if left > 0 else "今天的獎金領完了"), func() -> void: duel_requested.emit(), left > 0, 18)
+	b.name = "Duel"
 	return b
 
 

@@ -99,11 +99,12 @@ func _row(c: Dictionary) -> Control:
 			_done("%s%s。" % [c["name"], "開始上工" if id in roster.staff.active else "先回去休息"]), on, 18)
 		b.name = "Toggle_" + id
 	else:
-		b = button("聘請\n%d 幣" % c["cost"], func() -> void:
-			if career.pay(c["cost"]) and roster.staff.hire(id):
+		var cost := roster.duels.price(id)          # 在牌桌上贏過他就打折
+		b = button("聘請\n%d 幣" % cost, func() -> void:
+			if career.pay(cost) and roster.staff.hire(id):
 				_done("%s加入教練團！%s" % [c["name"], "" if id in roster.staff.active else "名額滿了，按「上工」可以換他上場。"]), false, 17)
 		b.name = "Hire_" + id
-		b.disabled = career.coins() < int(c["cost"])
+		b.disabled = career.coins() < cost
 	b.custom_minimum_size = Vector2(92, 58)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.mouse_filter = Control.MOUSE_FILTER_PASS

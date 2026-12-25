@@ -43,6 +43,7 @@ const AlbumScreen := preload("res://scripts/game/album_screen.gd")
 const Wishes := preload("res://scripts/cards/wishes.gd")
 const Quotes := preload("res://scripts/cards/quotes.gd")
 const StaffScreen := preload("res://scripts/game/staff_screen.gd")
+const DuelScreen := preload("res://scripts/game/duel_screen.gd")
 const PactScreen := preload("res://scripts/game/pact_screen.gd")
 const GiftScreen := preload("res://scripts/game/gift_screen.gd")
 const GuideScreen := preload("res://scripts/game/guide_screen.gd")
@@ -279,6 +280,7 @@ var growth_screen: GrowthScreen
 var clubhouse_screen: ClubhouseScreen
 var album_screen: AlbumScreen
 var staff_screen: StaffScreen
+var duel_screen: DuelScreen
 var guide_screen: GuideScreen
 var gift_screen: GiftScreen
 var pact_screen: PactScreen
@@ -689,6 +691,17 @@ func _ready() -> void:
 	add_child(staff_screen)
 	clubhouse_screen.staff_requested.connect(staff_screen.open)
 	staff_screen.closed.connect(clubhouse_screen.refresh)
+	duel_screen = DuelScreen.new()
+	duel_screen.setup(roster, career)
+	add_child(duel_screen)
+	clubhouse_screen.duel_requested.connect(duel_screen.open)
+	duel_screen.closed.connect(clubhouse_screen.refresh)
+	duel_screen.card_revealed.connect(sfx.play_whoosh)
+	duel_screen.round_done.connect(func(winner: int, last: bool) -> void:
+		if winner != 0:
+			sfx.play_crack(0.7 if winner > 0 else 0.15)
+		if last and duel_screen.duel.result() > 0:
+			sfx.cheer(0.8))
 	pact_screen = PactScreen.new()
 	pact_screen.setup(roster)
 	add_child(pact_screen)
@@ -753,6 +766,8 @@ func _ready() -> void:
 		album_screen.open()
 	if "--screen=staff" in OS.get_cmdline_user_args():
 		staff_screen.open()
+	if "--screen=duel" in OS.get_cmdline_user_args():
+		duel_screen.open()
 	if "--screen=clubhouse" in OS.get_cmdline_user_args():
 		clubhouse_screen.open()
 	for arg in OS.get_cmdline_user_args():
@@ -807,6 +822,7 @@ func _apply_layout() -> void:
 	clubhouse_screen.apply_layout(portrait)
 	album_screen.apply_layout(portrait)
 	staff_screen.apply_layout(portrait)
+	duel_screen.apply_layout(portrait)
 	guide_screen.apply_layout(portrait)
 	gift_screen.apply_layout(portrait)
 	pact_screen.apply_layout(portrait)

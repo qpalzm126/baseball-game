@@ -6,6 +6,7 @@ const Growth := preload("res://scripts/cards/growth.gd")
 const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
 const Album := preload("res://scripts/cards/album.gd")
 const Staff := preload("res://scripts/cards/staff.gd")
+const DuelLog := preload("res://scripts/modes/duel_log.gd")
 const Guide := preload("res://scripts/cards/guide.gd")
 
 const SAVE_PATH := "user://team.cfg"
@@ -30,6 +31,7 @@ var custom: Array = []          # 自創球員卡，包含退休的
 var growth := Growth.new()      # 修煉點、調子、覺醒、羈絆
 var clubhouse := Clubhouse.new(growth)      # 休息室故事、交情、紀念品
 var staff := Staff.new()        # 教練團
+var duels := DuelLog.new()      # 牌桌的戰績
 var played := 0                 # 打完幾場完整的比賽，決定開放哪些系統
 var album_claimed: Array = []   # 圖鑑領過的獎勵
 var all_open := false           # 自由模式：不管收藏，所有卡都能用
@@ -484,6 +486,7 @@ func save(path := SAVE_PATH) -> void:
 	growth.write(f)
 	clubhouse.write(f)
 	staff.write(f)
+	duels.write(f)
 	f.set_value("album", "claimed", album_claimed)
 	f.save(path)
 
@@ -526,6 +529,7 @@ func load_from(path := SAVE_PATH) -> void:
 	played = maxi(0, games) if games is int else Guide.VETERAN
 	clubhouse.read(f)
 	staff.read(f)
+	duels.read(f)
 	apply_staff()
 	var got: Variant = f.get_value("album", "claimed", [])
 	album_claimed = (got if got is Array else []).filter(func(k: Variant) -> bool: return k is String and Album.reward(k) > 0)
