@@ -118,6 +118,12 @@ const ASSIST_PER_HIT := 0.5
 const TAKE_HOLD := 0.75
 ## 時機圈變綠的範圍：離該揮棒的時間前後這麼多秒。
 const RING_READY := 0.03
+## 電腦打者分不清楚貼著好球帶邊緣的球：剛好出界的球有 AI_EDGE_SWING 的機率照樣出棒，
+## 離邊緣每多 AI_EDGE_BLUR 公尺（選球眼越好越短）機率降到 1/e，再遠就只剩一般的追打。
+const AI_EDGE_SWING := 0.55
+const AI_EDGE_BLUR := 0.05
+## 守備動畫要連點兩下才快轉：單點留給關鍵時刻，點早了或習慣性多點一下不會讓整個 play 變三倍速。
+const FAST_FORWARD_DOUBLE_TAP_MS := 350
 ## 關鍵時刻：提示提早多久出現、各難度的判定時間（前後各這麼多秒）、飛撲前的慢動作。
 const BASE_NAMES := ["", "一壘", "二壘", "三壘", "本壘"]
 const MOMENT_LEAD := 1.0
@@ -410,7 +416,8 @@ var replay_end := 0.0
 var replay_cam := Vector3.ZERO
 var replay_near_home := false
 var replay_land := Vector3.ZERO
-var play_speed := 1.0         # 守備動畫被點一下就快轉
+var play_speed := 1.0
+var _last_play_tap_ms := -100000
 ## 關鍵時刻：玩家的操作寫進 play_force，再用擊球當下的亂數狀態重算整個 play（_resimulate）。
 ## 時刻之前的部分重算後不變，所以畫面可以直接換成新的 play 接著播。
 ## 連續被三振時偷偷放寬擊球判定（0 = 沒有放寬，1 = 放到該難度的上限），打出安打就收回來。
@@ -3699,6 +3706,13 @@ func _refresh_hud() -> void:
 
 # ---------------------------------------------------------------- 輸入
 
+func _fast_forward() -> void:
+	if play_speed != 1.0 or play_t <= 0.8 or play["result"] == "hr" or not _pending_moment().is_empty() or not _send_option().is_empty():
+		return
+	play_speed = 3.0
+	hud.popup("▶▶ 快轉", Color("e5e7eb"))
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		if mode == Mode.PLAY:
@@ -3725,11 +3739,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G and not _send_option().is_empty():
 			_send_runner()
 			return
-	if state == State.IN_PLAY and made_contact and tap and play_t > 0.8 and play["result"] != "hr" \
-			and _pending_moment().is_empty() and _send_option().is_empty():
-		if play_speed == 1.0:
-			play_speed = 3.0
-			hud.popup("▶▶ 快轉", Color("e5e7eb"))
+	if state == State.IN_PLAY and made_contact and tap:
+		var now := Time.get_ticks_msec()
+		var double := now - _last_play_tap_ms <= FAST_FORWARD_DOUBLE_TAP_MS
+		_last_play_tap_ms = now
+		if double:
+			_fast_forward()
+			return
+	if state == State.IN_PLAY and made_contact and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+		_fast_forward()
 		return
 	if role == Role.PITCH:
 		_pitch_input(event)
@@ -3773,6 +3791,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				if HINT_ALLOWED[difficulty]:
 					_set_aids((_aids() + 1) % 4)
 					hud.popup(["提示：關", "時機圈", "進壘點", "時機圈＋進壘點"][_aids()], Color("fde68a"))
+				else:
+					hud.popup("職業難度沒有時機圈和進壘點提示", Color("9ca3af"))
 			KEY_F:
 				_toggle_focus()
 			KEY_V:
@@ -4288,7 +4308,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 			p -= 0.12
 	else:
 		var chase := float(d["ai_chase"]) / float(rt["eye"])
-		p = 0.26 * exp(-out / 0.09) * chase
+		p = maxf(0.26 * exp(-out / 0.09) * chase, AI_EDGE_SWING * exp(-out / (AI_EDGE_BLUR * sqrt(chase))))
 		if pitch_key != "FF" and _in_zone(looks_like):
 			p += 0.2 * chase    # 看起來像好球，最後才跑出去
 		if strikes == 2:
