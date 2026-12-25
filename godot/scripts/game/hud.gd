@@ -763,7 +763,6 @@ const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q �
 const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時點一下快轉　Z 好球帶　Esc 暫停"
 const HELP_TIMING := "球飛進來時準星會自己對準，外圈縮到內圈的瞬間%s揮棒\n右上「暫停」可以換打擊方式與難度"
 const HELP_BAT_TOUCH := "按住畫面拖曳瞄準（瞄準框在手指上方），手指放開的瞬間揮棒\n右上「暫停」可以換打擊方式、難度與左右打"
-const HELP_PITCH_TOUCH := "點左下選球種　點畫面瞄準進壘點並開始投球\n時機條跑到綠色區再點一下出手　右上「暫停」可換設定"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
 
 
@@ -776,19 +775,20 @@ func set_bat_style(style: int) -> void:
 	set_role(_pitching)
 
 
-## 手機上的說明只在每一邊的前幾球出現，會玩了就不佔畫面。
+## 手機上的說明只在打擊的前幾球出現，會玩了就不佔畫面。投球時中間的提示已經逐步教，不再重複。
 const HELP_PITCHES := 6
-var _seen := [0, 0]
+var _seen := 0
 var _help_on := true           # 教學時有自己的說明，這行先收起來
 
 
 func pitch_seen() -> void:
-	_seen[int(_pitching)] += 1
+	if not _pitching:
+		_seen += 1
 	_sync_help()
 
 
 func _sync_help() -> void:
-	_help_label.visible = _help_on and (not _touch or int(_seen[int(_pitching)]) < HELP_PITCHES)
+	_help_label.visible = _help_on and (not _touch or (not _pitching and _seen < HELP_PITCHES))
 
 
 func set_role(pitching: bool) -> void:
@@ -796,7 +796,7 @@ func set_role(pitching: bool) -> void:
 	_sync_help()
 	_place_meter()
 	if _touch:
-		_help_label.text = HELP_PITCH_TOUCH if pitching else (HELP_TIMING % "點一下" if _bat_style == 0 else HELP_BAT_TOUCH)
+		_help_label.text = HELP_TIMING % "點一下" if _bat_style == 0 else HELP_BAT_TOUCH
 	else:
 		if _game:
 			_help_label.text = HELP_GAME_PITCH if pitching else HELP_GAME_BAT
