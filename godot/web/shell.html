@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#08101c">
+<title>全壘打大挑戰</title>
+<style>
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+body { color: #fff; background: #08101c; overflow: hidden; touch-action: none; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+#status {
+	position: absolute; inset: 0; z-index: 1;
+	display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 18px;
+	padding: 24px; box-sizing: border-box; text-align: center;
+	background: radial-gradient(circle at 50% 35%, #14304f, #08101c 70%);
+	font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+	transition: opacity .35s;
+}
+#status.done { opacity: 0; pointer-events: none; }
+#status h1 { margin: 0; font-size: 34px; letter-spacing: 2px; }
+/* 用 transform 做動畫：遊戲啟動時主執行緒很忙，這種動畫還是會繼續動 */
+#ball { width: 84px; height: 84px; animation: spin 1.6s linear infinite; will-change: transform; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#bar { width: min(320px, 72vw); height: 10px; border-radius: 5px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+#fill { width: 100%; height: 100%; border-radius: 5px; background: #f59e0b; transform: scaleX(0); transform-origin: left; transition: transform .2s; }
+#step { font-size: 16px; color: #b8c7de; }
+#tip { font-size: 15px; color: #8fa3c0; min-height: 3em; max-width: 340px; line-height: 1.5; }
+#status.failed #ball, #status.failed #bar, #status.failed #tip { display: none; }
+#status.failed #step { color: #fca5a5; line-height: 1.6; white-space: pre-line; }
+#retry { display: none; padding: 12px 28px; border: 0; border-radius: 10px; background: #f59e0b; color: #1a1205; font: inherit; font-size: 18px; font-weight: 700; }
+#status.failed #retry { display: block; }
+@media (max-height: 480px) { #status { gap: 10px; } #ball { width: 60px; height: 60px; } #status h1 { font-size: 26px; } }
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="status">
+	<svg id="ball" viewBox="0 0 100 100" aria-hidden="true">
+		<circle cx="50" cy="50" r="47" fill="#f8f6f0"/>
+		<g fill="none" stroke="#d43c3c" stroke-width="3">
+			<path d="M22 13a50 50 0 0 1 0 74M78 13a50 50 0 0 0 0 74"/>
+			<path stroke-width="9" stroke-dasharray="2.5 6" d="M22 13a50 50 0 0 1 0 74M78 13a50 50 0 0 0 0 74"/>
+		</g>
+	</svg>
+	<h1>全壘打大挑戰</h1>
+	<div id="bar"><div id="fill"></div></div>
+	<div id="step">準備中…</div>
+	<div id="tip"></div>
+	<button id="retry" type="button">重新載入</button>
+	<noscript>請開啟瀏覽器的 JavaScript 才能玩。</noscript>
+</div>
+<script src="$GODOT_URL"></script>
+<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const TIPS = [
+	'打擊覺得難，可以在主選單把「打擊方式」改成抓時機。',
+	'手機直拿、橫拿都可以玩，轉過來畫面會自己調整。',
+	'把球員送進修煉場，練到的能力比賽裡也有效。',
+	'壞球不要追，四壞球一樣能上壘。',
+	'投手累了球會變慢，記得換投。',
+];
+
+(function () {
+	const byId = (id) => document.getElementById(id);
+	const status = byId('status');
+	let closed = false;
+
+	let tip = Math.floor(Math.random() * TIPS.length);
+	const nextTip = () => { byId('tip').textContent = TIPS[tip++ % TIPS.length]; };
+	nextTip();
+	const tipTimer = setInterval(nextTip, 4500);
+
+	function fail(err) {
+		console.error(err);
+		if (closed) {
+			return;
+		}
+		closed = true;
+		clearInterval(tipTimer);
+		status.classList.add('failed');
+		byId('step').textContent = '遊戲沒有載入成功，請檢查網路後再試一次。\n' + (err && err.message ? err.message : err || '');
+	}
+
+	// 遊戲畫好第一個畫面時會呼叫（main.gd）
+	window.gameReady = function () {
+		if (closed) {
+			return;
+		}
+		closed = true;
+		clearInterval(tipTimer);
+		status.classList.add('done');
+		setTimeout(() => status.remove(), 400);
+	};
+
+	byId('retry').addEventListener('click', () => location.reload());
+
+	const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+	if (missing.length) {
+		fail('這個瀏覽器缺少需要的功能：' + missing.join('、'));
+		return;
+	}
+	new Engine(GODOT_CONFIG).startGame({
+		onProgress: function (current, total) {
+			if (closed || !(current > 0 && total > 0)) {
+				return;
+			}
+			const part = Math.min(1, current / total);
+			byId('fill').style.transform = 'scaleX(' + part + ')';
+			byId('step').textContent = part < 1 ? '下載中 ' + Math.floor(part * 100) + '%' : '正在布置球場…';
+		},
+	}).then(() => setTimeout(window.gameReady, 20000), fail);   // 萬一沒收到通知，也不要一直擋著
+}());
+</script>
+</body>
+</html>

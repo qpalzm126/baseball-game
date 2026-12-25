@@ -756,6 +756,18 @@ func _ready() -> void:
 		_start_game()
 
 
+	_tell_page_ready.call_deferred()
+
+
+## 網頁版：畫面真的畫出來以後，才請網頁收掉載入畫面（web/shell.html）。
+func _tell_page_ready() -> void:
+	if not OS.has_feature("web"):
+		return
+	for i in 3:
+		await get_tree().process_frame
+	JavaScriptBridge.eval("window.gameReady && window.gameReady()")
+
+
 # ---------------------------------------------------------------- 版面
 
 ## 有沒有開著全螢幕頁面。電腦的螢幕夠大，只有修煉場需要放大。
