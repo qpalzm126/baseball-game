@@ -195,7 +195,7 @@ void fragment() {
 	SPECULAR = mix(0.4, 0.25, cloth);
 #ifdef ANIME
 	// 皮膚跟臉同一個算法；邊緣壓深，像描過線
-	ALBEDO = mix(skin * 0.92, ALBEDO, cloth) * mix(0.6, 1.0, smoothstep(0.05, 0.38, abs(dot(NORMAL, VIEW))));
+	ALBEDO = mix(warm_skin(skin) * 0.92, ALBEDO, cloth) * mix(0.6, 1.0, smoothstep(0.05, 0.38, abs(dot(NORMAL, VIEW))));
 	EMISSION = ALBEDO * mix(0.20, 0.08, cloth);
 	SPECULAR = 0.0;
 #else

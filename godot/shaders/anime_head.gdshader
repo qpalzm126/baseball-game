@@ -44,7 +44,7 @@ void fragment() {
 	} else {
 		vec4 t = texture(face, UV);
 		if (id == 0) {
-			col = mix(ink * 1.6, skin * t.rgb, t.a);
+			col = mix(ink * 1.6, warm_skin(skin * t.rgb), t.a);
 			// 帽簷和瀏海底下的淡影
 			col *= mix(vec3(1.0), vec3(0.86, 0.76, 0.80), smoothstep(0.015, 0.05, at.y));
 		} else if (id == 1) {
@@ -65,7 +65,7 @@ void fragment() {
 				discard;
 			}
 			vec3 line = id == 5 ? hair * 0.55 : mix(t.rgb * 0.5, ink, 0.5);
-			col = mix(skin, line, smoothstep(0.18, 0.65, t.a));
+			col = mix(warm_skin(skin), line, smoothstep(0.18, 0.65, t.a));
 		}
 	}
 	ALBEDO = col * 0.92;
