@@ -6,7 +6,7 @@ const Roster := preload("res://scripts/cards/roster.gd")
 const Imports := preload("res://scripts/cards/imports.gd")
 const Avatar := preload("res://scripts/game/avatar.gd")
 const Character := preload("res://scripts/game/skinned_character.gd")
-const Poses := preload("res://scripts/game/poses.gd")
+const BatterMotion := preload("res://scripts/game/batter_motion.gd")
 const Look := preload("res://scripts/game/player_look.gd")
 const Device := preload("res://scripts/game/device.gd")
 const MakeVrm := preload("res://tests/make_vrm.gd")
@@ -125,7 +125,6 @@ func _test_bad_files() -> void:
 func _test_models() -> void:
 	print("模型套上動作")
 	var plain := _character("batter", "")
-	var hands := Vector3(0.24, 1.2, -0.3)
 	var kinds := {
 		"VRM 0.x（面向另一邊）": MakeVrm.make("vrm0", true, PI),
 		"VRM 1.0（放大 1.7 倍，沒有胸口、肩膀的骨頭）": MakeVrm.make("vrm1", true, 0.0, 1.7, ["chest", "upperChest", "leftShoulder", "rightShoulder"]),
@@ -138,7 +137,7 @@ func _test_models() -> void:
 			continue
 		Avatar.keep("test:" + name, got)
 		var c := _character("batter", "test:" + name)
-		var pose := Poses.batter(1.0, 0.25, 0.0, 0.0, hands, hands + Vector3(0, 0.1, 0), 0.0, {})
+		var pose := BatterMotion.pose(1.0, 0.25, [0.0, 0.0], BatterMotion.ready(1.0, 0.25, 0.0), 0.0)
 		c.apply_pose(pose)
 		plain.apply_pose(pose)
 		var off := maxf(c.hand_pos["l"].distance_to(pose["hand_l"]), c.hand_pos["r"].distance_to(pose["hand_r"]))

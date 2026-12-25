@@ -118,11 +118,10 @@ static func pitcher_set(clock: float, s: float, release_local: Vector3, sign: fl
 	return pose
 
 
-## 打者。side = 1 右打、-1 左打。本地座標中投手在 x = -side 方向。
-## load: 0–1 預備動作（跟著投手抬腿），relax: 0–1 沒揮棒之後放鬆回原位，swing: 0–1 揮棒進度，follow: 0–1 收棒。
-## grip_bottom / grip_top：雙手在本地座標的位置（由球棒模型決定）。
+## 打者的身體。side = 1 右打、-1 左打。本地座標中投手在 x = -side 方向。雙手由 BatterMotion.grip 放到球棒上。
+## load: 0–1 預備動作（跟著投手抬腿），relax: 0–1 沒揮棒之後放鬆回原位，swing: 0–1 起動到擊球，follow: 0–1 擊球到收棒。
 ## style：打擊姿勢 {open: 前腳往後開多少公尺, crouch: 蹲多低, kick: 前腳抬多高}。
-static func batter(side: float, load: float, swing: float, follow: float, grip_bottom: Vector3, grip_top: Vector3, clock: float, style := {}, relax := 0.0) -> Dictionary:
+static func batter(side: float, load: float, swing: float, follow: float, clock: float, style := {}, relax := 0.0) -> Dictionary:
 	var p := -side      # 朝投手的 X 方向
 	var turn := side    # 轉向投手的旋轉方向
 	var open: float = style.get("open", 0.0)
@@ -132,44 +131,49 @@ static func batter(side: float, load: float, swing: float, follow: float, grip_b
 	load *= 1.0 - relax
 	var still := (1.0 - load) * (1.0 - swing)
 	var sway := sin(clock * 1.9) * still                       # 等球時重心前後搖
-	var hips := sin(clampf(swing * 1.35, 0.0, 1.0) * PI * 0.5)  # 髖部先轉
-	var pelvis := Vector3(0.0, 0.92 - crouch + sin(clock * 3.8) * 0.004 * still, 0.06)
-	pelvis.x += p * (0.018 * sway - 0.10 * load * (1.0 - hips) + 0.13 * hips)
-	pelvis.y += -0.03 * load * (1.0 - swing) - 0.03 * sin(swing * PI) + 0.02 * follow
-	var pelvis_yaw := turn * (-0.08 + 1.2 * open - 0.22 * load * (1.0 - hips) + 1.3 * hips + 0.15 * follow)
-	var chest_yaw := turn * (-0.15 + 0.6 * open - 0.34 * load * (1.0 - swing) + 1.4 * swing + 0.65 * follow)
-	var tilt := 0.30 + crouch * 1.5 - 0.06 * swing - 0.16 * follow
-	var front_foot := Vector3(p * 0.40, 0.0, open)
-	front_foot += Vector3(-p * (0.10 + 0.5 * kick) * lift, kick * lift, -0.04 * lift)
-	front_foot.x += p * 0.12 * maxf(smoothstep(0.55, 1.0, load), swing)
-	front_foot.z = lerpf(front_foot.z, 0.02, maxf(smoothstep(0.5, 1.0, load), swing))   # 跨步踩回正面
-	var back_foot := Vector3(-p * 0.36, 0.0, 0.02)
-	back_foot.x += p * 0.10 * follow
+	var hips := sin(smoothstep(0.0, 1.0, swing) * PI * 0.5)    # 髖部先轉，肩膀和手跟在後面
+	var chest := swing * swing * (3.0 - 2.0 * swing)
+	var done := smoothstep(0.0, 0.85, follow)
+	var coil := load * (1.0 - hips)
+	var step := maxf(smoothstep(0.55, 1.0, load), swing)       # 跨步踩下去了沒
+	var pelvis := Vector3(0.0, 0.885 - crouch + sin(clock * 3.8) * 0.004 * still, 0.10)
+	pelvis.x += p * (0.018 * sway - 0.07 * coil + 0.07 * hips + 0.07 * done)
+	pelvis.y += -0.015 * coil + 0.075 * hips
+	pelvis.z -= 0.05 * hips
+	var front_foot := Vector3(p * 0.31, 0.0, open)
+	front_foot += Vector3(-p * (0.08 + 0.4 * kick) * lift, kick * lift, -0.03 * lift)
+	front_foot.x += p * 0.17 * step
+	front_foot.z = lerpf(front_foot.z, 0.02, step)             # 跨步踩回正面
+	var back_foot := Vector3(-p * 0.31, 0.0, 0.02)
+	back_foot.x += p * (0.05 * hips + 0.10 * done)
 	var lead := "l" if side > 0 else "r"
 	var back := "r" if side > 0 else "l"
 	# 頭：看投手 → 揮棒時盯著擊球點 → 收棒後抬頭看球飛去哪
-	var down := smoothstep(0.1, 0.7, swing) * (1.0 - smoothstep(0.35, 0.95, follow))
+	var down := smoothstep(0.1, 0.7, swing) * (1.0 - smoothstep(0.2, 0.7, follow))
+	var chest_yaw := turn * (-0.10 + 0.5 * open - 0.30 * load * (1.0 - chest) + 0.92 * chest + 1.08 * done)
 	var pose := {
 		"tag": "bat",
 		"pelvis": pelvis,
-		"pelvis_yaw": pelvis_yaw,
+		"pelvis_yaw": turn * (-0.05 + 0.9 * open - 0.16 * coil + 1.22 * hips + 0.30 * done),
+		"pelvis_pitch": 0.24 * (1.0 - hips),
 		"chest_yaw": chest_yaw,
-		"chest_tilt": tilt,
-		"chest_roll": -turn * (0.16 * swing - 0.05 * load * (1.0 - swing)),
-		"head_yaw": turn * lerpf(1.35, 0.75, down),
-		"head_pitch": lerpf(-0.08, -0.42, down) + 0.22 * follow,
+		"chest_tilt": 0.36 + crouch * 1.2 - 0.10 * chest - 0.26 * done,
+		"chest_roll": -turn * (0.20 * chest * (1.0 - 0.6 * done) - 0.05 * coil),
+		"head_yaw": turn * lerpf(1.25, 0.70, down) + turn * 0.25 * done,
+		"head_pitch": lerpf(-0.08, -0.42, down) + 0.16 * done,
 	}
 	pose["foot_" + lead] = front_foot
 	pose["foot_" + back] = back_foot
-	pose["heel_" + back] = 0.13 * hips + 0.04 * follow
+	pose["heel_" + back] = 0.10 * hips + 0.05 * done
 	pose["heel_" + lead] = 0.05 * lift + 0.025 * maxf(0.0, sway)
-	pose["toe_" + back] = Vector3(0, 0, -1).rotated(Vector3.UP, turn * 1.35 * hips)
-	pose["toe_" + lead] = Vector3(0, 0, -1).rotated(Vector3.UP, turn * (0.35 + 0.35 * swing))
-	pose["hand_" + lead] = grip_bottom
-	pose["hand_" + back] = grip_top
-	# 手肘往下、往外
-	pose["elbow_" + lead] = pelvis + Vector3(p * 0.6, 0.2, -0.3)
-	pose["elbow_" + back] = pelvis + Vector3(-p * 0.6, -0.1 + 0.55 * (1.0 - swing), 0.1)
+	pose["toe_" + back] = Vector3(0, 0, -1).rotated(Vector3.UP, turn * (1.15 * hips + 0.25 * done))
+	pose["toe_" + lead] = Vector3(0, 0, -1).rotated(Vector3.UP, turn * (0.25 + 0.35 * step * chest + 0.25 * done))
+	# 手肘跟著胸口轉。前肘朝下；後肘等球時自然垂在身後，蓄力抬高一點，揮棒時收到肋骨旁邊
+	var body := Basis(Vector3.UP, chest_yaw)
+	var mid := pelvis + Vector3(0.0, 0.40, 0.0) + body * Vector3(0.0, 0.0, -0.14)
+	pose["elbow_" + lead] = mid + body * Vector3(p * 0.45, -0.55, -0.35 - 0.45 * chest).lerp(Vector3(p * 0.75, -0.35, -0.10), done)
+	var tuck := Vector3(-p * 0.70, -0.42 + 0.22 * load, 0.30).lerp(Vector3(-p * 0.35, -0.75, -0.15), smoothstep(0.0, 0.7, swing))
+	pose["elbow_" + back] = mid + body * tuck.lerp(Vector3(-p * 0.35, -0.45, -0.65), done)
 	return pose
 
 

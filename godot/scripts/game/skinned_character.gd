@@ -36,6 +36,10 @@ enum Mood { SMILE, FOCUS, HAPPY, SAD }
 
 ## 手腕到掌心的距離：pose 給的手部目標是掌心（握棒、持球的位置）。
 const PALM := 0.075
+## 握棒時，握把離手腕多遠（沿著手指）、離手骨多深（往手心），手指最多順著握把斜多少。
+const GRIP_LENGTH := 0.093
+const GRIP_DEPTH := 0.030
+const GRIP_SLANT := 0.35
 ## 手臂伸不到目標時，最多把手臂拉長這個比例，避免手離開球棒。
 const MAX_ARM_STRETCH := 1.12
 ## 匯入的模型手臂長短不一，可以拉長多一點。
@@ -375,6 +379,8 @@ func _init_limbs(toe_tip: bool) -> void:
 		_rf["ball_" + s] = _frame(_dir("ball_" + s, "ball_leaf_" + s) if toe_tip else Vector3.BACK, Vector3.UP)
 		_rf["clavicle_" + s] = _frame(_dir("clavicle_" + s, "upperarm_" + s), Vector3.UP)
 		_len["clavicle_" + s] = _dist("clavicle_" + s, "upperarm_" + s)
+		# 手：y 軸是手指的方向，z 軸是拇指那一側（握棒時對準棒頭）
+		_rf["hand_" + s] = _frame(_dir("hand_" + s, "middle_01_" + s) if _bone.has("middle_01_" + s) else _dir("lowerarm_" + s, "hand_" + s), Vector3.BACK)
 
 
 func _init_hinge(a: String, b: String, c: String, bend: Vector3) -> void:
@@ -471,7 +477,7 @@ func _curl_fingers(amount: float) -> void:
 ## tag：動作的名字，換動作時會自動銜接；mix：銜接幾秒
 ## pelvis: Vector3、pelvis_yaw、pelvis_pitch（往前趴是正的）、chest_yaw、chest_tilt、chest_roll、head_yaw、head_pitch: float
 ## hand_l / hand_r：掌心位置；foot_l / foot_r：腳踝在地面的投影（腳離地時 y > 0）
-## 可選：heel_l / heel_r（腳跟抬起高度）、toe_l / toe_r（腳尖方向）、elbow_l / elbow_r（手肘大致朝向的點）、glove_hand
+## 可選：bat_dir（握著球棒，棒頭的方向；有給的時候手掌會轉成包住握把，hand_l / hand_r 是握把上的點）、heel_l / heel_r（腳跟抬起高度）、toe_l / toe_r（腳尖方向）、elbow_l / elbow_r（手肘大致朝向的點）、glove_hand
 func apply_pose(wanted: Dictionary) -> void:
 	_blink_now()
 	var pose := _look_around(_blend_in(wanted))
@@ -536,7 +542,10 @@ func apply_pose(wanted: Dictionary) -> void:
 		var target: Vector3 = pose["hand_" + s]
 		var l1: float = _len["upperarm_" + s]
 		var l2: float = _len["lowerarm_" + s]
-		var wrist := target - (target - shoulder).normalized() * PALM
+		var pole: Vector3 = pose.get("elbow_" + s, shoulder + cb * Vector3(sgn * 0.3, -0.5, 0.25))
+		var hold: Vector3 = pose.get("bat_dir", Vector3.ZERO)
+		var fist := _fist(s, shoulder, target, hold, pole)
+		var wrist := target - (target - shoulder).normalized() * PALM if hold == Vector3.ZERO else fist.origin
 		# 伸不到：先聳肩把肩膀往目標帶，再不夠就把手臂稍微拉長
 		var excess := shoulder.distance_to(wrist) - (l1 + l2 - 0.005)
 		if excess > 0.0:
@@ -544,16 +553,26 @@ func apply_pose(wanted: Dictionary) -> void:
 			var moved := _to_skel(shoulder + (wrist - shoulder).normalized() * minf(excess, MAX_SHRUG))
 			_place(clav, _aim(clav, moved - c, Vector3.UP))
 			shoulder = _to_char(_g[_bone[clav]] * _rest[_bone["upperarm_" + s]].origin)
+			if hold != Vector3.ZERO:
+				fist = _fist(s, shoulder, target, hold, pole)
+				wrist = fist.origin
 		var stretch := clampf(shoulder.distance_to(wrist) / (l1 + l2 - 0.005), 1.0, MAX_ARM_STRETCH if _rig == "" else MAX_AVATAR_STRETCH)
 		l1 *= stretch
 		l2 *= stretch
-		var pole: Vector3 = pose.get("elbow_" + s, shoulder + cb * Vector3(sgn * 0.3, -0.5, 0.25))
 		var elbow := _ik(shoulder, wrist, l1, l2, pole)
 		wrist = _reach(shoulder, wrist, l1 + l2)
 		_limb("upperarm_" + s, "lowerarm_" + s, _to_skel(shoulder), _to_skel(elbow), _to_skel(wrist), _to_skel(pole), true)
 		var hand_i: int = _bone["hand_" + s]
-		_place("hand_" + s, _g[_bone["lowerarm_" + s]].basis * _rest[hand_i].basis, _to_skel(wrist))
+		var natural := _g[_bone["lowerarm_" + s]].basis * _rest[hand_i].basis
+		if hold == Vector3.ZERO:
+			_place("hand_" + s, natural, _to_skel(wrist))
+		else:
+			_grab(s, _kbi * fist.basis * (_rf["hand_" + s] as Basis).inverse() * _rg[hand_i].basis, natural, _to_skel(wrist))
 		var h := _g[_bone["hand_" + s]]
+		if hold != Vector3.ZERO:       # 真正握住的點，握把從這裡穿過去
+			var grip := _kb * h.basis * _rg[hand_i].basis.inverse() * (_rf["hand_" + s] as Basis)
+			hand_pos[s] = to_global(_to_char(h.origin) + grip.y.normalized() * GRIP_LENGTH + grip.x.normalized() * GRIP_DEPTH * -sgn)
+			continue
 		hand_pos[s] = to_global(_to_char(h.origin + (h.basis * (_grip[s] as Vector3)).normalized() * PALM))
 
 	for i in _order:
@@ -570,6 +589,46 @@ func apply_pose(wanted: Dictionary) -> void:
 		var glove: String = pose.get("glove_hand", "")
 		for s: String in _mitts:
 			_mitts[s].visible = s == glove
+
+
+## 握住球棒的手：basis 是手的方向（y 手指、z 拇指側），origin 是手腕。
+## 手指跟握把垂直，再順著前臂的方向稍微斜一點；手腕要在哪裡看手肘，手肘又看手腕，所以多算幾次。
+func _fist(s: String, shoulder: Vector3, at: Vector3, axis: Vector3, pole: Vector3) -> Transform3D:
+	if axis == Vector3.ZERO:
+		return Transform3D()
+	var palm := 1.0 if s == "l" else -1.0       # 手心在 x 軸的哪一邊
+	var out := Transform3D()
+	var d := at - shoulder
+	for k in 4:
+		d = d.normalized()
+		var along := d.dot(axis)
+		var y := (d - axis * along).normalized() + axis * clampf(along, -GRIP_SLANT, GRIP_SLANT)
+		out.basis = _frame(y, axis)
+		out.origin = at - out.basis.y * GRIP_LENGTH - out.basis.x * palm * GRIP_DEPTH
+		d = at - _ik(shoulder, out.origin, _len["upperarm_" + s], _len["lowerarm_" + s], pole)
+	return out
+
+
+## 把手轉到握棒的方向。前臂跟著轉一半，手腕才不會像擰毛巾。
+func _grab(s: String, hand: Basis, natural: Basis, wrist: Vector3) -> void:
+	var i: int = _bone["lowerarm_" + s]
+	var axis := (wrist - _g[i].origin).normalized()
+	var a := natural.x - axis * natural.x.dot(axis)
+	var b := hand.x - axis * hand.x.dot(axis)
+	if a.length() > 0.01 and b.length() > 0.01:
+		_g[i].basis = Basis(axis, a.signed_angle_to(b, axis) * 0.5) * _g[i].basis
+	_place("hand_" + s, hand, wrist)
+
+
+## 手跟前臂的夾角（度），測試用。
+func wrist_bend(s: String) -> float:
+	var hand := _g[_bone["hand_" + s]].basis * _rg[_bone["hand_" + s]].basis.inverse() * (_rf["hand_" + s] as Basis)
+	return rad_to_deg(hand.y.angle_to(_pos("hand_" + s) - _pos("lowerarm_" + s)))
+
+
+func head_center() -> Vector3:
+	var i: int = _bone["Head"]
+	return to_global(_to_char(_g[i] * (_rg[i].affine_inverse() * HEAD_CENTER)))
 
 
 func _blend_in(pose: Dictionary) -> Dictionary:

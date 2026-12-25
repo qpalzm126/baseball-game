@@ -5,6 +5,7 @@ extends Node
 const Character := preload("res://scripts/game/skinned_character.gd")
 const Poses := preload("res://scripts/game/poses.gd")
 const BatMesh := preload("res://scripts/game/bat_mesh.gd")
+const BatterMotion := preload("res://scripts/game/batter_motion.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 const SIZE := Vector2i(342, 315)
 
@@ -118,13 +119,12 @@ func _shoot(card: Dictionary) -> void:
 	var pose := {}
 	if batter:
 		var side := -1.0 if int(card["side"]) == -1 else 1.0
-		var hands := Vector3(side * 0.24, 1.36, -0.2)
-		var dir := Vector3(side * 0.42, 0.86, 0.3).normalized()
+		var hold := BatterMotion.ready(side, 0.25, 0.0)
 		c.set_flap_side(side > 0)
-		pose = Poses.batter(side, 0.25, 0.0, 0.0, hands, hands + dir * 0.1, 0.0, c.style())
+		pose = BatterMotion.pose(side, 0.25, [0.0, 0.0], hold, 0.0, c.style())
 		var bat := BatMesh.build()
 		c.add_child(bat)
-		bat.transform = BatMesh.aim(hands, dir)
+		bat.transform = BatMesh.aim(hold[0], hold[1])
 		from = Vector3(-side * 0.55, 0.12, 3.6)
 	else:
 		from = Vector3(-float(card["hand"]) * 3.7, 0.15, 0.7)

@@ -26,6 +26,7 @@ const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const TeamScreen := preload("res://scripts/game/team_screen.gd")
 const BatMesh := preload("res://scripts/game/bat_mesh.gd")
+const BatterMotion := preload("res://scripts/game/batter_motion.gd")
 const SwingFx := preload("res://scripts/game/swing_fx.gd")
 const CameraRig := preload("res://scripts/game/camera_rig.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
@@ -466,6 +467,10 @@ var batter_char: Character
 var pitcher_char: Character
 var vis_hands := Vector3.ZERO
 var vis_dir := Vector3.UP
+var _swing_from: Array[Vector3] = []   # 起動那一刻的 [雙手, 球棒方向]（打者本地座標），空的就是沒在揮棒
+var _after_swing := 0.0                # 物理模型揮完之後過了幾秒（收棒還在繼續）
+var _batter_last := {}                 # 揮完最後的姿勢，用來慢慢回到預備姿勢
+var _recover := 1.0
 var pitcher_anim_t := -1.0
 var shake := 0.0
 var rig := CameraRig.new()
@@ -4389,57 +4394,47 @@ func _update_batter() -> void:
 		load = smoothstep(0.3, 0.8, pitcher_anim_t)
 		relax = smoothstep(1.4, 1.9, pitcher_anim_t)
 	var swinging := bat.active or bat.finished
-	var progress := 0.0
-	if swinging:
-		progress = clampf((BatModel.THETA_START - bat.theta()) / (BatModel.THETA_START - BatModel.THETA_END), 0.0, 1.0)
-
-	# 球棒的目標位置：預備姿勢、揮棒（直接用物理模型）、收棒（繞到肩後）
-	var rest_hands := Vector3(body_x + side * 0.2, 1.3, 0.22 + dz) + Vector3(0, 0.03, 0.06) * load * (1.0 - relax)
-	var rest_dir := Vector3(-side * 0.32, 0.9, 0.42).normalized()
-	rest_dir = rest_dir.rotated(Vector3.RIGHT, sin(clock * 2.6) * 0.05 * (1.0 - load * (1.0 - relax))).normalized()
-	var hands := rest_hands
-	var dir := rest_dir
 	var gloom := smoothstep(0.55, 1.1, state_time) if struck_out and state == State.RESULT else 0.0
 	var bunt_pose := bunting and not swinging and not made_contact
-	if bunt_pose:
-		var bb := _bunt_bat()
-		hands = bb[0]
-		dir = bb[1]
+	var delta := get_process_delta_time()
+	var to_local := batter_char.global_transform.affine_inverse()
+
+	# 球棒的位置（本地座標）：揮棒照 BatterMotion，其他時候慢慢移到該在的地方
+	var hold: Array[Vector3] = [to_local * vis_hands, (to_local.basis * vis_dir).normalized()]
+	var ph: Array[float] = [0.0, 0.0]
 	if swinging:
-		var th := bat.theta()
-		if bat.t < BatModel.BLEND_TIME:
-			var f := bat.t / BatModel.BLEND_TIME
-			hands = rest_hands.lerp(bat.hands, f)
-			dir = BatMesh.turn(rest_dir, bat.dir_at(BatModel.THETA_START), f)
-		else:
-			hands = bat.hands
-			dir = bat.dir_at(th)
-			var w := smoothstep(-0.9, BatModel.THETA_END, th)
-			if w > 0.0:
-				var wrap_hands := Vector3(body_x + side * 0.05, 1.5, -0.18 + dz)
-				var wrap_dir := Vector3(-side * 0.35, -0.5, 0.8).normalized()
-				hands = hands.lerp(wrap_hands, w)
-				dir = BatMesh.turn(dir, wrap_dir, w)
-		if gloom > 0.0:   # 三振之後把球棒垂下來
-			hands = hands.lerp(Vector3(body_x + side * 0.12, 0.86, -0.16 + dz), gloom)
-			dir = BatMesh.turn(dir, Vector3(side * 0.25, -0.95, -0.2).normalized(), gloom)
-		vis_hands = hands
-		vis_dir = dir
+		if _swing_from.is_empty():
+			_swing_from = hold
+			_after_swing = 0.0
+		if bat.finished:
+			_after_swing += delta
+		ph = BatterMotion.phase(bat, _after_swing)
+		hold = BatterMotion.swing(bat, _after_swing, _swing_from, to_local)
 	else:
-		if gloom > 0.0:
-			hands = Vector3(body_x + side * 0.12, 0.86, -0.16 + dz)
-			dir = Vector3(side * 0.25, -0.95, -0.2).normalized()
-		var k := 1.0 - exp(-(14.0 if bunt_pose else 7.0) * get_process_delta_time())
-		vis_hands = vis_hands.lerp(hands, k)
-		vis_dir = BatMesh.turn(vis_dir, dir, k)
+		if not _swing_from.is_empty():
+			_swing_from = []
+			_recover = 0.0
+		_recover = minf(1.0, _recover + delta / BatterMotion.RECOVER_TIME)
+		var goal := BatterMotion.ready(side, load * (1.0 - relax), clock * 2.6)
+		if bunt_pose:
+			var bb := _bunt_bat()
+			goal = [to_local * bb[0], (to_local.basis * bb[1]).normalized()]
+		var k := 1.0 - exp(-(14.0 if bunt_pose else 9.0) * delta)
+		hold = [hold[0].lerp(goal[0], k), BatterMotion.turn(hold[1], goal[1], k)]
+	if gloom > 0.0:   # 三振之後把球棒垂下來
+		var low := Vector3(side * 0.16, 0.86, -0.24)
+		var low_dir := Vector3(side * 0.22, -0.95, -0.2).normalized()
+		hold = [hold[0].lerp(low, gloom), BatterMotion.turn(hold[1], low_dir, gloom)]
+	vis_hands = batter_char.to_global(hold[0])
+	vis_dir = (batter_char.global_basis * hold[1]).normalized()
 	bat_node.global_transform = BatMesh.aim(vis_hands, vis_dir)
 
-	var body_swing := clampf(progress / 0.42, 0.0, 1.0)
-	body_swing = body_swing * body_swing * (3.0 - 2.0 * body_swing)
-	var follow := clampf((progress - 0.42) / 0.5, 0.0, 1.0)
-	var grip_b := batter_char.to_local(vis_hands)
-	var grip_t := batter_char.to_local(vis_hands + vis_dir * (0.32 if bunt_pose else 0.1))
-	var pose := Poses.batter(side, load, body_swing, follow, grip_b, grip_t, clock, batter_char.style(), relax)
+	var pose := BatterMotion.pose(side, load, ph, hold, clock, batter_char.style(), relax)
+	if swinging:
+		_batter_last = pose
+	elif _recover < 1.0:
+		pose = Poses.blend(_batter_last, pose, smoothstep(0.0, 1.0, _recover))
+	BatterMotion.grip(pose, side, hold, 0.32 if bunt_pose else BatterMotion.SPLIT)
 	if state == State.RESULT and not body_hit.is_empty():
 		Poses.flinch(pose, side, smoothstep(0.0, 0.12, state_time) * (1.0 - smoothstep(0.35, 0.8, state_time)))
 	Poses.dejected(pose, side, gloom)
