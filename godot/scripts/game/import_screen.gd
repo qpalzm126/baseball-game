@@ -70,7 +70,6 @@ func setup(p_roster: Roster) -> void:
 
 func _ready() -> void:
 	super()
-	_cover = 0.985
 	add_child(device)
 	device.file_chosen.connect(_on_file)
 	device.text_entered.connect(_on_name)
