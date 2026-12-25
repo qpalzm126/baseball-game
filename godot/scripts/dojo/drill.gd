@@ -186,15 +186,24 @@ func hit(base: float, at: Vector2, text := "", color := GOLD) -> void:
 	points += got
 	combo += 1
 	best_combo = maxi(best_combo, combo)
+	if text != "":      # 有名堂的好球才震，一般得分不震，免得一直抖
+		buzz(12)
 	pop(("%s +%d" % [text, roundi(got)]).strip_edges(), at, color)
 
 
 func miss(at: Vector2, text := "", shake := 6.0) -> void:
 	combo = 0
 	_shake = shake
+	buzz(45)
 	slip()
 	if text != "":
 		pop(text, at, BAD)
+
+
+## 手機震一下。只在觸控裝置上，iPhone 的瀏覽器不支援，會自動略過。
+static func buzz(ms: int) -> void:
+	if DisplayServer.is_touchscreen_available():
+		Input.vibrate_handheld(ms)
 
 
 ## 記一次失誤，「五條命」的考驗用完就結束。

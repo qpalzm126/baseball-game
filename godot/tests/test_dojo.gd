@@ -9,6 +9,7 @@ const Roster := preload("res://scripts/cards/roster.gd")
 const Drill := preload("res://scripts/dojo/drill.gd")
 const Perks := preload("res://scripts/modes/perks.gd")
 const DojoMusic := preload("res://scripts/dojo/dojo_music.gd")
+const RivalFace := preload("res://scripts/dojo/rival_face.gd")
 const DojoSfx := preload("res://scripts/dojo/dojo_sfx.gd")
 
 const DT := 1.0 / 60.0
@@ -135,6 +136,7 @@ func _test_tourney() -> void:
 	p.path = "user://test_tourney.cfg"
 	var career := Career.new(p)
 	var tn := Dojo.Tourney.new(p, career)
+	expect(RivalFace.LOOKS.size() == Dojo.Tourney.RIVALS.size(), "每位對手都有大頭貼")
 	var ids := Dojo.DRILLS.map(func(d: Dictionary) -> String: return d["id"])
 	var rng := RandomNumberGenerator.new()
 	var fine := true

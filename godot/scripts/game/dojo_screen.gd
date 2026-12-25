@@ -4,6 +4,7 @@ extends "res://scripts/game/overlay_screen.gd"
 const Dojo := preload("res://scripts/dojo/dojo.gd")
 const DojoSfx := preload("res://scripts/dojo/dojo_sfx.gd")
 const DojoMusic := preload("res://scripts/dojo/dojo_music.gd")
+const RivalFace := preload("res://scripts/dojo/rival_face.gd")
 const Drill := preload("res://scripts/dojo/drill.gd")
 const Tourney := Dojo.Tourney
 const Fishing := preload("res://scripts/dojo/drill_fishing.gd")
@@ -401,9 +402,20 @@ func _build_tourney(page: VBoxContainer) -> void:
 			_go(Page.DUEL), Color(color.darkened(0.55), 0.9) if open_now else Color(1, 1, 1, 0.04), color if i == n else Color.TRANSPARENT)
 		(t[0] as Button).disabled = not open_now
 		(t[0] as Button).name = "Rival%d" % i
-		t[1].add_child(label(("%d. %s　%s" % [i + 1, r["name"], "✓" if i < n else ""]) if open_now else "%d. ？？？" % (i + 1), 22, Color.WHITE if open_now else DIM))
+		var row := hbox(14)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		t[1].add_child(row)
+		var face := RivalFace.new(i, 64.0, not open_now)
+		face.mood = -1 if i < n else 0
+		row.add_child(face)
+		var words := vbox(2)
+		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_child(words)
+		words.add_child(label(("%d. %s　%s" % [i + 1, r["name"], "✓" if i < n else ""]) if open_now else "%d. ？？？" % (i + 1), 22, Color.WHITE if open_now else DIM))
 		if open_now:
-			t[1].add_child(label("%s・擅長%s・%s" % [r["title"], Dojo.find(r["best"])["name"], "再比一次 %d 幣" % Tourney.REMATCH if i < n else "獎金 %d 幣" % r["reward"]], 16, GOOD if i == n else DIM, true))
+			words.add_child(label("%s・擅長%s・%s" % [r["title"], Dojo.find(r["best"])["name"], "再比一次 %d 幣" % Tourney.REMATCH if i < n else "獎金 %d 幣" % r["reward"]], 16, GOOD if i == n else DIM, true))
 		list.add_child(t[0])
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -426,9 +438,19 @@ func _build_duel(page: VBoxContainer) -> void:
 	var talk := vbox(6)
 	talk.add_child(label(r["name"], 18, (r["color"] as Color).lightened(0.35)))
 	talk.add_child(label("「%s」" % line, 22, Color.WHITE, true))
-	col.add_child(panel(talk, Color((r["color"] as Color).darkened(0.6), 0.9), 18, r["color"]))
+	talk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	talk.alignment = BoxContainer.ALIGNMENT_CENTER
+	var says := hbox(16)
+	var face := RivalFace.new(_duel["rival"], 96.0)
 	if over:
-		col.add_child(label("勝利！" if o["won"] else "落敗", 56, Color("fde047") if o["won"] else DIM, false, true))
+		face.mood = -1 if o["won"] else 1
+	says.add_child(face)
+	says.add_child(talk)
+	col.add_child(panel(says, Color((r["color"] as Color).darkened(0.6), 0.9), 18, r["color"]))
+	if over:
+		var big := label("勝利！" if o["won"] else "落敗", 56, Color("fde047") if o["won"] else DIM, false, true)
+		col.add_child(big)
+		_stamp(big)
 		if o["coins"] > 0:
 			col.add_child(label("%s球探幣 +%d" % ["獎金：" if o["first"] else "", o["coins"]], 21, ACCENT.lightened(0.25), true, true))
 		if o["first"] and dojo.tourney.beaten() >= Tourney.RIVALS.size():
@@ -635,6 +657,7 @@ func _build_result(page: VBoxContainer) -> void:
 	var g := label(grade, 110, {"S": Color("fde047"), "A": Color("fb923c"), "B": Color("60a5fa")}.get(grade, DIM), false, true)
 	g.name = "Grade"
 	left.add_child(g)
+	_stamp(g)
 	left.add_child(label("%d 分　最高連擊 %d%s" % [_last["points"], _last["combo"], "　新紀錄！" if o["record"] else ""], 20, Color.WHITE, true, true))
 	var growth: Dictionary = o["growth"]
 	var c := Rules.card(_who[0])
@@ -648,7 +671,9 @@ func _build_result(page: VBoxContainer) -> void:
 	if growth["max"]:
 		v.add_child(label("這一項已經到潛力上限", 17, DIM, true, true))
 	else:
-		v.add_child(_bar(float(growth["have"]) / growth["need"], GOOD))
+		var bar := _bar(0.0, GOOD)
+		v.add_child(bar)
+		bar.create_tween().tween_property(bar, "value", float(growth["have"]) / growth["need"], 0.7).set_delay(0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		v.add_child(label("%d / %d" % [growth["have"], growth["need"]], 16, DIM, false, true))
 	v.add_child(label("修為 +%d　球探幣 +%d" % [o["power"], o["coins"]], 19, ACCENT.lightened(0.25), true, true))
 	col.add_child(panel(v))
@@ -672,11 +697,27 @@ func _build_result(page: VBoxContainer) -> void:
 	col.add_child(row)
 
 
+## 蓋章：大字從很大縮回原本大小。等排版完才知道中心在哪裡。
+func _stamp(l: Label) -> void:
+	l.modulate.a = 0.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(l):
+		return
+	l.pivot_offset = l.size * 0.5
+	l.scale = Vector2(2.4, 2.4)
+	var tw := l.create_tween().set_parallel()
+	tw.tween_property(l, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "modulate:a", 1.0, 0.12)
+
+
 func _tribulation_result(col: VBoxContainer, o: Dictionary) -> void:
 	var realm_name: String = Dojo.REALMS[o["realm"]]["name"]
 	if o["passed"]:
 		col.add_child(label("突破成功！", 30, GOOD, false, true))
-		col.add_child(label(realm_name, 84, Color("fde047"), false, true))
+		var big := label(realm_name, 84, Color("fde047"), false, true)
+		col.add_child(big)
+		_stamp(big)
 		col.add_child(label("修煉點 +%d%%　球探幣 +%d" % [roundi(o["realm"] * Dojo.REALM_BONUS * 100), o["coins"]], 21, Color.WHITE, true, true))
 		var learned: Dictionary = Dojo.SKILLS[o["realm"] - 1]
 		col.add_child(panel(label("學會功法「%s」\n%s" % [learned["name"], learned["desc"]], 21, GOOD, true, true)))
