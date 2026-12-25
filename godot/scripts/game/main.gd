@@ -37,6 +37,7 @@ const Tour := preload("res://scripts/modes/tour.gd")
 const TourSession := preload("res://scripts/modes/tour_session.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const CareerScreen := preload("res://scripts/game/career_screen.gd")
+const LegendScreen := preload("res://scripts/game/legend_screen.gd")
 const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
@@ -260,6 +261,7 @@ var pref_pitcher_hand := 0     # 自己的投手（打擊練習時是電腦投�
 var roster := Roster.new()
 var team_screen: TeamScreen
 var growth_screen: GrowthScreen
+var legend_screen: LegendScreen
 var _offers: Array = []          # 比賽結束後還沒挑的卡
 var _offers_title := ""
 var batter_override := 0         # 比賽中按 B 換左右打：只管這個打席，0 = 沒有換
@@ -633,6 +635,14 @@ func _ready() -> void:
 		_after_card = season_screen.resume
 		season_screen.visible = false
 		team_screen.show_reward(ids, "冠軍獎勵：挑一張球員卡"))
+	legend_screen = LegendScreen.new()
+	legend_screen.setup(roster, career)
+	add_child(legend_screen)
+	menu.legend_requested.connect(legend_screen.open)
+	legend_screen.opened.connect(menu.set_covered.bind(true))
+	legend_screen.closed.connect(func() -> void:
+		menu.set_team(roster)
+		_open_main_menu())
 	growth_screen = GrowthScreen.new()
 	growth_screen.setup(roster, career)
 	add_child(growth_screen)          # 最後加：Esc 先由最上層的畫面處理
@@ -669,6 +679,11 @@ func _ready() -> void:
 	if "--screen=growth" in OS.get_cmdline_user_args():
 		team_screen.open()
 		growth_screen.open(roster.hitters()[2]["card"]["id"])
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--legend="):    # 截圖和測試用：照名字依序按下草根傳奇畫面上的按鈕
+			legend_screen.open()
+			for step in arg.trim_prefix("--legend=").split(",", false):
+				(legend_screen.find_child(step, true, false) as Button).pressed.emit()
 	if "--screen=awaken" in OS.get_cmdline_user_args():
 		growth_screen.open("lin_1b")
 		growth_screen.show_awaken()
@@ -722,6 +737,7 @@ func _apply_layout() -> void:
 	season_screen.apply_layout(portrait)
 	career_screen.apply_layout(portrait)
 	growth_screen.apply_layout(portrait)
+	legend_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
 		hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
