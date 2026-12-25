@@ -25,9 +25,9 @@ enum Mood { SMILE, FOCUS, HAPPY, SAD }
 
 ## 手腕到掌心的距離：pose 給的手部目標是掌心（握棒、持球的位置）。
 const PALM := 0.075
-## 握棒時，握把離手腕多遠（沿著手指）、離手骨多深（往手心），手指最多順著握把斜多少。
-const GRIP_LENGTH := 0.093
-const GRIP_DEPTH := 0.030
+## 握棒時，握把離手腕多遠（沿著手指）、離手骨多深（往手心），都是手掌長度的幾倍；手指最多順著握把斜多少。
+const GRIP_LENGTH := 0.80
+const GRIP_DEPTH := 0.26
 const GRIP_SLANT := 0.35
 ## 手臂伸不到目標時，最多把手臂拉長這個比例，避免手離開球棒。
 const MAX_ARM_STRETCH := 1.12
@@ -198,7 +198,9 @@ func _read_rest() -> void:
 		_rf["clavicle_" + s] = _frame(_dir("clavicle_" + s, "upperarm_" + s), Vector3.UP)
 		_len["clavicle_" + s] = _dist("clavicle_" + s, "upperarm_" + s)
 		# 手：y 軸是手指的方向，z 軸是拇指那一側（握棒時對準棒頭）
-		_rf["hand_" + s] = _frame(_dir("hand_" + s, "middle_01_" + s) if _bone.has("middle_01_" + s) else _dir("lowerarm_" + s, "hand_" + s), Vector3.BACK)
+		var knuckle: bool = _bone.has("middle_01_" + s)
+		_rf["hand_" + s] = _frame(_dir("hand_" + s, "middle_01_" + s) if knuckle else _dir("lowerarm_" + s, "hand_" + s), Vector3.BACK)
+		_len["hand_" + s] = _dist("hand_" + s, "middle_01_" + s) if knuckle else 0.1
 
 
 func _init_hinge(a: String, b: String, c: String, bend: Vector3) -> void:
@@ -378,7 +380,7 @@ func apply_pose(wanted: Dictionary) -> void:
 		var h := _g[_bone["hand_" + s]]
 		if hold != Vector3.ZERO:       # 真正握住的點，握把從這裡穿過去
 			var grip := _kb * h.basis * _rg[hand_i].basis.inverse() * (_rf["hand_" + s] as Basis)
-			hand_pos[s] = to_global(_to_char(h.origin) + grip.y.normalized() * GRIP_LENGTH + grip.x.normalized() * GRIP_DEPTH * -sgn)
+			hand_pos[s] = to_global(_to_char(h.origin) + (grip.y.normalized() * GRIP_LENGTH - grip.x.normalized() * GRIP_DEPTH * sgn) * float(_len["hand_" + s]))
 			continue
 		hand_pos[s] = to_global(_to_char(h.origin + h.basis.y.normalized() * PALM))
 
@@ -411,7 +413,7 @@ func _fist(s: String, shoulder: Vector3, at: Vector3, axis: Vector3, pole: Vecto
 		var along := d.dot(axis)
 		var y := (d - axis * along).normalized() + axis * clampf(along, -GRIP_SLANT, GRIP_SLANT)
 		out.basis = _frame(y, axis)
-		out.origin = at - out.basis.y * GRIP_LENGTH - out.basis.x * palm * GRIP_DEPTH
+		out.origin = at - (out.basis.y * GRIP_LENGTH + out.basis.x * palm * GRIP_DEPTH) * _len["hand_" + s]
 		d = at - _ik(shoulder, out.origin, _len["upperarm_" + s], _len["lowerarm_" + s], pole)
 	return out
 

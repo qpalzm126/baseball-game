@@ -15,6 +15,7 @@ const BOTTOM_HAND := -0.012       # 下手、上手的掌心在球棒上的位�
 const TOP_HAND := 0.078
 const CHOKE := 0.12               # 打外角球時手最多往回縮多少
 const SPLIT := TOP_HAND - BOTTOM_HAND
+const BUNT_HAND := 0.30           # 觸擊時上手往前滑到離下手多遠
 const RECOVER_TIME := 0.55        # 揮完回到預備姿勢要多久
 
 
@@ -86,6 +87,20 @@ static func pose(side: float, load: float, ph: Array[float], hold: Array[Vector3
 	out["chest_yaw"] -= side * (0.35 * far + 0.25 * low)
 	grip(out, side, hold)
 	return out
+
+
+## 觸擊：身體轉向投手、蹲低，把球棒橫在本壘板前面。w 是擺好了多少 0–1。
+static func square(out: Dictionary, side: float, w: float) -> void:
+	var p := -side
+	var lead := "l" if side > 0 else "r"
+	var back := "r" if side > 0 else "l"
+	var goal := {
+		"pelvis": Vector3(p * 0.10, 0.78, -0.06), "pelvis_yaw": side * 0.75, "pelvis_pitch": 0.25,
+		"chest_yaw": side * 0.80, "chest_tilt": 0.55, "chest_roll": -side * 0.12, "head_yaw": side * 1.35, "head_pitch": -0.10,
+		"toe_" + back: Vector3(0, 0, -1).rotated(Vector3.UP, side * 0.9), "toe_" + lead: Vector3(0, 0, -1).rotated(Vector3.UP, side * 0.8),
+		"heel_" + back: 0.05, "elbow_" + lead: Vector3(p * 0.6, 0.6, -0.1), "elbow_" + back: Vector3(p * 0.1, 0.4, -0.6),
+	}
+	out.merge(Poses.blend(out, goal, w), true)
 
 
 ## 讓雙手握在球棒上。split 是上手離下手多遠（觸擊時分開）。

@@ -440,6 +440,7 @@ var _swing_from: Array[Vector3] = []   # 起動那一刻的 [雙手, 球棒方�
 var _after_swing := 0.0                # 物理模型揮完之後過了幾秒（收棒還在繼續）
 var _batter_last := {}                 # 揮完最後的姿勢，用來慢慢回到預備姿勢
 var _recover := 1.0
+var _bunt_ready := 0.0                 # 觸擊姿勢擺好了多少 0–1
 var pitcher_anim_t := -1.0
 var shake := 0.0
 var rig := CameraRig.new()
@@ -4082,7 +4083,11 @@ func _update_batter() -> void:
 		_batter_last = pose
 	elif _recover < 1.0:
 		pose = Poses.blend(_batter_last, pose, smoothstep(0.0, 1.0, _recover))
-	BatterMotion.grip(pose, side, hold, 0.32 if bunt_pose else BatterMotion.SPLIT)
+	_bunt_ready = move_toward(_bunt_ready, float(bunt_pose), delta / 0.25)
+	var squared := smoothstep(0.0, 1.0, _bunt_ready)
+	if squared > 0.0:
+		BatterMotion.square(pose, side, squared)
+	BatterMotion.grip(pose, side, hold, lerpf(BatterMotion.SPLIT, BatterMotion.BUNT_HAND, squared))
 	if state == State.RESULT and not body_hit.is_empty():
 		Poses.flinch(pose, side, smoothstep(0.0, 0.12, state_time) * (1.0 - smoothstep(0.35, 0.8, state_time)))
 	Poses.dejected(pose, side, gloom)
