@@ -222,9 +222,11 @@ func choose(i: int, team: Array, rng: RandomNumberGenerator) -> Dictionary:
 	return out
 
 
-## 不經過故事直接加交情（贏球禮物）。回傳 {"level"（剛升到的等級，0 = 沒升）, "points"}。
-func gift(id: String, n: int) -> Dictionary:
+## 不經過故事直接加交情（贏球禮物、賽前約定），也可以順便給最弱的能力 points 點修煉點。回傳 {"level"（剛升到的等級，0 = 沒升）, "points"}。
+func gift(id: String, n: int, points := 0) -> Dictionary:
 	var out := {"points": []}
+	if points > 0:
+		out["points"].append(_practice(id, points))
 	out["level"] = _befriend(id, n, out)
 	_sync_loyal()
 	return out

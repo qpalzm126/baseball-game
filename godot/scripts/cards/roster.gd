@@ -105,6 +105,7 @@ func retire(id: String) -> void:
 			c["retired"] = true
 	owned.erase(id)
 	clubhouse.forget(id)
+	growth.part(id)
 	for s: String in slots_of(id):
 		slots[s] = ""
 
@@ -242,7 +243,23 @@ func move_in_order(i: int, dir: int) -> void:
 # ---------------------------------------------------------------- 下一步
 
 ## 每種提示屬於哪個系統，還沒開放就不提。
-const TIP_SYSTEM := {"story": "clubhouse", "invite": "clubhouse", "awaken": "growth", "treat": "growth", "album": "album"}
+const TIP_SYSTEM := {"story": "clubhouse", "invite": "clubhouse", "awaken": "growth", "treat": "growth", "album": "album", "pact": "bond"}
+## 交情幾級可以結拜（clubhouse.gd 的 LEVELS）。
+const PACT_TRUST := 2
+
+
+## 可以結拜的球員：交情夠、還沒跟別人結拜。
+func pact_ready() -> Array:
+	return owned.keys().filter(func(id: String) -> bool: return clubhouse.level(id) >= PACT_TRUST and growth.pact_of(id).is_empty())
+
+
+func can_swear() -> bool:
+	return growth.pacts.size() < Growth.MAX_PACTS and pact_ready().size() >= 2
+
+
+## 讓兩位球員結拜，回傳新的羈絆，不行就是空的。
+func swear(a: String, b: String, style: String, rng: RandomNumberGenerator) -> Dictionary:
+	return growth.swear(a, b, style, rng) if a in pact_ready() and b in pact_ready() else {}
 
 
 ## 這個系統開放了沒（Guide.STEPS 的 key）。
@@ -261,7 +278,7 @@ func finish_match(won: bool, rng: RandomNumberGenerator) -> Dictionary:
 	return step
 
 
-## 現在值得做的事，最重要的排前面：[{"kind"（story、awaken、album、invite、treat）, "id"（球員，可能是空的）, "text"}]。coins：手上的球探幣，付不起的不列。
+## 現在值得做的事，最重要的排前面：[{"kind"（story、awaken、album、pact、invite、treat）, "id"（球員，可能是空的）, "text"}]。coins：手上的球探幣，付不起的不列。
 func tips(coins: int) -> Array:
 	return _all_tips(coins).filter(func(t: Dictionary) -> bool: return unlocked(TIP_SYSTEM[t["kind"]]))
 
@@ -276,6 +293,8 @@ func _all_tips(coins: int) -> Array:
 				out.append({"kind": "awaken", "id": id, "text": "%s可以覺醒，學會新的特殊能力" % Rules.card(id)["name"]})
 	if not Album.claimable(self).is_empty():
 		out.append({"kind": "album", "id": "", "text": "圖鑑有 %d 份獎金可以領" % Album.claimable(self).size()})
+	if can_swear():
+		out.append({"kind": "pact", "id": "", "text": "有兩位麻吉可以結拜"})
 	if clubhouse.invites > 0 and clubhouse.story.is_empty():
 		out.append({"kind": "invite", "id": "", "text": "可以約 %d 位球員出去聊聊" % clubhouse.invites})
 	if coins >= treat_cost():

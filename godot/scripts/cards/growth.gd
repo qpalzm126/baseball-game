@@ -55,6 +55,7 @@ var awake := {}         # id → 第二能力（TRAITS 的 key）
 var bonds := {}         # 羈絆 id → 一起出賽幾場
 var point_mults := {"bat": [1.0, 1.0, 1.0, 1.0, 1.0], "pit": [1.0, 1.0, 1.0, 1.0, 1.0]}     # 教練團：上場修煉點的倍率
 var comfort := 0.0      # 教練團：調子下滑時被攔下來的機率
+var pacts: Array = []   # 結拜 [{"a", "b", "style"（Bonds.PACTS）, "name"（Bonds.PACT_NAMES 的索引）}]
 var bond_step := 1      # 教練團：一起出賽一場，羈絆算幾場
 var loyal := {}         # id → true：交情到死忠，調子不會低於普通（由 clubhouse.gd 設定，不另外存）
 
@@ -231,13 +232,53 @@ static func bond_level_of(games: int) -> int:
 ## 目前陣容（slot → id）的所有羈絆：{"bond", "have"（在陣容裡的成員）, "need", "on", "level", "games", "next"（下一級要幾場，0 = 滿級）, "bonus"}。
 func bond_list(slots: Dictionary) -> Array:
 	var used := slots.values()
-	return Bonds.LIST.map(func(b: Dictionary) -> Dictionary:
+	return (pacts.map(pact_bond) + Bonds.LIST).map(func(b: Dictionary) -> Dictionary:
 		var have: Array = b["members"].filter(func(id: String) -> bool: return id in used)
 		var need := int(b.get("need", b["members"].size()))
 		var games := int(bonds.get(b["id"], 0))
 		var lv := bond_level_of(games)
 		return {"bond": b, "have": have, "need": need, "on": have.size() >= need, "level": lv, "games": games,
 			"next": BOND_GAMES[lv] if lv < BOND_GAMES.size() else 0, "bonus": BOND_BONUS[lv - 1]})
+
+
+## 結拜最多幾組；每位球員只能有一位結拜的對象。
+const MAX_PACTS := 3
+
+
+static func pact_id(p: Dictionary) -> String:
+	return "pact_%s_%s" % [p["a"], p["b"]]
+
+
+## 結拜寫成跟 bond_data.gd 一樣的格式，之後就當成一般的羈絆。
+static func pact_bond(p: Dictionary) -> Dictionary:
+	var style: Dictionary = Bonds.PACTS[p["style"]]
+	var called: Array = Bonds.PACT_NAMES[p["name"]]
+	return {"id": pact_id(p), "name": called[0], "story": called[1], "members": [p["a"], p["b"]], "bat": style["bat"], "pit": style["pit"], "pact": true}
+
+
+## 這位球員的結拜，沒有就是空的。
+func pact_of(id: String) -> Dictionary:
+	for p: Dictionary in pacts:
+		if id in [p["a"], p["b"]]:
+			return p
+	return {}
+
+
+## 結拜。交情夠不夠由 Roster 檢查。回傳新的羈絆，不行就是空的。
+func swear(a: String, b: String, style: String, rng: RandomNumberGenerator) -> Dictionary:
+	if a == b or pacts.size() >= MAX_PACTS or not pact_of(a).is_empty() or not pact_of(b).is_empty() or not Bonds.PACTS.has(style):
+		return {}
+	var free := range(Bonds.PACT_NAMES.size()).filter(func(i: int) -> bool: return pacts.all(func(p: Dictionary) -> bool: return p["name"] != i))
+	pacts.append({"a": a, "b": b, "style": style, "name": free[rng.randi() % free.size()]})
+	return pact_bond(pacts[-1])
+
+
+## 解散有這位球員的結拜，一起累積的場數也沒了。
+func part(id: String) -> void:
+	var p := pact_of(id)
+	if not p.is_empty():
+		bonds.erase(pact_id(p))
+		pacts.erase(p)
 
 
 ## 每位球員從羈絆拿到的加值：id → {"bat": 五項, "pit": 五項}。同一項有好幾個羈絆時只算最高的。
@@ -343,7 +384,7 @@ func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictiona
 # ---------------------------------------------------------------- 存檔
 
 func write(f: ConfigFile) -> void:
-	for k: String in ["points", "moods", "awake", "bonds", "career"]:
+	for k: String in ["points", "moods", "awake", "bonds", "career", "pacts"]:
 		f.set_value("growth", k, get(k))
 
 
@@ -389,6 +430,14 @@ func read(f: ConfigFile) -> void:
 					career[str(id)] = {}
 				career[str(id)][k] = sum
 	var b: Dictionary = saved.call("bonds")
-	for bond: Dictionary in Bonds.LIST:
+	pacts = []
+	var sworn: Variant = f.get_value("growth", "pacts", [])
+	for q: Variant in sworn if sworn is Array else []:
+		if q is Dictionary and q.get("a") is String and q.get("b") is String and q["a"] != q["b"] and q.get("name") is int \
+				and Bonds.PACTS.has(q.get("style")) and q["name"] >= 0 and q["name"] < Bonds.PACT_NAMES.size() \
+				and not Rules.card(q["a"]).is_empty() and not Rules.card(q["b"]).is_empty() \
+				and pacts.size() < MAX_PACTS and pact_of(q["a"]).is_empty() and pact_of(q["b"]).is_empty():
+			pacts.append({"a": q["a"], "b": q["b"], "style": q["style"], "name": q["name"]})
+	for bond: Dictionary in pacts.map(pact_bond) + Bonds.LIST:
 		if b.get(bond["id"]) is int:
 			bonds[bond["id"]] = maxi(0, b[bond["id"]])

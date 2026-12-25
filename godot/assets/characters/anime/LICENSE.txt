@@ -1,5 +1,6 @@
 face_a, face_c, hair and the hair_* meshes are derived from the sample avatars "AvatarSample_A",
-"AvatarSample_B" and "AvatarSample_C" by VRoid Project (pixiv Inc.), distributed with VRoid Studio.
+"AvatarSample_B" and "AvatarSample_C" by VRoid Project,
+taken from the npm packages @v-idol/vidol-agent-sample-a, -b and -c (model.vrm).
 
 Terms, as written in the metadata of the three VRM files:
   allowed users: everyone          modification: allowed       redistribution: allowed

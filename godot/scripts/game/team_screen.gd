@@ -6,6 +6,7 @@ signal opened
 signal closed
 signal growth_requested(id: String)     # 打開這位球員的養成頁
 signal album_requested                  # 打開球員圖鑑
+signal pact_requested                   # 打開結拜
 signal clubhouse_requested              # 打開休息室
 signal import_requested(id: String)     # 匯入人物；id 是要修改的那位，空字串是清單
 
@@ -361,6 +362,8 @@ func _follow(tip: Dictionary) -> void:
 			clubhouse_requested.emit()
 		"album":
 			album_requested.emit()
+		"pact":
+			pact_requested.emit()
 		_:
 			growth_requested.emit(tip["id"])
 
@@ -525,7 +528,12 @@ func _build_combos(col: VBoxContainer) -> void:
 
 ## 羈絆：生效的排前面，再來是湊得最齊的。
 func _build_bonds(col: VBoxContainer) -> void:
-	col.add_child(_label("特定的人排在一起，彼此都會變強；一起出賽越多場，羈絆越深。", 17, DIM, true))
+	var top := _hbox()
+	top.add_child(_label("特定的人排在一起，彼此都會變強；一起出賽越多場，羈絆越深。", 17, DIM, true))
+	var pact := _button("結拜 %d / %d" % [roster.growth.pacts.size(), Roster.Growth.MAX_PACTS], func() -> void: pact_requested.emit(), roster.can_swear(), 18)
+	pact.name = "Pact"
+	top.add_child(pact)
+	col.add_child(top)
 	var scroll := _scroller("Bonds")
 	col.add_child(scroll)
 	var list := _vbox(6)
@@ -567,10 +575,13 @@ func _build_bonds(col: VBoxContainer) -> void:
 		list.add_child(panel)
 
 
-## 羈絆的效果說明，例如「力量、接觸 +3」。
+## 羈絆的效果說明，例如「力量、接觸 +3」。成員都是野手就不寫投球的能力，反過來也是。
 static func bond_effect(bond: Dictionary, bonus: int) -> String:
 	var names := []
 	for k: Array in [["bat", CardRules.Data.BAT_STATS], ["pit", CardRules.Data.PIT_STATS]]:
+		var who: Array = bond.get("members", [])
+		if not who.is_empty() and not who.any(func(id: String) -> bool: return CardRules.card(id).has(k[0])):
+			continue
 		for i in 5:
 			if bond[k[0]][i]:
 				names.append(k[1][i])
