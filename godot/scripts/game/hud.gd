@@ -230,6 +230,7 @@ class Scorebug:
 					draw_arc(pc, 7.0, 0.0, TAU, 20, Color(1, 1, 1, 0.4), 1.5, true)
 
 
+const CutIn := preload("res://scripts/game/cut_in.gd")
 const UiFont := preload("res://scripts/game/ui_font.gd")
 
 ## 橫式時盜壘按鈕離畫面垂直中線的距離。
@@ -575,7 +576,16 @@ func _ready() -> void:
 	_chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chart.visible = false
 	root.add_child(_chart)
+	cut_in = CutIn.new()
+	_root.add_child(cut_in)
 	apply_layout(false, false)
+
+
+## 特殊能力發動的特寫。
+func show_trait(roster: CutIn.CardView.Roster, card: Dictionary, trait_id: String) -> void:
+	# 橫式放在雷達圖和球種清單中間；大字還在的時候等它收掉再出來
+	var busy := _banner_tween != null and _banner_tween.is_running()
+	cut_in.show_trait(roster, card, trait_id, 250.0 if _portrait else 418.0, BANNER_WAIT if busy else 0.0)
 
 
 ## 直式（手機）與橫式的排版。portrait：畫面比寬還高；touch：有觸控螢幕，改顯示觸控說明與暫停鍵。
@@ -1300,6 +1310,10 @@ func set_radar(names: Array, stats: Array) -> void:
 
 
 ## 畫面上方跳出一行短提示（出局、得分），往上飄後消失。同時跳好幾個會往下排。
+const BANNER_WAIT := 1.9
+var cut_in: CutIn
+
+
 func popup(text: String, color: Color) -> void:
 	var l := Label.new()
 	l.text = text

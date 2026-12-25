@@ -197,7 +197,8 @@ var teams_def: Array = [OPPONENTS[0], HOME_TEAM]
 var opponent := 0
 ## 強敵等級（只有一般比賽）：對手整體變強，球探幣和修煉點也變多。贏了目前最高的一級就解鎖下一級。
 const RIVAL_MAX := 5
-const RIVAL_UP := 2.0            # 每一級的強度，見 Season.stronger
+## 每一級讓對手的 mods 增加多少。失分主要看力量，接觸要配合力量才有感；control 是失投的程度，越小越準。
+const RIVAL_UP := {"eye": 0.06, "contact": 0.2, "power": 0.06, "velo": 0.02, "control": -0.09}
 const RIVAL_COINS := 0.3
 const RIVAL_GROWTH := 0.25
 var rival := 0
@@ -969,7 +970,7 @@ func _new_game() -> void:
 			teams_def[0] = StarTeam.with_guest(teams_def[0], CPU_LINEUP, id)
 			opp = -1                 # 背號跟平常不一樣，下一場要重建
 		if rival > 0:
-			teams_def[0] = teams_def[0].merged({"mods": _times(teams_def[0]["mods"], Season.stronger(RIVAL_UP * rival))}, true)
+			teams_def[0] = teams_def[0].merged({"mods": _times(teams_def[0]["mods"], _rival_mods(rival))}, true)
 	if _built_opponent != opp or opp < 0:
 		_built_opponent = opp
 		squad.rebuild_team(0, teams_def[0])
@@ -1668,7 +1669,7 @@ func _player_change_pitcher() -> void:
 	var items := []
 	for i in my_pitchers.size():
 		if not i in arms_used:
-			items.append({"index": i, "card": my_pitchers[i]["card"], "stats": my_pitchers[i]["stats"]})
+			items.append({"index": i, "card": my_pitchers[i]["card"], "stats": my_pitchers[i]["stats"], "traits": my_pitchers[i]["traits"]})
 	hud.show_bullpen(items)
 
 
@@ -2974,6 +2975,13 @@ func _change_half() -> void:
 	hud.show_line_score(_line_score_data(), 3.2)
 
 
+static func _rival_mods(level: int) -> Dictionary:
+	var out := {}
+	for k: String in RIVAL_UP:
+		out[k] = 1.0 + float(RIVAL_UP[k]) * level
+	return out
+
+
 ## 已經解鎖到第幾級強敵。
 func _rival_open() -> int:
 	return clampi(int(records.get_value("game", "rival_open", 0)), 0, RIVAL_MAX)
@@ -3295,6 +3303,7 @@ func _enter(s: int) -> void:
 			pitcher_anim_t = -1.0
 			_reset_pitcher()
 			_setup_plate_appearance()
+			_announce_traits.call_deferred()     # 等換局的大字先出來，才知道要不要讓
 			meter_value = 0.0
 			meter_locked = -1.0
 			ai_plan = {}
@@ -3810,6 +3819,28 @@ func _my_pitcher() -> Dictionary:
 
 func _pitcher_boost() -> Array:
 	return CardRules.boosts("pit", _my_pitcher()["traits"], _pitcher_ctx())
+
+
+var _announced := {}             # 這個打席（投手是這個半局）已經播過特寫的能力
+
+
+## 特殊能力剛好在這一球開始前觸發，就播特寫。同一個能力，打者每個打席、投手每個半局只播一次。
+func _announce_traits() -> void:
+	if game == null or half_break or autoplay:
+		return
+	var bat := role == Role.BAT
+	var who: Dictionary = my_hitters[_batter_slot()] if bat else _my_pitcher()
+	var key := "bat" if bat else "pit"
+	var ctx := _hitter_ctx() if bat else _pitcher_ctx()
+	var turn := "%s %d %s %s" % [key, game.inning, who["card"]["id"], stats["pa"] if bat else 0]
+	if _announced.get("turn", "") != turn:
+		_announced = {"turn": turn}
+	for t: String in who["traits"]:
+		if not _announced.has(t) and CardRules.boosts(key, [t], ctx).any(func(v: int) -> bool: return v > 0):
+			_announced[t] = true
+			hud.show_trait(roster, who["card"], t)
+			sfx.play_whoosh()
+			return
 
 
 ## 投手特殊能力看的局面。

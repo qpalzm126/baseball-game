@@ -88,11 +88,7 @@ func played() -> int:
 
 
 func cpu_mods() -> Dictionary:
-	return stronger(0.6 * int(run["level"]) + (0.8 if run["phase"] == "final" else 0.0))
-
-
-## 對手整體變強的倍率（乘在球隊的 mods 上），up 每 1 大約是一個球季等級的 1.7 倍。一般比賽的強敵等級也用這個。
-static func stronger(up: float) -> Dictionary:
+	var up := 0.6 * int(run["level"]) + (0.8 if run["phase"] == "final" else 0.0)
 	return {"eye": 1.0 + 0.03 * up, "contact": 1.0 + 0.012 * up, "power": 1.0 + 0.008 * up, "velo": 1.0 + 0.006 * up, "control": 1.0 / (1.0 + 0.08 * up)}
 
 

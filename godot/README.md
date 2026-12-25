@@ -160,6 +160,7 @@ scripts/game/      遊戲層
   squad.gd           兩隊 26 名球員的擺位與動作播放
   team_screen.gd     組隊畫面與賽後選卡
   legend_screen.gd   草根傳奇的畫面（規則在 scripts/modes/legend.gd，事件與出身在 legend_data.gd）
+  cut_in.gd          特殊能力發動時的特寫
   growth_screen.gd   球員養成頁、賽後成長報告
   card_view.gd       畫一張球員卡
   portraits.gd       在幕後替每張卡的 3D 球員拍一張背面照，拍好就留著用
