@@ -15,7 +15,12 @@ const OFFER_WEIGHTS := {
 	"first": {"SSR": 3.0, "SR": 3.0, "R": 0.05, "N": 0.05},
 }
 
+## 特訓：每升一級五項能力都 +2，cost 不變。花費是升到下一級要的球探幣。
+const TRAIN_COSTS := [80, 140, 220, 320, 450]
+const TRAIN_POINTS := 2
+
 var owned := {}                 # id → true
+var levels := {}                # id → 特訓等級（0 不記）
 var all_open := false           # 自由模式：不管收藏，所有卡都能用
 var slots := {}                 # BAT_SLOTS + PIT_SLOTS → 卡片 id（"" = 空）
 var order: Array[String] = []   # 打序：九個 BAT_SLOTS
@@ -40,6 +45,24 @@ static func all_slots() -> Array:
 
 func usable(id: String) -> bool:
 	return all_open or owned.has(id)
+
+
+func level(id: String) -> int:
+	return clampi(int(levels.get(id, 0)), 0, TRAIN_COSTS.size())
+
+
+## 特訓之後的能力。key：bat 或 pit。
+func trained(c: Dictionary, key: String) -> Array:
+	var up := level(c["id"]) * TRAIN_POINTS
+	return c[key].map(func(v: int) -> float: return minf(float(v) + up, Rules.STAT_MAX))
+
+
+## 升一級，已經滿級回傳 false。付錢由呼叫的人處理。
+func train(id: String) -> bool:
+	if level(id) >= TRAIN_COSTS.size():
+		return false
+	levels[id] = level(id) + 1
+	return true
 
 
 func locked_ids() -> Array:
@@ -146,7 +169,7 @@ func auto_build() -> void:
 		values[id] = {}
 		for s: String in all_slots():
 			if Rules.fits(c, s):
-				values[id][s] = _value(id, s)
+				values[id][s] = _value(id, s) + level(id) * TRAIN_POINTS * (0.55 if s.begins_with("RP") else 1.0)
 	ids.sort_custom(func(a: String, b: String) -> bool: return costs[a] < costs[b])
 	var cheapest := {}
 	for s: String in all_slots():
@@ -239,7 +262,7 @@ func hitters() -> Array:
 	var bonus: Array = Rules.combo_bonus(slots)["bat"]
 	return order.map(func(s: String) -> Dictionary:
 		var c := Rules.card(slots[s])
-		return {"card": c, "slot": s, "stats": Rules.stats_with(c["bat"], bonus, s, c)})
+		return {"card": c, "slot": s, "stats": Rules.stats_with(trained(c, "bat"), bonus, s, c)})
 
 
 ## 先發加三位後援：{"card", "slot", "stats"}。
@@ -247,7 +270,7 @@ func pitchers() -> Array:
 	var bonus: Array = Rules.combo_bonus(slots)["pit"]
 	return Rules.PIT_SLOTS.map(func(s: String) -> Dictionary:
 		var c := Rules.card(slots[s])
-		return {"card": c, "slot": s, "stats": Rules.stats_with(c["pit"], bonus)})
+		return {"card": c, "slot": s, "stats": Rules.stats_with(trained(c, "pit"), bonus)})
 
 
 # ---------------------------------------------------------------- 收藏獎勵
@@ -282,6 +305,7 @@ func unlock(id: String) -> void:
 func save(path := SAVE_PATH) -> void:
 	var f := ConfigFile.new()
 	f.set_value("team", "owned", owned.keys())
+	f.set_value("team", "levels", levels)
 	f.set_value("team", "all_open", all_open)
 	f.set_value("team", "slots", slots)
 	f.set_value("team", "order", order)
@@ -301,6 +325,11 @@ func load_from(path := SAVE_PATH) -> void:
 	for id in saved_owned if saved_owned is Array else []:
 		if not Rules.card(str(id)).is_empty():
 			owned[str(id)] = true
+	var saved_levels: Variant = f.get_value("team", "levels", {})
+	levels = {}
+	for id in saved_levels if saved_levels is Dictionary else {}:
+		if not Rules.card(str(id)).is_empty():
+			levels[str(id)] = int(saved_levels[id])
 	all_open = f.get_value("team", "all_open", false) == true
 	var saved: Variant = f.get_value("team", "slots", {})
 	if not saved is Dictionary:

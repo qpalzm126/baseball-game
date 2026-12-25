@@ -2,12 +2,14 @@ extends Button
 ## 一張球員卡（也用來畫空的守備位置）。所有尺寸以 BASE 為準，依實際大小縮放。
 
 const CardRules := preload("res://scripts/cards/card_rules.gd")
+const Portraits := preload("res://scripts/game/portraits.gd")
 const BASE := Vector2(120, 156)
 
 var card := {}
 var slot := ""             # 放在哪個守備位置；空字串 = 卡片清單
 var selected := false
 var locked := false        # 還沒收藏到
+var level := 0             # 特訓等級
 var in_team := false       # 清單裡已經在陣容中的卡
 var _clock := 0.0
 
@@ -89,6 +91,8 @@ func _draw() -> void:
 	draw_arc(Vector2(19, 19) * k, 15 * k, 0, TAU, 32, tint.lightened(0.25), 2 * k, true)
 	_text(Vector2(5 * k, 26 * k), str(CardRules.cost_of(card)), 28 * k, 19 * k, Color.WHITE)
 	_text(Vector2(size.x - 48 * k, 22 * k), rarity, 41 * k, 18 * k, tint.lightened(0.45), HORIZONTAL_ALIGNMENT_RIGHT)
+	if level > 0:
+		_text(Vector2(6 * k, 50 * k), "Lv%d" % level, 30 * k, 14 * k, Color("fde047"), HORIZONTAL_ALIGNMENT_LEFT)
 	if in_team:
 		_box(Rect2(size.x - 44 * k, 28 * k, 38 * k, 18 * k), Color("16a34a"), 4 * k)
 		_text(Vector2(size.x - 44 * k, 42 * k), "上場", 38 * k, 13 * k, Color.WHITE)
@@ -101,8 +105,21 @@ func _draw() -> void:
 		_box(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.06), 10 * k)
 
 
+func _on_photo(id: String) -> void:
+	if not card.is_empty() and card["id"] == id:
+		queue_redraw()
+
+
 ## 球員背影：帽子、球衣和背號。只畫背面，不描繪任何真人的長相。
 func _draw_player(c: Vector2, k: float, league: Color) -> void:
+	var photo := Portraits.photo(card)
+	if photo:
+		draw_texture_rect(photo, Rect2(3 * k, 3 * k, size.x - 6 * k, 105 * k), false)
+		return
+	# 3D 照片還沒拍好之前先畫簡單的背影
+	var s := Portraits.studio()
+	if s and not s.ready_for.is_connected(_on_photo):
+		s.ready_for.connect(_on_photo)
 	var jersey := Color(0.95, 0.96, 0.98)
 	var skin := Color(0.80, 0.62, 0.48)
 	draw_rect(Rect2(c + Vector2(-7, -26) * k, Vector2(14, 14) * k), skin.darkened(0.12))
