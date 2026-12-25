@@ -511,6 +511,7 @@ func _ready() -> void:
 	_bullpen_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_bullpen_button.pressed.connect(func() -> void: bullpen_pressed.emit())
 	_bullpen_button.visible = false
+	_bullpen_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN      # 字比較長時往左長，不要超出畫面右邊
 	root.add_child(_bullpen_button)
 
 	_bunt_button = Button.new()
@@ -526,6 +527,7 @@ func _ready() -> void:
 	Look.dress(_pickoff_button, Look.NEUTRAL)
 	_pickoff_button.pressed.connect(func() -> void: pickoff_pressed.emit())
 	_pickoff_button.visible = false
+	_pickoff_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN      # 字比較長時往左長，不要超出畫面右邊
 	root.add_child(_pickoff_button)
 
 	_bullpen_panel = _panel(root)

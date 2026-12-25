@@ -33,8 +33,7 @@ func _ready() -> void:
 	_whoosh = _make_whoosh()
 	_thud = _make_thud()
 	_crowd = _make_crowd()
-	_boom = _make_boom()
-	_charge = _make_charge()
+	_make_later.call_deferred()
 	for i in 6:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -53,11 +52,27 @@ func _ready() -> void:
 	add_child(_cheer_player)
 
 
+## 開場畫面用不到的聲音，等畫面出來以後再合成，開場比較快。
+func _make_later() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_boom = _make_boom()
+	await get_tree().process_frame
+	_charge = _make_charge()
+
+
 func set_background_enabled(on: bool) -> void:
 	AudioServer.set_bus_mute(AudioServer.get_bus_index(BACKGROUND_BUS), not on)
 
 
+## 觀眾的背景聲。在修煉場裡沒有觀眾。
+func set_crowd_enabled(on: bool) -> void:
+	_crowd_player.stream_paused = not on
+
+
 func _play(stream: AudioStream, volume_db := 0.0, pitch := 1.0, bus := &"Master") -> void:
+	if stream == null:
+		return
 	for p in _players:
 		if not p.playing:
 			p.stream = stream
@@ -230,6 +245,12 @@ static func _make_charge() -> AudioStreamWAV:
 	var s := PackedFloat32Array()
 	s.resize(n)
 	var harmonics := [[1.0, 1.0], [2.0, 0.55], [3.0, 0.5], [4.0, 0.3], [6.0, 0.2], [8.0, 0.12]]
+	# 一個週期的波形先算好，之後查表就好
+	var wave := PackedFloat32Array()
+	wave.resize(2048)
+	for i in 2048:
+		for h in harmonics:
+			wave[i] += sin(TAU * i / 2048.0 * float(h[0])) * float(h[1])
 	var start := 0.0
 	for nt in notes:
 		var f := 440.0 * pow(2.0, (float(nt[0]) - 69.0) / 12.0)
@@ -240,12 +261,9 @@ static func _make_charge() -> AudioStreamWAV:
 		for j in len:
 			var t := float(j) / RATE
 			var env := minf(1.0, t / 0.01) * clampf((dur + 0.03 - t) / 0.03, 0.0, 1.0)
-			phase += TAU * f * (1.0 + 0.004 * sin(TAU * 6.5 * (start + t))) / RATE
-			var v := 0.0
-			for h in harmonics:
-				v += sin(phase * float(h[0])) * float(h[1])
+			phase += 2048.0 * f * (1.0 + 0.004 * sin(TAU * 6.5 * (start + t))) / RATE
 			if i0 + j < n:
-				s[i0 + j] += v * env
+				s[i0 + j] += wave[int(phase) & 2047] * env
 		start += dur
 	for echo in [[0.11, 0.3], [0.23, 0.16], [0.37, 0.08]]:
 		var d := int(RATE * float(echo[0]))
@@ -282,13 +300,14 @@ static func _make_crowd() -> AudioStreamWAV:
 	var bands := []
 	for k in 5:
 		bands.append([randf_range(0.2, 1.4), randf() * TAU])
+	var mod := 0.75
 	for i in n:
-		var t := float(i) / rate
 		lp += (randf_range(-1.0, 1.0) - lp) * 0.22
 		lp2 += (lp - lp2) * 0.04
-		var mod := 0.75
-		for b in bands:
-			mod += sin(TAU * float(b[0]) * t + float(b[1])) * 0.06
+		if i % 32 == 0:              # 音量起伏很慢，不用每個取樣都算
+			mod = 0.75
+			for b in bands:
+				mod += sin(TAU * float(b[0]) * i / rate + float(b[1])) * 0.06
 		s[i] = (lp - lp2 * 0.8) * mod
 	var fade := rate
 	for i in fade:

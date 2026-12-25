@@ -151,6 +151,7 @@ static func tile(cb: Callable, color: Color, border := Color.TRANSPARENT) -> Arr
 
 static func panel(content: Control, color := Color(1, 1, 1, 0.06), margin := 18, border := Color.TRANSPARENT) -> PanelContainer:
 	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_PASS      # 按住面板拖曳時，讓外層可以捲動
 	p.add_theme_stylebox_override("panel", Look.panel(color, 12, margin, border))
 	p.add_child(content)
 	return p
@@ -184,11 +185,15 @@ static func scroller() -> ScrollContainer:
 	return s
 
 
-## 置中、寬度固定的一欄（結果、詳細說明這種不用滿版的頁面）。
+## 置中、寬度固定的一欄，太高時可以捲（結果、詳細說明這種不用滿版的頁面）。
 func centered(page: VBoxContainer, width := 760.0) -> VBoxContainer:
+	var scroll := scroller()                       # 內容比畫面高時（橫拿手機）可以捲，按鈕才不會跑到畫面外
+	page.add_child(scroll)
 	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_PASS
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	page.add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
 	var col := vbox(14)
 	col.custom_minimum_size = Vector2(minf(width, 508.0) if _portrait else width, 0)
 	center.add_child(col)

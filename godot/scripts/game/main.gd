@@ -29,6 +29,7 @@ const BatMesh := preload("res://scripts/game/bat_mesh.gd")
 const BatterMotion := preload("res://scripts/game/batter_motion.gd")
 const SwingFx := preload("res://scripts/game/swing_fx.gd")
 const CameraRig := preload("res://scripts/game/camera_rig.gd")
+const Quality := preload("res://scripts/game/quality.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
 const SpecialPitch := preload("res://scripts/modes/special_pitch.gd")
 const Session := preload("res://scripts/modes/session.gd")
@@ -38,6 +39,9 @@ const Tour := preload("res://scripts/modes/tour.gd")
 const TourSession := preload("res://scripts/modes/tour_session.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const CareerScreen := preload("res://scripts/game/career_screen.gd")
+const Dojo := preload("res://scripts/dojo/dojo.gd")
+const OverlayScreen := preload("res://scripts/game/overlay_screen.gd")
+const DojoScreen := preload("res://scripts/game/dojo_screen.gd")
 const LegendScreen := preload("res://scripts/game/legend_screen.gd")
 const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
 const AlbumScreen := preload("res://scripts/game/album_screen.gd")
@@ -130,6 +134,7 @@ const BAT_CAM_POS_PORTRAIT := Vector3(-0.1, 1.85, 5.5)
 const BAT_CAM_LOOK_PORTRAIT := Vector3(-0.1, -2.0, RUBBER_Z)
 const BAT_CAM_FOV_PORTRAIT := 46.0
 const LANDSCAPE_UI_SIZE := Vector2i(1600, 900)
+const PAGE_UI_SIZE := Vector2i(1080, 608)      # 橫拿手機看全螢幕頁面（養成、球季、修煉場……）時用比較小的基準，字才夠大
 const PORTRAIT_UI_SIZE := Vector2i(540, 960)
 const MPH := 2.23694
 const FT := 3.28084
@@ -268,6 +273,10 @@ var progress := Progress.new()
 var challenge_screen: ChallengeScreen
 var career: Career
 var career_screen: CareerScreen
+var dojo: Dojo
+var dojo_screen: DojoScreen
+var quality: Quality
+var skill := {}                  # 這場帶的功法（Dojo.SKILLS），沒有就是空的
 var tour: Tour
 var tour_screen: TourScreen
 var season: Season
@@ -624,6 +633,15 @@ func _ready() -> void:
 	menu.career_requested.connect(career_screen.open)
 	career_screen.opened.connect(menu.set_covered.bind(true))
 	career_screen.closed.connect(_open_main_menu)
+	dojo_screen = DojoScreen.new()
+	dojo = Dojo.new(progress, career, roster)
+	dojo_screen.setup(dojo)
+	add_child(dojo_screen)
+	menu.dojo_requested.connect(dojo_screen.open)
+	dojo_screen.opened.connect(menu.set_covered.bind(true))
+	dojo_screen.closed.connect(_open_main_menu)
+	dojo_screen.visibility_changed.connect(func() -> void:
+		sfx.set_crowd_enabled(not dojo_screen.visible))
 	career_screen.scout_requested.connect(func() -> void:
 		var ids := roster.offers("win", rng).slice(0, Roster.OFFERS_WIN)     # 廟公只管贏球，球探固定三張
 		if ids.is_empty():
@@ -738,6 +756,16 @@ func _ready() -> void:
 	hud.special_pressed.connect(_toggle_special)
 	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
 	get_tree().root.size_changed.connect(_apply_layout)
+	for c in get_children():
+		if c is OverlayScreen:
+			c.visibility_changed.connect(_apply_layout)
+		if c is OverlayScreen or c == team_screen:
+			c.visibility_changed.connect(_update_3d)
+	quality = Quality.new()
+	quality.setup(prefs, touch_ui, shot_path == "" and DisplayServer.get_name() != "headless")
+	quality.calm = func() -> bool: return mode != Mode.PLAY or state == State.WAIT
+	quality.changed.connect(func() -> void: prefs.save(SETTINGS_PATH))
+	add_child(quality)
 	_apply_layout()
 	_refresh_hud()
 	_enter(State.WAIT)
@@ -749,6 +777,8 @@ func _ready() -> void:
 	if "--screen=team" in OS.get_cmdline_user_args():
 		team_screen.open()
 		team_screen.show_card(roster.hitters()[0]["card"]["id"])
+	if "--screen=dojo" in OS.get_cmdline_user_args():
+		dojo_screen.open()
 	if "--screen=growth" in OS.get_cmdline_user_args():
 		team_screen.open()
 		growth_screen.open(roster.hitters()[2]["card"]["id"])
@@ -802,13 +832,35 @@ func _ready() -> void:
 		_start_game()
 
 
+	_tell_page_ready.call_deferred()
+
+
+## 網頁版：畫面真的畫出來以後，才請網頁收掉載入畫面（web/shell.html）。
+func _tell_page_ready() -> void:
+	if not OS.has_feature("web"):
+		return
+	for i in 3:
+		await get_tree().process_frame
+	JavaScriptBridge.eval("window.gameReady && window.gameReady()")
+
+
 # ---------------------------------------------------------------- 版面
+
+## 有沒有開著全螢幕頁面。電腦的螢幕夠大，只有修煉場需要放大。
+func _page_open() -> bool:
+	return dojo_screen.visible or touch_ui and get_children().any(func(c: Node) -> bool: return c is OverlayScreen and c.visible)
+
+
+## 全螢幕頁面的底色幾乎不透明，後面的球場看不清楚，就不畫，頁面會順很多，也比較省電。
+func _update_3d() -> void:
+	get_viewport().disable_3d = get_children().any(func(c: Node) -> bool: return (c is OverlayScreen or c == team_screen) and c.visible)
+
 
 ## 視窗比寬還高（手機直拿）時改用直式介面：介面基準縮成 540×960 讓字變大，HUD 與選單重新排版。
 func _apply_layout() -> void:
 	var sz := get_window().size
 	var p := sz.y > sz.x
-	var ui := PORTRAIT_UI_SIZE if p else LANDSCAPE_UI_SIZE
+	var ui := PORTRAIT_UI_SIZE if p else (PAGE_UI_SIZE if _page_open() else LANDSCAPE_UI_SIZE)
 	if get_window().content_scale_size != ui:
 		get_window().content_scale_size = ui
 	if p == portrait and _layout_ready:
@@ -823,6 +875,7 @@ func _apply_layout() -> void:
 	tour_screen.apply_layout(portrait)
 	season_screen.apply_layout(portrait)
 	career_screen.apply_layout(portrait)
+	dojo_screen.apply_layout(portrait)
 	growth_screen.apply_layout(portrait)
 	clubhouse_screen.apply_layout(portrait)
 	album_screen.apply_layout(portrait)
@@ -1064,7 +1117,15 @@ func _set_park() -> void:
 
 ## 特殊比賽加的倍率，沒有就是 default。
 func _rule(key: String, default := 1.0) -> float:
-	return float(session.rules.get(key, default)) if session else default
+	var v := float(session.rules.get(key, default)) if session else default
+	if not skill.is_empty():
+		v = v * float(skill.get("mul", {}).get(key, 1.0)) + float(skill.get("add", {}).get(key, 0.0))
+	return v
+
+
+## 開場字幕最後加上這場帶的功法。
+func _skill_note() -> String:
+	return "" if skill.is_empty() else "\n功法「%s」：%s" % [skill["name"], skill["desc"]]
 
 
 func _new_game() -> void:
@@ -1073,6 +1134,8 @@ func _new_game() -> void:
 	hud.hide_bullpen()
 	batter_override = 0
 	_reset_stats()
+	# 功法只在一般比賽和球季有效，挑戰和闖關有自己的平衡
+	skill = dojo.skill() if kind == GameKind.GAME and (session == null or session is SeasonSession) else {}
 	var opp := session.opponent() if session else opponent
 	teams_def = [OPPONENTS[opp], HOME_TEAM]
 	if session:
@@ -1151,15 +1214,15 @@ func _new_game() -> void:
 	_refresh_hud()
 	if session:
 		var intro := session.intro()
-		hud.show_banner(intro[0], Color("fbbf24"), intro[1], true)
+		hud.show_banner(intro[0], Color("fbbf24"), intro[1] + _skill_note(), true)
 	elif game and teams_def[0].has("guest"):
 		var star := CardRules.card(teams_def[0]["guest"])
 		hud.show_banner("明星來襲！", Color("fbbf24"), "%s請來%s打第四棒%s%s" % [teams_def[0]["name"], star["name"],
 			"" if roster.owned.has(star["id"]) else "，贏球就能挖角",
-			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]], true)
+			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]] + _skill_note(), true)
 	elif game:
 		hud.show_banner("PLAY BALL!", Color("fbbf24"), "%s（客・%s）vs %s（主）　%d 局制%s" % [teams_def[0]["name"], teams_def[0]["style"], teams_def[1]["name"], innings,
-			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]], true)
+			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]] + _skill_note(), true)
 	elif kind == GameKind.DERBY:
 		hud.show_banner("全壘打大賽", Color("fbbf24"), "熱氣球、飛碟都能打！黃金球 %d 分，%d 出局結束" % [DERBY_GOLD_POINTS, DERBY_OUTS], true)
 

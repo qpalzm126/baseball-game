@@ -1,6 +1,6 @@
 extends RefCounted
 ## 介面字型：先用系統的中文字型，網頁版沒有系統字型時改用打包的中文子集
-## （tools/update_cjk_font.py 產生，字太多時會拆成好幾個檔案）。
+## （tools/update_cjk_font.py 產生，平常是一個檔案，沒裝 fontTools 時會是好幾個）。
 
 const MAX_FILES := 4   # 跟 tools/update_cjk_font.py 的 MAX_FILES 一致
 

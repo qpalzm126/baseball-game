@@ -46,6 +46,11 @@ func _draw() -> void:
 			for i in 3:
 				var o := Vector2(-4.5 + i * 4.5, -4.5 + i * 4.5)
 				_line([Vector2(14, 17) + o * 0.8, Vector2(5, 26) + o * 0.8], 2.2)
+		-2:     # 修煉場：山門
+			_fill([Vector2(2, 6), Vector2(16, 7.5), Vector2(30, 6), Vector2(28.5, 10.5), Vector2(3.5, 10.5)])
+			_line([Vector2(6, 15.5), Vector2(26, 15.5)], 2.4)
+			_line([Vector2(9.5, 10), Vector2(8.5, 28)], 3.0)
+			_line([Vector2(22.5, 10), Vector2(23.5, 28)], 3.0)
 		-3:     # 草根傳奇：嫩芽
 			_line([Vector2(16, 28), Vector2(16, 14)], 2.8)
 			_fill([Vector2(16, 16), Vector2(8, 15), Vector2(4, 7), Vector2(12, 8)])
