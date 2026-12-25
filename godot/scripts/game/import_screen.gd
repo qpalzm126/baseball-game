@@ -8,7 +8,7 @@ const Roster := preload("res://scripts/cards/roster.gd")
 const Imports := preload("res://scripts/cards/imports.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const Portraits := preload("res://scripts/game/portraits.gd")
-const Look := preload("res://scripts/game/player_look.gd")
+const PlayerLook := preload("res://scripts/game/player_look.gd")
 const Avatar := preload("res://scripts/game/avatar.gd")
 const Device := preload("res://scripts/game/device.gd")
 const Radar := preload("res://scripts/game/radar.gd")
@@ -437,7 +437,7 @@ static func _flow() -> HFlowContainer:
 ## 一排選項，options：[[值, 文字], …]。look 為 true 時改的是造型。
 func _choices(key: String, options: Array, look := false) -> HFlowContainer:
 	var row := _flow()
-	var now: Variant = _def["look"].get(key, Look.imported(_def)[key]) if look else _def[key]
+	var now: Variant = _def["look"].get(key, PlayerLook.imported(_def)[key]) if look else _def[key]
 	for o: Array in options:
 		var b := button(o[1], _pick.bind(key, o[0], look), now == o[0], 18)
 		b.name = "%s_%s" % [key, o[0]]
