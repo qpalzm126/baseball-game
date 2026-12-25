@@ -802,7 +802,7 @@ func _ready() -> void:
 		growth_screen.show_awaken()
 	if "--screen=bonds" in OS.get_cmdline_user_args():
 		team_screen.open()
-		team_screen.show_tab("bond")
+		team_screen.show_tab("boost")
 	if "--screen=report" in OS.get_cmdline_user_args():   # 截圖用：假裝剛打完一場
 		var fake := {}
 		for h: Dictionary in roster.hitters():

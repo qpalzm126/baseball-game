@@ -96,7 +96,11 @@ func _build_home(page: VBoxContainer) -> void:
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
 	var shelf := vbox(12)
-	shelf.add_child(_build_staff())
+	if _portrait:                       # 直式：教練團的入口放最上面，紀念品放在名單後面
+		page.add_child(_build_staff())
+		page.move_child(page.get_child(-1), scroll.get_index())
+	else:
+		shelf.add_child(_build_staff())
 	shelf.add_child(_build_shelf())
 	shelf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shelf.size_flags_stretch_ratio = 0.7
@@ -108,12 +112,8 @@ func _build_home(page: VBoxContainer) -> void:
 		people.add_child(_person(id))
 	if ids.is_empty():
 		people.add_child(label("陣容裡還沒有人。", 18, DIM))
-	if _portrait and not club.keepsakes.is_empty():      # 直式：故事放在名單後面，才不會把球員擠下去
-		var tales := vbox(8)
-		_keepsake_tales(tales)
-		people.add_child(panel(tales, Color(1, 1, 1, 0.06), 16))
-	for part: Control in [shelf, people] if _portrait else [people, shelf]:
-		body.add_child(part)
+	body.add_child(people)
+	body.add_child(shelf)
 
 
 func _person(id: String) -> Control:
@@ -131,15 +131,17 @@ func _person(id: String) -> Control:
 	who.add_child(_trust_line(id))
 	row.add_child(who)
 	var m := roster.growth.mood(id)
-	var mood := label(Roster.Growth.MOODS[m + 2], 16, Roster.Growth.MOOD_COLORS[m + 2])
-	mood.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(mood)
+	if m != 0:                         # 普通就不用特別寫
+		var mood := label(Roster.Growth.MOODS[m + 2], 16, Roster.Growth.MOOD_COLORS[m + 2])
+		mood.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(mood)
+	if club.invites <= 0:              # 現在不能約：不要擺一整排按不下去的按鈕
+		return panel(row, Color(HEART, 0.12) if club.level(id) > 0 else Color(1, 1, 1, 0.05), 12)
 	var go := button("約出去", func() -> void:
 		if roster.clubhouse.invite(id, roster.members(), rng):
 			roster.save()
-			rebuild(), club.invites > 0, 18)
+			rebuild(), true, 18)
 	go.name = "Invite_" + id
-	go.disabled = club.invites <= 0
 	go.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(go)
 	return panel(row, Color(HEART, 0.12) if club.level(id) > 0 else Color(1, 1, 1, 0.05), 12)
@@ -147,7 +149,7 @@ func _person(id: String) -> Control:
 
 func _personality(id: String, font_size: int) -> Label:
 	if not roster.clubhouse.met.has(id):
-		return label("個性？", font_size, DIM)
+		return label("", font_size, DIM)
 	var p: Dictionary = Clubhouse.Data.PERSONALITIES[Clubhouse.personality(id)]
 	return label(p["name"], font_size, p["color"])
 
@@ -183,8 +185,7 @@ func _build_shelf() -> Control:
 	for k: String in Clubhouse.Data.KEEPSAKES:
 		var on: bool = k in club.keepsakes
 		icons.add_child(KeepsakeIcon.new(k, on, 52.0 if _portrait else 76.0))
-	if not _portrait:
-		_keepsake_tales(col)
+	_keepsake_tales(col)
 	return panel(col, Color(1, 1, 1, 0.06), 16)
 
 

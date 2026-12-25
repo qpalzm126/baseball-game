@@ -197,7 +197,7 @@ func _build_stats(c: Dictionary) -> Control:
 		flip.name = "Flip"
 		flip.custom_minimum_size.y = 38
 		head.add_child(flip)
-	head.add_child(label("修煉上限 +%d" % roster.growth.potential(_id), 17, DIM))
+	head.add_child(label("每項最多練到 +%d" % roster.growth.potential(_id), 17, DIM))
 	col.add_child(head)
 	var names: Array = CardRules.Data.BAT_STATS if _key == "bat" else CardRules.Data.PIT_STATS
 	var now := roster.trained(c, _key)
@@ -219,8 +219,8 @@ func _build_stats(c: Dictionary) -> Control:
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(bar)
-		var note := label("+%d 已到上限" % s["up"] if s["max"] else "+%d　%d / %d" % [s["up"], s["have"], s["need"]], 16, GROWN if int(s["up"]) > 0 else DIM)
-		note.custom_minimum_size = Vector2(112, 0)
+		var note := label("練滿了 +%d" % s["up"] if s["max"] else ("+%d　" % s["up"] if int(s["up"]) > 0 else "") + "再 %d 點 +1" % (int(s["need"]) - int(s["have"])), 16, GROWN if int(s["up"]) > 0 else DIM)
+		note.custom_minimum_size = Vector2(136, 0)
 		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(note)
 		col.add_child(row)
