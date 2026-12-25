@@ -39,6 +39,7 @@ const Career := preload("res://scripts/modes/career.gd")
 const CareerScreen := preload("res://scripts/game/career_screen.gd")
 const LegendScreen := preload("res://scripts/game/legend_screen.gd")
 const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
+const AlbumScreen := preload("res://scripts/game/album_screen.gd")
 const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
@@ -270,6 +271,7 @@ var roster := Roster.new()
 var team_screen: TeamScreen
 var growth_screen: GrowthScreen
 var clubhouse_screen: ClubhouseScreen
+var album_screen: AlbumScreen
 var legend_screen: LegendScreen
 var _offers: Array = []          # 比賽結束後還沒挑的卡
 var _offers_title := ""
@@ -655,10 +657,16 @@ func _ready() -> void:
 	legend_screen.closed.connect(func() -> void:
 		menu.set_team(roster)
 		_open_main_menu())
+	album_screen = AlbumScreen.new()
+	album_screen.setup(roster, career)
+	add_child(album_screen)           # 在組隊畫面之後、養成頁之前加：蓋住前者，被後者蓋住
+	team_screen.album_requested.connect(album_screen.open)
+	album_screen.closed.connect(team_screen.refresh)
 	growth_screen = GrowthScreen.new()
 	growth_screen.setup(roster, career)
 	add_child(growth_screen)          # 最後加：Esc 先由最上層的畫面處理
 	team_screen.growth_requested.connect(growth_screen.open)
+	album_screen.growth_requested.connect(growth_screen.open)
 	growth_screen.changed.connect(team_screen.refresh)
 	growth_screen.closed.connect(_show_story)
 	clubhouse_screen = ClubhouseScreen.new()
@@ -713,6 +721,8 @@ func _ready() -> void:
 		for h: Dictionary in roster.hitters():
 			fake[h["card"]["id"]] = {"pa": 4, "hits": rng.randi() % 4, "hr": int(rng.randf() < 0.3), "xbh": rng.randi() % 2, "sb": int(rng.randf() < 0.2)}
 		growth_screen.show_report(roster.growth.after_match(fake, {roster.slots["SP"]: {"pa": 13, "k": 7}}, [], roster.slots, true, rng))
+	if "--screen=album" in OS.get_cmdline_user_args():
+		album_screen.open()
 	if "--screen=clubhouse" in OS.get_cmdline_user_args():
 		clubhouse_screen.open()
 	for arg in OS.get_cmdline_user_args():
@@ -765,6 +775,7 @@ func _apply_layout() -> void:
 	career_screen.apply_layout(portrait)
 	growth_screen.apply_layout(portrait)
 	clubhouse_screen.apply_layout(portrait)
+	album_screen.apply_layout(portrait)
 	legend_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
@@ -3151,7 +3162,7 @@ func _grow(won: bool, full: bool, bonus := 1.0) -> void:
 		if not my_pitchers[i].get("guest", false):
 			pit[my_pitchers[i]["card"]["id"]] = pitch_lines[i]
 	var bench := roster.owned.keys().filter(func(id: String) -> bool: return not bat.has(id) and not pit.has(id))
-	var report := roster.growth.after_match(bat, pit, bench, roster.slots, won, rng, full, bonus)
+	var report := roster.growth.after_match(bat, pit, bench, roster.slots, won, rng, full, bonus * Roster.Album.practice_mult(roster))
 	_log("growth %s" % [report])
 	if autoplay:
 		return

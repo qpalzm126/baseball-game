@@ -5,6 +5,7 @@ extends CanvasLayer
 signal opened
 signal closed
 signal growth_requested(id: String)     # 打開這位球員的養成頁
+signal album_requested                  # 打開球員圖鑑
 signal clubhouse_requested              # 打開休息室
 
 const Roster := preload("res://scripts/cards/roster.gd")
@@ -529,7 +530,12 @@ func _build_pool() -> Control:
 		filters.add_child(_button(CardRules.Data.LEAGUES[l]["name"], func() -> void:
 			_league = l
 			_rebuild(), _league == l, 17))
-	if _slot != "":
+	if _slot == "":
+		var ready := Roster.Album.claimable(roster).size()
+		var album := _button("圖鑑" + (" ●%d" % ready if ready > 0 else ""), func() -> void: album_requested.emit(), false, 17)
+		album.name = "Album"
+		filters.add_child(album)
+	else:
 		filters.add_child(_button("只看%s（取消）" % CardRules.SLOT_NAMES[_slot], func() -> void:
 			_slot = ""
 			_rebuild(), true, 17))

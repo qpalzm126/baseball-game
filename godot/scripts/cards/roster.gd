@@ -4,6 +4,7 @@ extends RefCounted
 const Rules := preload("res://scripts/cards/card_rules.gd")
 const Growth := preload("res://scripts/cards/growth.gd")
 const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
+const Album := preload("res://scripts/cards/album.gd")
 
 const SAVE_PATH := "user://team.cfg"
 ## 一開始就有的卡：全部 N 卡，加上這幾張。
@@ -26,6 +27,7 @@ var levels := {}                # id → 特訓等級（0 不記）
 var custom: Array = []          # 自創球員卡，包含退休的
 var growth := Growth.new()      # 修煉點、調子、覺醒、羈絆
 var clubhouse := Clubhouse.new(growth)      # 休息室故事、交情、紀念品
+var album_claimed: Array = []   # 圖鑑領過的獎勵
 var all_open := false           # 自由模式：不管收藏，所有卡都能用
 var slots := {}                 # BAT_SLOTS + PIT_SLOTS → 卡片 id（"" = 空）
 var order: Array[String] = []   # 打序：九個 BAT_SLOTS
@@ -389,6 +391,7 @@ func save(path := SAVE_PATH) -> void:
 	f.set_value("team", "order", order)
 	growth.write(f)
 	clubhouse.write(f)
+	f.set_value("album", "claimed", album_claimed)
 	f.save(path)
 
 
@@ -427,6 +430,8 @@ func load_from(path := SAVE_PATH) -> void:
 			levels[str(id)] = int(saved_levels[id])
 	growth.read(f)
 	clubhouse.read(f)
+	var got: Variant = f.get_value("album", "claimed", [])
+	album_claimed = (got if got is Array else []).filter(func(k: Variant) -> bool: return k is String and Album.reward(k) > 0)
 	all_open = f.get_value("team", "all_open", false) == true
 	var saved: Variant = f.get_value("team", "slots", {})
 	if not saved is Dictionary:
