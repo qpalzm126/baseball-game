@@ -78,3 +78,10 @@ static func tossed(hands: Vector3, dir: Vector3, rest: Vector3, rest_dir: Vector
 		middle.y += absf(sin(after / 0.18 * PI)) * 0.09 * (1.0 - after / 0.36)
 	middle.y = maxf(middle.y, 0.035 + absf(now.y) * MIDDLE)
 	return aim(middle - now * MIDDLE, now)
+
+
+## 把球棒方向轉向目標。兩個方向幾乎一樣時 Vector3.slerp 會因為轉軸太短而報錯，直接混合就好。
+static func turn(from: Vector3, to: Vector3, weight: float) -> Vector3:
+	if from.dot(to) > 0.9999:
+		return from.lerp(to, weight).normalized()
+	return from.slerp(to, weight).normalized()

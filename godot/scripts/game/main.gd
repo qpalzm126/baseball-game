@@ -4317,7 +4317,7 @@ func _update_batter() -> void:
 		if bat.t < BatModel.BLEND_TIME:
 			var f := bat.t / BatModel.BLEND_TIME
 			hands = rest_hands.lerp(bat.hands, f)
-			dir = rest_dir.slerp(bat.dir_at(BatModel.THETA_START), f)
+			dir = BatMesh.turn(rest_dir, bat.dir_at(BatModel.THETA_START), f)
 		else:
 			hands = bat.hands
 			dir = bat.dir_at(th)
@@ -4326,10 +4326,10 @@ func _update_batter() -> void:
 				var wrap_hands := Vector3(body_x + side * 0.05, 1.5, -0.18 + dz)
 				var wrap_dir := Vector3(-side * 0.35, -0.5, 0.8).normalized()
 				hands = hands.lerp(wrap_hands, w)
-				dir = dir.slerp(wrap_dir, w)
+				dir = BatMesh.turn(dir, wrap_dir, w)
 		if gloom > 0.0:   # 三振之後把球棒垂下來
 			hands = hands.lerp(Vector3(body_x + side * 0.12, 0.86, -0.16 + dz), gloom)
-			dir = dir.slerp(Vector3(side * 0.25, -0.95, -0.2).normalized(), gloom)
+			dir = BatMesh.turn(dir, Vector3(side * 0.25, -0.95, -0.2).normalized(), gloom)
 		vis_hands = hands
 		vis_dir = dir
 	else:
@@ -4338,7 +4338,7 @@ func _update_batter() -> void:
 			dir = Vector3(side * 0.25, -0.95, -0.2).normalized()
 		var k := 1.0 - exp(-(14.0 if bunt_pose else 7.0) * get_process_delta_time())
 		vis_hands = vis_hands.lerp(hands, k)
-		vis_dir = vis_dir.slerp(dir, k).normalized()
+		vis_dir = BatMesh.turn(vis_dir, dir, k)
 	bat_node.global_transform = BatMesh.aim(vis_hands, vis_dir)
 
 	var body_swing := clampf(progress / 0.42, 0.0, 1.0)
