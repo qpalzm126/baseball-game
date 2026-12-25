@@ -342,6 +342,16 @@ func _build_title_page() -> Control:
 	glass.content_margin_top = 6
 	glass.content_margin_bottom = 6
 	box.add_theme_stylebox_override("panel", glass)
+	# 平常只看到一行摘要，點開才是全部的設定
+	_setup_button = _button("", func() -> void:
+		_setup_open = not _setup_open
+		_refresh_values())
+	_setup_button.name = "Setup"
+	if not _portrait:
+		_setup_button.custom_minimum_size.x = 572
+		_setup_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_child(_setup_button)
+	_setup_box = box
 	col.add_child(box)
 	col = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 4)
@@ -424,6 +434,9 @@ const FEATURED := [
 ]
 var _career_button: Button
 var _rival_row: Control
+var _setup_button: Button
+var _setup_box: Control
+var _setup_open := false
 var _rival_max := 0              # 解鎖到第幾級強敵；0 = 還沒解鎖，選項不顯示
 var _career_info := [0, 0]
 
@@ -673,6 +686,12 @@ func _refresh_values() -> void:
 	else:
 		_help_text.text = [HELP_GAME, HELP_BAT, HELP_PITCH, HELP_DERBY, HELP_CHALLENGE + HELP_GAME.get_slice("\n\n", 2), HELP_TOUR + HELP_GAME.get_slice("\n\n", 2), HELP_SEASON + HELP_GAME.get_slice("\n\n", 2)][m]
 	_tutorial_button.visible = not pitching
+	_setup_box.visible = _setup_open
+	var brief: Array[String] = [MODE_NAMES[m]]
+	if m == 0:
+		brief = ["%d 局" % int(settings["innings"]), OPPONENT_NAMES[o].get_slice(" ", 0), Parks.LIST[p]["name"] if p < Parks.LIST.size() else "隨機球場"]
+	brief.append(DIFFICULTY_NAMES[int(settings["difficulty"])])
+	_setup_button.text = "模式與設定　%s　%s" % ["・".join(brief), "▲" if _setup_open else "▼"]
 	for b in _sound_buttons:
 		b.text = "背景音效：%s" % ("開" if bool(settings["background_sound"]) else "關")
 	for row in _hint_rows:
