@@ -15,6 +15,15 @@ const GROUND_RESTITUTION := 0.42  # 草地垂直反彈係數
 const GROUND_FRICTION := 0.72     # 落地時水平速度保留比例
 const ROLL_DECEL := 3.2           # 滾動時的減速度（m/s²）
 
+const WIND_FROM := 2.5            # 這個高度以下幾乎沒風（投球不受影響），往上 6 m 內逐漸變成全速
+
+## 球場條件（scripts/modes/parks.gd 設定）：重力、空氣密度、落地反彈、滾動減速的倍率，以及風（m/s）。
+static var gravity_scale := 1.0
+static var air_scale := 1.0
+static var bounce_scale := 1.0
+static var roll_scale := 1.0
+static var wind := Vector3.ZERO
+
 
 class Ball:
 	var pos := Vector3.ZERO
@@ -25,11 +34,11 @@ class Ball:
 
 ## 合力加速度：重力 + 阻力 + Magnus 升力。
 static func acceleration(vel: Vector3, spin: Vector3) -> Vector3:
-	var acc := GRAVITY
+	var acc := GRAVITY * gravity_scale
 	var speed := vel.length()
 	if speed < 0.01:
 		return acc
-	var k := 0.5 * AIR_DENSITY * AREA / MASS
+	var k := 0.5 * AIR_DENSITY * air_scale * AREA / MASS
 	acc -= vel * (k * DRAG_COEFF * speed)
 	var v_dir := vel / speed
 	var spin_perp := spin - v_dir * spin.dot(v_dir)
@@ -47,9 +56,11 @@ static func integrate(b: Ball, dt: float) -> void:
 	if b.on_ground:
 		_roll(b, dt)
 		return
-	var a1 := acceleration(b.vel, b.spin)
+	# 阻力和升力看的是相對空氣的速度
+	var air := wind * clampf((b.pos.y - WIND_FROM) / 6.0, 0.0, 1.0)
+	var a1 := acceleration(b.vel - air, b.spin)
 	var v_mid := b.vel + a1 * (dt * 0.5)
-	var a2 := acceleration(v_mid, b.spin)
+	var a2 := acceleration(v_mid - air, b.spin)
 	b.pos += v_mid * dt
 	b.vel += a2 * dt
 	b.spin *= 1.0 - SPIN_DECAY * dt
@@ -61,7 +72,7 @@ static func _roll(b: Ball, dt: float) -> void:
 	if sp < 0.05:
 		b.vel = Vector3.ZERO
 		return
-	var new_sp := maxf(0.0, sp - ROLL_DECEL * dt)
+	var new_sp := maxf(0.0, sp - ROLL_DECEL * roll_scale * dt)
 	b.vel = h / sp * new_sp
 	b.pos += b.vel * dt
 	b.pos.y = RADIUS
@@ -72,7 +83,7 @@ static func ground(b: Ball) -> bool:
 	if b.on_ground or b.pos.y > RADIUS or b.vel.y >= 0.0:
 		return false
 	b.pos.y = RADIUS
-	var vy := -b.vel.y * GROUND_RESTITUTION
+	var vy := -b.vel.y * GROUND_RESTITUTION * bounce_scale
 	b.vel.x *= GROUND_FRICTION
 	b.vel.z *= GROUND_FRICTION
 	b.spin *= 0.4

@@ -5,6 +5,8 @@ extends Node3D
 const Character := preload("res://scripts/game/skinned_character.gd")
 const Poses := preload("res://scripts/game/poses.gd")
 const PlaySim := preload("res://scripts/sim/play_sim.gd")
+const Umpires := preload("res://scripts/game/umpires.gd")
+const Dust := preload("res://scripts/game/dust.gd")
 
 const RUBBER_Z := -18.44
 const CATCHER_POS := Vector3(0.0, 0.0, 1.2)
@@ -19,6 +21,15 @@ const CATCH_UP_MAX := 30.0
 const CATCH_UP_SPEED := 13.0
 const CATCH_UP_WATCH := 0.3   # allow_catch_up 之後多久內的跳動算數（秒）
 
+const TURN_SPEED := 14.0      # 轉身的速度（rad/s）
+## 滑壘：到壘前 SLIDE_TIME 秒坐下去，身體停在壘包前 SLIDE_SHORT 公尺（腳碰壘），躺 SLIDE_REST 秒再站起來。
+const SLIDE_TIME := 0.42
+const SLIDE_SHORT := 0.85
+const SLIDE_REST := 0.55
+## 飛撲：碰到球之前這麼久起跳，趴在地上這麼久才爬起來。
+const DIVE_TIME := 0.36
+const DIVE_REST := 0.62
+
 var teams: Array = []    # 每隊 {fielders: Array, batter: Character, runners: Array, numbers: Array}
 var fielding := 1
 var batting := 0
@@ -27,12 +38,22 @@ var _catch_up_watch := 0.0
 var _chasing := {}
 var _phase := {}
 var _last := {}
+var _dust: Array[Dust] = []
+var umpires: Umpires
+var _mood := {"kind": "", "t": 0.0}
 
 
 ## defs：兩隊的 {colors, numbers}（numbers 是九個棒次的背號，守備位置沿用同一組）。
 func build(defs: Array) -> void:
 	for t in 2:
 		teams.append(_make_team(defs[t]))
+	for i in 3:
+		var d := Dust.new()
+		add_child(d)
+		_dust.append(d)
+	umpires = Umpires.new()
+	add_child(umpires)
+	umpires.build(BEHIND_PLATE_LAYER)
 	set_alignment(1)
 	set_teams(1, 0)
 
@@ -54,7 +75,7 @@ func _make_team(d: Dictionary) -> Dictionary:
 	for i in 9:
 		var c := Character.new()
 		add_child(c)
-		c.setup("pitcher", d["colors"], str(d["numbers"][(i + 3) % 9]))
+		c.setup("catcher" if i == PlaySim.C else "pitcher", d["colors"], str(d["numbers"][(i + 3) % 9]))
 		team["fielders"].append(c)
 	var b := Character.new()
 	add_child(b)
@@ -67,6 +88,14 @@ func _make_team(d: Dictionary) -> Dictionary:
 		team["runners"].append(r)
 	(team["fielders"][PlaySim.C] as Character).set_layers(1 << (BEHIND_PLATE_LAYER - 1))
 	return team
+
+
+## 新比賽開始：球衣都洗乾淨。
+func clean_up() -> void:
+	Character.laundry.clear()
+	for team in teams:
+		for c in team["fielders"] + [team["batter"]] + team["runners"]:
+			(c as Character).refresh_dirt()
 
 
 func set_teams(fielding_team: int, batting_team: int) -> void:
@@ -146,10 +175,63 @@ static func ground_y(p: Vector3) -> float:
 
 
 func _put(c: Character, p: Vector3, face: Vector3) -> void:
-	c.position = Vector3(p.x, ground_y(p), p.z)
+	var to := Vector3(p.x, ground_y(p), p.z)
+	var jumped := c.position.distance_to(to) > 3.0
+	c.position = to
 	var d := Vector3(face.x - p.x, 0.0, face.z - p.z)
 	if d.length() > 0.01:
-		c.rotation = Vector3(0.0, atan2(-d.x, -d.z), 0.0)
+		var yaw := atan2(-d.x, -d.z)
+		if jumped:
+			c.cut_pose()
+		else:
+			yaw = rotate_toward(c.rotation.y, yaw, TURN_SPEED * get_process_delta_time())
+		c.rotation = Vector3(0.0, yaw, 0.0)
+
+
+func _puff(at: Vector3, tint := Dust.DIRT, size := 1.0) -> void:
+	var d: Dust = _dust.pop_front()
+	_dust.append(d)
+	d.puff(at, tint, size)
+
+
+## 球打到地上的那一下揚起紅土或草屑，越重越大。
+func _ball_marks(play: Dictionary, t: float, step: float) -> void:
+	var s: PackedVector3Array = play["path"]["samples"]
+	var end := int(play["ball_end"])
+	var last := mini(int(t / PlaySim.DT), mini(s.size() - 2, end if end >= 0 else s.size()))
+	for i in range(maxi(1, int((t - step) / PlaySim.DT) + 1), last + 1):
+		var fall := (s[i - 1].y - s[i].y) / PlaySim.DT
+		if s[i].y < 0.25 and fall > 1.2 and s[i + 1].y >= s[i].y:
+			_puff(Vector3(s[i].x, 0.0, s[i].z), Dust.DIRT if _on_dirt(s[i]) else Dust.GRASS, clampf(fall / 16.0, 0.22, 0.8))
+
+
+## 這個位置是紅土（跟 FieldBuilder 畫的內野、壘包周圍、投手丘一樣）。
+static func _on_dirt(p: Vector3) -> bool:
+	if Vector2(p.x, p.z).length() < 3.96 or Vector2(p.x, p.z - RUBBER_Z).length() < 2.74:
+		return true
+	if Vector2(p.x, p.z - RUBBER_Z).length() > 29.0 or absf(p.x) > -p.z:
+		return PlaySim.FieldBuilder.outer_wall_radius(rad_to_deg(atan2(p.x, -p.z))) - Vector2(p.x, p.z).length() < 4.6
+	return absf(p.x) + absf(p.z + 19.4) > 19.4 * 0.83
+
+
+## 一球結束後守備方的反應："strikeout" 投捕握拳、"homer" 投手垂頭，空字串是沒有。下一球開始前呼叫端要清掉。
+func react(kind: String) -> void:
+	_mood = {"kind": kind, "t": 0.0}
+
+
+## 投手投完球之後的反應；不是在反應就原樣回傳 pose。
+func pitcher_reaction(pose: Dictionary, delta: float) -> Dictionary:
+	if _mood["kind"] == "":
+		return pose
+	_mood["t"] += delta
+	var t: float = _mood["t"] - 0.45
+	if t < 0.0:
+		return pose
+	var out := Poses.cheer(0, t) if _mood["kind"] == "strikeout" else Poses.slump(t)
+	# 反應時站在投球收尾落腳的地方，不要滑回投手板
+	for k: String in ["pelvis", "foot_l", "foot_r", "hand_l", "hand_r", "elbow_l", "elbow_r"]:
+		out[k] += Vector3(0.1, 0, -1.35)
+	return out
 
 
 ## 依位移累積跑步的相位，回傳這一幀的速度（m/s）。
@@ -172,8 +254,10 @@ func idle(clock: float, crouch: float, catcher_glove: Vector3, bases: Array[int]
 	_idle_clock = clock
 	for i in range(1, 9):
 		var c := fielder(i)
+		c.set_mood(Character.Mood.FOCUS)
 		if i == PlaySim.C:
 			_put(c, CATCHER_POS, Vector3(0, 0, -10))
+			c.watch = null
 			c.apply_pose(Poses.squat(c.to_local(catcher_glove)))
 			continue
 		# 防觸擊前壓／回原位這種短距離用跑的，其他（play 結束後）直接回定位
@@ -185,8 +269,21 @@ func idle(clock: float, crouch: float, catcher_glove: Vector3, bases: Array[int]
 			_advance_phase(c, p, dt)
 			c.apply_pose(Poses.run(_phase.get(c, 0.0), 0.7, false))
 		else:
-			c.apply_pose(Poses.ready(crouch, clock * 1.3 + i))
+			# 投手動作之前各站各的，出手前大家一起壓低重心
+			c.watch = Vector3(0.0, 1.0, 0.0)
+			var style: int = (i * 7 + int(clock / 9.0 + i * 0.37)) % 4
+			var sway := clock * 1.3 + i
+			c.apply_pose(Poses.blend(_wait_pose(style, sway), Poses.ready(crouch, sway), smoothstep(0.3, 0.7, crouch)))
 	place_runners(bases, clock, crouch)
+	umpires.update(dt, clock, Vector3(0.0, 1.2, RUBBER_Z), smoothstep(0.25, 0.6, crouch))
+
+
+## 待機姿勢換一種的時候標上不同的 tag，讓角色自己慢慢換過去。
+func _wait_pose(style: int, sway: float) -> Dictionary:
+	var pose := Poses.waiting(style, sway)
+	pose["tag"] = "wait%d" % style
+	pose["mix"] = 0.6
+	return pose
 
 
 func place_runners(bases: Array[int], clock: float, crouch: float) -> void:
@@ -197,11 +294,13 @@ func place_runners(bases: Array[int], clock: float, crouch: float) -> void:
 		if not r.visible:
 			continue
 		r.set_number(str(team["numbers"][bases[b]]))
+		r.set_mood(Character.Mood.FOCUS)
 		var p := PlaySim.base_path_pos(b + 1, RUNNER_LEAD * (0.6 + 0.4 * crouch) if b < 2 else 1.5)
 		if b == 2:
 			p += Vector3(-1.0, 0.0, 0.0)   # 三壘跑者站在界外區離壘
 		_put(r, p, Vector3(0, 0, 0) if b != 0 else PlaySim.base_pos(0).lerp(PlaySim.base_pos(2), 0.5))
 		_last[r] = p
+		r.watch = Vector3(0.0, 1.2, RUBBER_Z) if crouch < 0.7 else Vector3(0.0, 1.0, 0.0)
 		r.apply_pose(Poses.ready(0.4 + 0.4 * crouch, clock * 1.1 + b))
 
 
@@ -214,6 +313,7 @@ func run_runner(run: Dictionary, t: float, delta: float) -> void:
 	var p := PlaySim.base_path_pos(from, dist)
 	var speed := _advance_phase(c, p, delta)
 	_put(c, p, PlaySim.base_path_pos(from, dist + 1.0))
+	c.watch = null
 	if speed > 0.6:
 		c.apply_pose(Poses.run(_phase[c], clampf(speed / 8.0, 0.35, 1.0), false))
 
@@ -232,8 +332,12 @@ func animate_play(play: Dictionary, t: float, delta: float, rate := 1.0) -> void
 		for mv in moves:
 			if t >= float(mv["start"]):
 				m = mv
+		c.watch = ball_now
+		if i == PlaySim.P:
+			c.set_mood(Character.Mood.FOCUS)
 		if m.is_empty():
 			if i == PlaySim.P:
+				c.watch = null if t < 0.25 else ball_now
 				continue
 			var p0: Vector3 = moves[0]["from"] if not moves.is_empty() else (CATCHER_POS if i == PlaySim.C else home[i])
 			_put(c, p0, ball_now)
@@ -249,6 +353,11 @@ func animate_play(play: Dictionary, t: float, delta: float, rate := 1.0) -> void
 		var total := Vector2(to.x - from.x, to.z - from.z).length()
 		var dist := minf(total, PlaySim.run_dist(t - float(m["start"]), k["vmax"], k["acc"]))
 		var p := from.lerp(to, dist / total) if total > 0.001 else to
+		var touch := _dive_time(play, i, m)
+		if touch >= 0.0 and t > touch - DIVE_TIME and t < touch + DIVE_REST + 0.3:
+			var stop := from.lerp(to, minf(total, PlaySim.run_dist(maxf(0.0, touch - DIVE_TIME - float(m["start"])), k["vmax"], k["acc"])) / maxf(total, 0.001))
+			_dive(play, c, stop, to, touch, t - touch, delta)
+			continue
 		if float(m["start"]) < 0.0:
 			p = _catch_up(c, p, delta, rate)   # play 開始之前就起跑的補位，畫面從原地追上去
 		var moving := dist < total - 0.02
@@ -264,6 +373,67 @@ func animate_play(play: Dictionary, t: float, delta: float, rate := 1.0) -> void
 			continue
 		_fielder_action(play, i, c, p, m, t, ball_now)
 	_animate_runners(play, t, delta, rate)
+	_base_calls(play, t, delta * rate)
+	_ball_marks(play, t, delta * rate)
+	umpires.update(delta, t, ball_now, 0.0)
+
+
+## 壘審的手勢：出局敲拳，驚險的安全上壘雙手一劃。
+func _base_calls(play: Dictionary, t: float, step: float) -> void:
+	for r in play["runners"]:
+		var to: int = r["to"]
+		if r["out"]:
+			var at := float(r["out_time"]) + 0.12
+			if t >= at and t - step < at:
+				umpires.signal_call("out", to)
+		elif r.get("_slide", false) or _close_at_first(play, r):
+			var at := float(r["arrive"]) + 0.15
+			if t >= at and t - step < at:
+				umpires.signal_call("safe", to)
+
+
+func _close_at_first(play: Dictionary, r: Dictionary) -> bool:
+	if int(r["to"]) != 1 or int(r["from"]) != 0:
+		return false
+	for th in play["throws"]:
+		if (th["to"] as Vector3).distance_to(PlaySim.base_pos(1)) < 3.0 and absf(float(th["t1"]) - float(r["arrive"])) < 0.8:
+			return true
+	return false
+
+
+## 這個野手什麼時候撲到（或撲空）球；沒有要飛撲就回傳 -1。
+func _dive_time(play: Dictionary, i: int, m: Dictionary) -> float:
+	if m["role"] == "dive":
+		return float(play["drop_time"])
+	if m["role"] == "field" and play.get("dive", false) and int(play["fielder"]) == i and int(play.get("dropped", -1)) != i:
+		return float(play["field_time"])
+	return -1.0
+
+
+## 飛撲：從 stop 起跳撲向球，趴一下，再爬起來站到 to。touch 是碰到球的時間，t 是相對於它的秒數。
+func _dive(play: Dictionary, c: Character, stop: Vector3, to: Vector3, touch: float, t: float, delta: float) -> void:
+	var ball := ball_on_path(play, touch)
+	var flat := Vector3(ball.x, 0.0, ball.z)
+	# 身體跟著騰空往前飛，手套剛好在碰到球的時候伸到球的位置
+	var land := flat - (flat - stop).limit_length(0.75)
+	c.watch = null
+	if t < DIVE_REST:
+		var at := stop.lerp(land, clampf(1.0 + t / DIVE_TIME, 0.0, 1.0))
+		_put(c, at, ball)
+		_advance_phase(c, at, delta)
+		var down := smoothstep(0.02, 0.2, t)
+		c.apply_pose(Poses.dive(c.to_local(ball), clampf(1.0 + t / DIVE_TIME, 0.0, 1.0), down))
+		if t > 0.08 and t - delta <= 0.08:
+			_puff(land)
+			c.soil(0.3)
+		return
+	# 爬起來：身體本來就在前面，直接站到接球的位置
+	var spot := land.lerp(to, smoothstep(DIVE_REST, DIVE_REST + 0.3, t))
+	_put(c, spot, ball if spot.distance_to(ball) > 1.0 else Vector3.ZERO)
+	_advance_phase(c, spot, delta)
+	var up := Poses.ready(0.8, 0.0)
+	up["mix"] = 0.3
+	c.apply_pose(up)
 
 
 ## 跑到定位之後：等球、接球、傳球或補壘。
@@ -298,13 +468,20 @@ func _fielder_action(play: Dictionary, i: int, c: Character, p: Vector3, m: Dict
 		var w := clampf(1.0 - (float(incoming["t1"]) - t) / 0.45, 0.0, 1.0)
 		c.apply_pose(Poses.catch_ball(c.to_local(incoming["to"]), w))
 		return
-	if role == "dive" and t < float(play.get("drop_time", 0.0)) + 0.8:
-		var dq := ball_on_path(play, float(play["drop_time"]))
-		_put(c, p, dq)
-		c.apply_pose(Poses.catch_ball(c.to_local(dq), 1.0))
-		return
 	_put(c, p, ball_now)
+	# 剛完成出局的人握拳慶祝一下
+	var done := t - float(play["end_time"])
+	if done > -0.6 and int(play.get("outs", 0)) > 0 and _last_glove(play) == i:
+		c.set_mood(Character.Mood.HAPPY)
+		c.apply_pose(Poses.cheer(0, done + 0.6))
+		return
 	c.apply_pose(Poses.ready(0.35, t * 2.0 + i))
+
+
+## 最後拿到球的野手。
+func _last_glove(play: Dictionary) -> int:
+	var throws: Array = play["throws"]
+	return int(throws[-1]["to_fielder"]) if not throws.is_empty() else int(play["fielder"])
 
 
 func _moves_by_fielder(play: Dictionary) -> Dictionary:
@@ -349,25 +526,78 @@ func _animate_runners(play: Dictionary, t: float, delta: float, rate: float) -> 
 			p = PlaySim.base_path_pos(from, dist)
 			var returning := t >= float(r["turn"])
 			ahead = PlaySim.base_path_pos(from, dist + (-0.5 if returning else 0.5))
+		var slide := _slide_state(play, r, t)
+		if slide >= 0.0:
+			p = PlaySim.base_path_pos(from, minf(dist, total - SLIDE_SHORT))
+			ahead = PlaySim.base_path_pos(from, total - 0.001)
 		var gone := false
 		if r["out"] and t > maxf(float(r["out_time"]) + 1.4, float(r["arrive"]) + 0.6):
 			gone = true
 		if r["scored"] and t > float(r["arrive"]) + 1.6:
 			gone = true
-		if r["scored"] and t > float(r["arrive"]):
+		if r["scored"] and t > float(r["arrive"]) and slide < 0.0:
 			var side := 1.0 if batting == 0 else -1.0   # 客隊休息區在一壘側
-			p = Vector3(0, 0, 0) + Vector3(side, 0, 0.6).normalized() * (t - float(r["arrive"])) * 3.0
+			p = Vector3(0, 0, 0) + Vector3(side, 0, 0.6).normalized() * (t - float(r["arrive"]) - (SLIDE_REST if r.get("_slide", false) else 0.0)) * 3.0
 			ahead = p + Vector3(side, 0, 0.6)
+			if not r["out"]:
+				c.set_mood(Character.Mood.HAPPY)
 		c.visible = not gone
 		if gone:
 			continue
 		p = _catch_up(c, p, delta, rate)
 		var speed := _advance_phase(c, p, delta)
 		_put(c, p, ahead)
-		if speed > 0.6:
-			c.apply_pose(Poses.run(_phase[c], clampf(speed / 8.0, 0.35, 1.0), false))
+		c.watch = null
+		if slide >= 0.0:
+			c.apply_pose(Poses.slide(slide))
+			var mark := float(r["arrive"]) - 0.16
+			if t >= mark and t - delta * rate < mark:
+				_puff(p + (ahead - p) * 0.5)
+				c.soil(0.35)
+		elif speed > 0.6:
+			var pose := Poses.run(_phase[c], clampf(speed / 8.0, 0.35, 1.0), false)
+			if play["result"] == "hr" and from == 0 and t > float(play["path"]["hr_index"]) * PlaySim.DT:
+				_home_run_trot(c, pose, t)
+			c.apply_pose(pose)
+		elif play.get("hit", false) and not r["out"] and from == 0 and t > float(r["arrive"]) + 0.5:
+			# 安打上壘：對著休息區比一下
+			c.set_mood(Character.Mood.HAPPY)
+			c.apply_pose(Poses.cheer(2 if to > 1 else 0, t - float(r["arrive"]) - 0.5))
 		else:
+			c.watch = ball_on_path(play, t)
 			c.apply_pose(Poses.ready(0.2, t))
+
+
+## 滑壘的進度：-1 沒有在滑、0 剛往下坐 – 1 貼地。只有會被觸殺或封殺的驚險場面才滑。
+func _slide_state(play: Dictionary, r: Dictionary, t: float) -> float:
+	if not r.has("_slide"):
+		r["_slide"] = _should_slide(play, r)
+	var arrive: float = r["arrive"]
+	if not r["_slide"] or t < arrive - SLIDE_TIME or t > arrive + SLIDE_REST:
+		return -1.0
+	return clampf((t - arrive + SLIDE_TIME) / 0.24, 0.0, 1.0)
+
+
+func _should_slide(play: Dictionary, r: Dictionary) -> bool:
+	var to: int = r["to"]
+	if to < 2 or to == int(r["from"]) or r.has("back") or r.has("speed") or play.get("walk", false):
+		return false
+	for th in play["throws"]:
+		var aim: Vector3 = th["to"]
+		var bag := PlaySim.base_pos(to)
+		if Vector2(aim.x - bag.x, aim.z - bag.z).length() < 3.0 and absf(float(th["t1"]) - float(r["arrive"])) < 1.1:
+			return true
+	return false
+
+
+## 全壘打繞壘：一手高舉。
+func _home_run_trot(c: Character, pose: Dictionary, t: float) -> void:
+	c.set_mood(Character.Mood.HAPPY)
+	pose["hand_r"] = Vector3(0.26, 2.05 + 0.05 * sin(t * 7.0), -0.22)
+	pose["elbow_r"] = Vector3(0.7, 1.6, 0.0)
+	pose["head_pitch"] = 0.2
+	pose["tag"] = "trot"
+	pose["mix"] = 0.4
 
 
 ## play 剛開始或剛被換掉（關鍵時刻改了結果）時呼叫：接下來跑者的位置如果跳開，用跑的追上去而不是瞬移。
