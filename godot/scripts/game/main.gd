@@ -4434,6 +4434,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	swing_fx.update(real_dt, bat.active and bat.can_hit() and not _batter_running(), vis_hands, vis_hands + vis_dir * BatModel.LENGTH)
 	# 瞄準框
 	var at_plate := role == Role.BAT and mode == Mode.PLAY and not cam_follow and not made_contact
+	hud.teaching = tutorial != null
 	hud.set_power(at_plate, power_swing)
 	hud.set_bunt(at_plate and kind != GameKind.DERBY, bunting)
 	hud.bat_buttons.sync(at_plate, _can_guess() and (hud.tactics_open() or extras.guess > 0), extras, real_dt)

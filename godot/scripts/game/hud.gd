@@ -234,7 +234,7 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 
 ## 橫式時盜壘按鈕離畫面垂直中線的距離。
 const STEAL_TOP := 40.0
-const STEAL_TOP_UNDER_HIT_PANEL := 116.0
+const STEAL_TOP_UNDER_HIT_PANEL := 128.0
 
 signal pause_pressed
 signal steal_pressed
@@ -779,6 +779,7 @@ func set_bat_style(style: int) -> void:
 ## 手機上的說明只在每一邊的前幾球出現，會玩了就不佔畫面。
 const HELP_PITCHES := 6
 var _seen := [0, 0]
+var _help_on := true           # 教學時有自己的說明，這行先收起來
 
 
 func pitch_seen() -> void:
@@ -787,7 +788,7 @@ func pitch_seen() -> void:
 
 
 func _sync_help() -> void:
-	_help_label.visible = not _touch or int(_seen[int(_pitching)]) < HELP_PITCHES
+	_help_label.visible = _help_on and (not _touch or int(_seen[int(_pitching)]) < HELP_PITCHES)
 
 
 func set_role(pitching: bool) -> void:
@@ -873,7 +874,9 @@ func show_tip(text: String) -> void:
 
 
 func set_help_visible(on: bool) -> void:
-	_help_label.visible = on
+	if on != _help_on:
+		_help_on = on
+		_sync_help()
 
 
 func set_pitch_menu_visible(show: bool) -> void:
@@ -975,7 +978,7 @@ var _power_on := -1
 ## 強力揮棒開關：visible = 現在是玩家打擊，on = 已經開啟。
 func set_power(visible: bool, on: bool) -> void:
 	_power_button.visible = visible and (tactics_open() or on)
-	_tactics_button.visible = visible and _touch
+	_tactics_button.visible = visible and _touch and not teaching
 	reticle.power = on
 	var keys := "" if _touch or _portrait else "（Q）"
 	_power_button.text = ("強打：開" if on else "強打：關") + keys
@@ -1000,11 +1003,12 @@ func sync_chart() -> void:
 signal tactics_toggled(open: bool)
 var _tactics_button: Button
 var _tactics := false
+var teaching := false          # 教學會教猜球，按鈕要直接看得到
 
 
 ## 手機上強打、觸擊、猜球平常收在「戰術」裡，畫面才不會一排按鈕；已經開著的會留在畫面上。用鍵盤的裝置全部顯示。
 func tactics_open() -> bool:
-	return _tactics or not _touch
+	return _tactics or not _touch or teaching
 
 
 func set_tactics(open: bool) -> void:
