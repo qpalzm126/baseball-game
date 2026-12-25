@@ -96,12 +96,10 @@ func _rain() -> void:
 	if _confetti == null:
 		_confetti = CPUParticles3D.new()
 		var paper := QuadMesh.new()
-		paper.size = Vector2(0.09, 0.05)
-		var m := StandardMaterial3D.new()
-		m.vertex_color_use_as_albedo = true
-		m.vertex_color_is_srgb = true
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		paper.size = Vector2(0.11, 0.055)
+		paper.subdivide_width = 2
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/confetti.gdshader")
 		paper.material = m
 		_confetti.mesh = paper
 		_confetti.amount = 260
@@ -113,9 +111,6 @@ func _rain() -> void:
 		_confetti.gravity = Vector3(0.0, -0.25, 0.0)
 		_confetti.initial_velocity_min = 0.9
 		_confetti.initial_velocity_max = 1.7
-		_confetti.angle_max = 360.0
-		_confetti.angular_velocity_min = -300.0
-		_confetti.angular_velocity_max = 300.0
 		var g := Gradient.new()
 		g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
 		g.offsets = PackedFloat32Array([0.0, 0.2, 0.4, 0.6, 0.8])

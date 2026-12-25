@@ -6,7 +6,10 @@ signal resume_requested
 signal restart_requested
 signal main_menu_requested
 signal team_requested
+signal tutorial_requested
+signal dojo_requested
 signal career_requested
+signal legend_requested
 signal setting_changed(key: String, value: Variant)
 
 const ACCENT := Color("f59e0b")
@@ -22,7 +25,7 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
-var settings := {"mode": 0, "innings": 3, "opponent": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true}
+var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true}
 
 var _root: Control
 var _title_page: Control
@@ -44,9 +47,11 @@ var _sound_buttons: Array[Button] = []
 var _team_button: Button
 var _team: Roster
 var _reward_pending := false
+var _reward_gift := false
 var _kicker: Label
 var _sub: Label
 var _help_text: Label
+var _tutorial_button: Button
 var _hint_rows: Array[Control] = []
 var _portrait := false
 var _touch := false
@@ -54,6 +59,9 @@ var _touch := false
 const HELP_BAT := "打擊模式\n\n外圈縮到內圈的瞬間就是揮棒的時機。\n打擊方式（主選單或暫停可換）：\n　抓時機　準星自動跟球，只要按對時間\n　輔助瞄準　自己瞄準，準星會往球靠\n　手動　完全自己來\n\n滑鼠移動　瞄準擊球點\n左鍵／空白鍵　揮棒\nQ　強力揮棒開關（飛得遠、但難碰到）\nF　專注：選球和打到球會集氣，滿了讓下一球變慢\nV　猜球：猜中更好打、打得更遠，猜錯較難打\nWASD／方向鍵　在打擊區內移動（兩球之間）\nX　回到預設站位\nM　背景音效開關\nEsc　暫停\n\n1 / 2 / 3　切換難度\nB　換左右打　P　換左右投\nT　換打擊方式　H　換提示　Z　好球帶\nR　重置統計\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n站近本壘板好打外角、內角容易被塞；\n站前面能在變化球還沒變完前打到，但反應時間變短。"
 const HELP_BAT_TOUCH := "打擊模式\n\n外圈縮到內圈的瞬間就是揮棒的時機。\n打擊方式（主選單或暫停可換）：\n　抓時機　準星自動跟球，只要按對時間\n　輔助瞄準　自己瞄準，準星會往球靠\n　手動　完全自己來\n抓時機：點一下就揮棒\n其他兩種：按住拖曳瞄準，手指放開揮棒\n右上「暫停」　換難度、左右打、投手\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n橫拿手機畫面更寬，比較好瞄準。"
 const HELP_PITCH_TOUCH := "投球模式\n\n點左下的球種清單　選球種\n點畫面　瞄準進壘點並開始投球\n再點一下　在時機條的綠色區出手\n右上「暫停」　換設定\n\n出手越準，球越快、控球越精準。\n小技巧：速球之後接變速球、\n把變化球投到好球帶邊緣最容易騙到揮空。"
+const Look := preload("res://scripts/game/ui_look.gd")
+const ModeIcon := preload("res://scripts/game/mode_icon.gd")
+const LOGO := preload("res://shaders/logo.gdshader")
 const HELP_GAME := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：滑鼠瞄準、左鍵／空白鍵揮棒\n　　　有跑者時按 G 盜壘\n　　　球打到外野、出現「衝三壘／衝本壘」時按 G 多搶一個壘\n　　　Q 強力揮棒　F 專注（集滿讓下一球變慢）　V 猜球\n　　　E 或右鍵擺出觸擊：準星上下對準球、左右決定點的方向\n投球：1–5 選球種、滑鼠瞄準、\n　　　點一下開始投球，時機條綠色區再點一下\n　　　有跑者時按 F 牽制，投手累了按 C 換投\n　　　三振、好球會累積氣勢，集滿後按 V 投必殺球\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n　　　（飛撲接球、驚險傳球、雙殺轉傳）\nM　背景音效開關\nEsc　暫停\n\n三出局換局，局數打完分數高的贏；\n平手就延長賽。\n守備動畫進行中點一下可以快轉。"
 const HELP_GAME_TOUCH := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：外圈縮到內圈的瞬間點一下揮棒\n　　　（「暫停」可換成自己拖曳瞄準、放開揮棒）\n　　　有跑者時點「盜壘」\n　　　球打到外野、出現「衝三壘／衝本壘」按鈕時點它多搶一個壘\n　　　「強打」飛得遠但難碰到，「專注」集滿讓下一球變慢，\n　　　「猜」中球路更好打、猜錯較難打\n投球：左下選球種、點畫面瞄準並開始投球，\n　　　時機條跑到綠色區再點一下，\n　　　氣勢集滿時點右邊的「必殺」\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n\n三出局換局，局數打完分數高的贏。"
 const HELP_DERBY := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能拿幾分？\n不揮棒不算出局，挑好球再打！\n\n全壘打 1 分，連續三支以上每支再加 1 分\n黃金球（每五球一顆）轟出去算 3 分\n打中熱氣球 +2，打下飛碟 +4\n\n滑鼠　瞄準擊球點\n左鍵／空白鍵　揮棒\nWASD／方向鍵　移動站位\nM　背景音效開關\nEsc　暫停\n\n小技巧：稍微提早出棒拉打，\n打到球心略下的位置最容易飛出去。"
@@ -121,40 +129,36 @@ static func _make_font() -> Font:
 
 
 func _style_buttons(theme: Theme) -> void:
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(1, 1, 1, 0.08)
-	normal.set_corner_radius_all(10)
-	normal.content_margin_left = 22
-	normal.content_margin_right = 22
-	normal.content_margin_top = 5
-	normal.content_margin_bottom = 5
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(1, 1, 1, 0.18)
-	var focus := normal.duplicate() as StyleBoxFlat
-	focus.bg_color = Color(1, 1, 1, 0.12)
-	focus.border_color = ACCENT
-	focus.set_border_width_all(2)
-	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = Color(ACCENT, 0.5)
-	theme.set_stylebox("normal", "Button", normal)
-	theme.set_stylebox("hover", "Button", hover)
-	theme.set_stylebox("focus", "Button", focus)
-	theme.set_stylebox("pressed", "Button", pressed)
+	for st: String in ["normal", "hover", "pressed", "disabled"]:
+		theme.set_stylebox(st, "Button", _slim(Look.button(Look.NEUTRAL, st, 11.0, 20.0)))
+	theme.set_stylebox("focus", "Button", _focus())
 	theme.set_color("font_color", "Button", Color(0.95, 0.96, 0.98))
 	theme.set_color("font_hover_color", "Button", Color.WHITE)
 	theme.set_color("font_focus_color", "Button", Color.WHITE)
 
 
-func _panel_style(alpha := 0.78) -> StyleBoxFlat:
+## 主選單一列要放得下，上下留白比其他頁面少。
+static func _slim(sb: StyleBox) -> StyleBox:
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 6
+	return sb
+
+
+## 鍵盤選到的按鈕：外面一圈亮框。
+static func _focus() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.03, 0.06, 0.11, alpha)
-	sb.set_corner_radius_all(18)
-	sb.content_margin_left = 40
-	sb.content_margin_right = 40
+	sb.draw_center = false
+	sb.border_color = Color("fde68a")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(13)
+	sb.set_expand_margin_all(2)
+	return sb
+
+
+func _panel_style(alpha := 0.78) -> StyleBox:
+	var sb := Look.panel(Color(0.055, 0.09, 0.16, alpha), 18.0, 40.0)
 	sb.content_margin_top = 32
 	sb.content_margin_bottom = 32
-	sb.shadow_color = Color(0, 0, 0, 0.35)
-	sb.shadow_size = 24
 	return sb
 
 
@@ -165,18 +169,8 @@ func _button(text: String, cb: Callable, big := false) -> Button:
 	b.custom_minimum_size = Vector2(380, 62 if big else 52)
 	if big:
 		b.add_theme_font_size_override("font_size", 30)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = ACCENT
-		sb.set_corner_radius_all(10)
-		sb.content_margin_left = 22
-		b.add_theme_stylebox_override("normal", sb)
-		var sbh := sb.duplicate() as StyleBoxFlat
-		sbh.bg_color = ACCENT.lightened(0.15)
-		b.add_theme_stylebox_override("hover", sbh)
-		b.add_theme_stylebox_override("focus", sbh)
-		b.add_theme_color_override("font_color", Color(0.1, 0.07, 0.02))
-		b.add_theme_color_override("font_hover_color", Color(0.1, 0.07, 0.02))
-		b.add_theme_color_override("font_focus_color", Color(0.1, 0.07, 0.02))
+		Look.dress(b, ACCENT, Look.INK, 22.0)
+		b.add_theme_color_override("font_focus_color", Look.INK)
 	b.pressed.connect(cb)
 	return b
 
@@ -232,11 +226,18 @@ func _add_batting_rows(col: VBoxContainer, wide: bool, title: bool) -> void:
 			col.add_child(rows[key])
 		return
 	for pair: Array in [["difficulty"], ["bat_style", "aids"], ["batter_side", "pitcher_hand"]]:
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 40)
-		for key: String in pair:
-			line.add_child(rows[key])
-		col.add_child(line)
+		var line: Array = pair.map(func(key: String) -> Control: return rows[key])
+		if pair == ["difficulty"]:
+			line.append(_rival_row)
+		_pair(col, line)
+
+
+func _pair(col: VBoxContainer, rows: Array) -> void:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 32)
+	for r: Control in rows:
+		line.add_child(r)
+	col.add_child(line)
 
 
 func _build_title_page() -> Control:
@@ -286,7 +287,13 @@ func _build_title_page() -> Control:
 	title.text = "全壘打大挑戰"
 	title.add_theme_font_size_override("font_size", 62 if _portrait else 76)
 	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
-	title.add_theme_constant_override("outline_size", 10)
+	title.add_theme_constant_override("outline_size", 14)
+	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
+	title.add_theme_constant_override("shadow_offset_y", 5)
+	var logo := ShaderMaterial.new()
+	logo.shader = LOGO
+	logo.set_shader_parameter("height", 88.0 if _portrait else 108.0)
+	title.material = logo
 	col.add_child(title)
 	var sub := Label.new()
 	_sub = sub
@@ -329,16 +336,28 @@ func _build_title_page() -> Control:
 		col.add_child(top)
 	set_team(_team)
 	_build_featured(page, col)
-	col.add_child(_selector("模式", "mode"))
+	var bottom_col := col
+	var box := PanelContainer.new()        # 設定放在一塊面板上，後面有人物也看得清楚
+	var glass := Look.glass(14.0, 14.0)
+	glass.content_margin_top = 6
+	glass.content_margin_bottom = 6
+	box.add_theme_stylebox_override("panel", glass)
+	col.add_child(box)
+	col = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	box.add_child(col)
+	var mode_row := _selector("模式", "mode")
 	var innings_row := _selector("局數", "innings")
-	_innings_rows.append(innings_row)
-	col.add_child(innings_row)
 	var opp_row := _selector("對手", "opponent")
-	_innings_rows.append(opp_row)
-	col.add_child(opp_row)
 	var park_row := _selector("球場", "park")
-	_innings_rows.append(park_row)
-	col.add_child(park_row)
+	_innings_rows.append_array([innings_row, opp_row, park_row])
+	_rival_row = _selector("強敵", "rival")
+	if _portrait:
+		for row: Control in [mode_row, innings_row, opp_row, park_row, _rival_row]:
+			col.add_child(row)
+	else:                                  # 橫式高度有限，兩個一列；強敵跟難度排在一起
+		_pair(col, [mode_row, innings_row])
+		_pair(col, [opp_row, park_row])
 	_add_batting_rows(col, not _portrait, true)
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 12)
@@ -349,7 +368,7 @@ func _build_title_page() -> Control:
 	for b: Button in bottom.get_children():
 		b.custom_minimum_size.x = 140 if _portrait else 200
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_child(bottom)
+	bottom_col.add_child(bottom)
 
 	_help_panel = PanelContainer.new()
 	_help_panel.add_theme_stylebox_override("panel", _panel_style(0.85))
@@ -382,7 +401,12 @@ func _build_title_page() -> Control:
 	if _portrait:
 		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_help_text = help
-	_help_panel.add_child(help)
+	var help_col := VBoxContainer.new()
+	help_col.add_theme_constant_override("separation", 14)
+	_tutorial_button = _button("打擊教學（約一分鐘）", func() -> void: tutorial_requested.emit())
+	help_col.add_child(_tutorial_button)    # 放最上面：橫式的說明很長，下面會超出畫面
+	help_col.add_child(help)
+	_help_panel.add_child(help_col)
 	_help_panel.visible = false
 	page.add_child(_help_panel)
 	_refresh_values()
@@ -394,15 +418,20 @@ const FEATURED := [
 	[5, "闖關模式", "六關、兩條命，每關挑一個強化", Color("7c3aed")],
 	[4, "挑戰模式", "一分鐘一關的關鍵時刻", Color("b91c1c")],
 	[3, "全壘打大賽", "打中熱氣球和飛碟加分", Color("b45309")],
+	[-2, "修煉場", "劈柴、打坐、夾蒼蠅，練強你的球員", Color("a16207")],
+	[-3, "草根傳奇", "創造球員，從無名小卒練成自己的卡", Color("be185d")],
 	[-1, "任務與成就", "", Color("0f766e")],
 ]
 var _career_button: Button
+var _rival_row: Control
+var _rival_max := 0              # 解鎖到第幾級強敵；0 = 還沒解鎖，選項不顯示
 var _career_info := [0, 0]
 
 
 ## 任務按鈕上的球探幣和可以領的獎勵數。
 func set_career(coins: int, ready: int) -> void:
 	_career_info = [coins, ready]
+	set_team(_team)          # 球隊按鈕的提示數字也看球探幣
 	if _career_button == null:
 		return
 	if _portrait:
@@ -411,10 +440,14 @@ func set_career(coins: int, ready: int) -> void:
 		_career_button.text = "任務與成就\n球探幣 %d%s" % [coins, "　● %d 個獎勵可以領" % ready if ready > 0 else ""]
 
 
-## 直接進入特色模式的捷徑：橫式放在右下角，直式排成一列。
+## 直接進入特色模式的捷徑：橫式排在右側，直式排成兩列。
 func _build_featured(page: Control, col: VBoxContainer) -> void:
-	var box: BoxContainer = HBoxContainer.new() if _portrait else VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8 if _portrait else 14)
+	var box := GridContainer.new()
+	var gap := 8 if _portrait else 12
+	box.columns = ceili(FEATURED.size() / 2.0) if _portrait else 1
+	box.add_theme_constant_override("h_separation", gap)
+	box.add_theme_constant_override("v_separation", gap)
+	var tall := minf(88.0, (650.0 + gap) / FEATURED.size() - gap)    # 橫式高度 720，全部要放得下
 	if _portrait:
 		col.add_child(box)
 	else:
@@ -428,17 +461,27 @@ func _build_featured(page: Control, col: VBoxContainer) -> void:
 		var b := Button.new()
 		b.text = str(f[1]).trim_suffix("模式").trim_prefix("全壘打") if _portrait else "%s\n%s" % [f[1], f[2]]
 		b.name = "Mode%d" % int(f[0])
-		b.alignment = HORIZONTAL_ALIGNMENT_CENTER if _portrait else HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(0, 56) if _portrait else Vector2(400, 88)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(0, 56) if _portrait else Vector2(400, tall)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 20 if _portrait else 24)
-		for st: Array in [["normal", 0.0], ["hover", 0.12], ["pressed", 0.25], ["focus", 0.12]]:
-			var sb := StyleBoxFlat.new()
-			sb.bg_color = Color((f[3] as Color).lightened(st[1]), 0.88)
-			sb.set_corner_radius_all(12)
-			sb.content_margin_left = 4 if _portrait else 24
-			sb.content_margin_right = 4 if _portrait else 24
-			b.add_theme_stylebox_override(st[0], sb)
+		b.add_theme_font_size_override("font_size", 20)
+		Look.dress(b, f[3], Color.WHITE, 38.0 if _portrait else 68.0)
+		if _portrait:
+			for st: String in ["normal", "hover", "pressed"]:
+				b.get_theme_stylebox(st).content_margin_right = 6
+		var icon := ModeIcon.new(f[0], 24.0 if _portrait else 36.0)
+		b.add_child(icon)
+		b.resized.connect(func() -> void: icon.position = Vector2(10 if _portrait else 17, (b.size.y - 3.0 - icon.size.y) * 0.5))
+		if int(f[0]) == -2:
+			b.name = "Dojo"
+			b.pressed.connect(func() -> void: dojo_requested.emit())
+			box.add_child(b)
+			continue
+		if int(f[0]) == -3:
+			b.name = "Legend"
+			b.pressed.connect(func() -> void: legend_requested.emit())
+			box.add_child(b)
+			continue
 		if int(f[0]) < 0:
 			b.name = "Career"
 			_career_button = b
@@ -530,9 +573,11 @@ func _build_over_page() -> Control:
 
 
 ## 有新卡可以挑時，主按鈕改成去挑卡；挑完再改回「再來一場」。
-func set_reward_pending(pending: bool) -> void:
+## gift：卡片都收藏完了，挑的是禮物。
+func set_reward_pending(pending: bool, gift := false) -> void:
 	_reward_pending = pending
-	(_over_page.find_child("Again", true, false) as Button).text = "▶  挑一張新球員卡" if pending else "▶  再來一場"
+	_reward_gift = gift
+	(_over_page.find_child("Again", true, false) as Button).text = ("▶  挑一份禮物" if gift else "▶  挑一張新球員卡") if pending else "▶  再來一場"
 
 
 ## 組隊畫面蓋在上面時整個藏起來，鍵盤才不會按到後面的按鈕；回來時焦點放回主要按鈕。
@@ -543,7 +588,7 @@ func set_covered(covered: bool) -> void:
 
 
 func show_game_over(title: String, sub: String, data: Dictionary, result: int, kicker := "比賽結束") -> void:
-	set_reward_pending(_reward_pending)
+	set_reward_pending(_reward_pending, _reward_gift)
 	_over_kicker.text = kicker
 	_over_title.text = title
 	_over_title.add_theme_color_override("font_color", Color("fbbf24") if result > 0 else (Color("93c5fd") if result < 0 else Color.WHITE))
@@ -573,6 +618,8 @@ func _cycle(key: String, dir: int) -> void:
 			settings[key] = INNINGS[wrapi(INNINGS.find(int(settings[key])) + dir, 0, INNINGS.size())]
 		"opponent":
 			settings[key] = wrapi(int(settings[key]) + dir, 0, OPPONENT_NAMES.size())
+		"rival":
+			settings[key] = wrapi(int(settings[key]) + dir, 0, _rival_max + 1)
 		"park":
 			settings[key] = wrapi(int(settings[key]) + dir, 0, Parks.LIST.size() + 1)
 		"batter_side", "pitcher_hand":
@@ -607,6 +654,8 @@ func _refresh_values() -> void:
 	_set_value("opponent", OPPONENT_NAMES[o] + ("　已擊敗" if _beaten[o] else ""))
 	var p := int(settings["park"])
 	_set_value("park", Parks.LIST[p]["name"] if p < Parks.LIST.size() else "隨機")
+	_set_value("rival", "普通" if int(settings["rival"]) == 0 else "Lv %d" % int(settings["rival"]))
+	_rival_row.visible = m == 0 and _rival_max > 0
 	_set_value("difficulty", DIFFICULTY_NAMES[int(settings["difficulty"])])
 	_start_button.text = ["▶  開始比賽", "▶  開始打擊", "▶  開始投球", "▶  開始大賽", "▶  選擇關卡", "▶  開始闖關", "▶  進入球季"][m]
 	_kicker.text = ["BASEBALL  ·  一場比賽", "BASEBALL  ·  打擊練習", "BASEBALL  ·  投球對決", "BASEBALL  ·  全壘打大賽", "BASEBALL  ·  挑戰模式", "BASEBALL  ·  闖關模式", "BASEBALL  ·  球季模式"][m]
@@ -623,6 +672,7 @@ func _refresh_values() -> void:
 		_help_text.text = [HELP_GAME_TOUCH, HELP_BAT_TOUCH, HELP_PITCH_TOUCH, HELP_DERBY_TOUCH, HELP_CHALLENGE + HELP_GAME_TOUCH.get_slice("\n\n", 2), HELP_TOUR + HELP_GAME_TOUCH.get_slice("\n\n", 2), HELP_SEASON + HELP_GAME_TOUCH.get_slice("\n\n", 2)][m]
 	else:
 		_help_text.text = [HELP_GAME, HELP_BAT, HELP_PITCH, HELP_DERBY, HELP_CHALLENGE + HELP_GAME.get_slice("\n\n", 2), HELP_TOUR + HELP_GAME.get_slice("\n\n", 2), HELP_SEASON + HELP_GAME.get_slice("\n\n", 2)][m]
+	_tutorial_button.visible = not pitching
 	for b in _sound_buttons:
 		b.text = "背景音效：%s" % ("開" if bool(settings["background_sound"]) else "關")
 	for row in _hint_rows:
@@ -633,6 +683,13 @@ func _refresh_values() -> void:
 	_set_value("pitcher_hand", ["左投", "依球員" if m in [0, 4, 5, 6] else "右投", "右投"][int(settings["pitcher_hand"]) + 1])
 	_set_value("bat_style", STYLE_NAMES[int(settings["bat_style"])])
 	_set_value("aids", "職業不提供" if int(settings["difficulty"]) >= 2 else AID_NAMES[int(settings["aids"])])
+
+
+## 解鎖到第幾級強敵。
+func set_rival_max(level: int) -> void:
+	_rival_max = level
+	if not _value_labels.is_empty():
+		_refresh_values()
 
 
 ## beaten：依 OPPONENT_NAMES 順序，擊敗過的對手在選單上打勾。
@@ -648,7 +705,8 @@ func set_team(roster: Roster) -> void:
 	if _team == null or _team_button == null:
 		return
 	var problem := _team.problem()
-	_team_button.text = "我的球隊　cost %d / %d" % [_team.cost(), Roster.Rules.COST_CAP] if problem == "" else "我的球隊　⚠ " + problem
+	var tips := _team.tips(_career_info[0]).size()
+	_team_button.text = "我的球隊　cost %d / %d" % [_team.cost(), Roster.Rules.COST_CAP] + ("　●%d" % tips if tips > 0 else "") if problem == "" else "我的球隊　⚠ " + problem
 
 
 func set_records(text: String) -> void:

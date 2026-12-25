@@ -1,8 +1,8 @@
 extends RefCounted
-## 球棒的網格：握把底在原點下方 8 公分，棒頭朝 +Y。
+## 球棒的網格：握把底在原點下方 6 公分，棒頭朝 +Y。
 
 ## 輪廓：[離握把支點的距離, 半徑]。握把細、往棒頭漸粗、圓頭。
-const SHAPE := [[-0.08, 0.016], [-0.02, 0.0135], [0.18, 0.0135], [0.34, 0.017], [0.48, 0.025], [0.60, 0.032],
+const SHAPE := [[-0.06, 0.016], [-0.02, 0.0135], [0.18, 0.0135], [0.34, 0.017], [0.48, 0.025], [0.60, 0.032],
 	[0.72, 0.0335], [0.81, 0.033], [0.835, 0.029], [0.848, 0.018], [0.852, 0.0]]
 const SEGMENTS := 18
 
@@ -29,12 +29,12 @@ static func build() -> Node3D:
 	var knob := SphereMesh.new()
 	knob.radius = 0.024
 	knob.height = 0.048
-	_add(bat, knob, _plain(Color(0.15, 0.1, 0.06), 0.5), Vector3(0, -0.07, 0), Vector3(1, 0.5, 1))
+	_add(bat, knob, _plain(Color(0.15, 0.1, 0.06), 0.5), Vector3(0, -0.055, 0), Vector3(1, 0.5, 1))
 	var tape := CylinderMesh.new()
 	tape.top_radius = 0.0155
 	tape.bottom_radius = 0.0165
 	tape.height = 0.2
-	_add(bat, tape, _plain(Color(0.1, 0.1, 0.12), 0.8), Vector3(0, 0.04, 0), Vector3.ONE)
+	_add(bat, tape, _plain(Color(0.1, 0.1, 0.12), 0.8), Vector3(0, 0.055, 0), Vector3.ONE)
 	return bat
 
 
@@ -78,3 +78,10 @@ static func tossed(hands: Vector3, dir: Vector3, rest: Vector3, rest_dir: Vector
 		middle.y += absf(sin(after / 0.18 * PI)) * 0.09 * (1.0 - after / 0.36)
 	middle.y = maxf(middle.y, 0.035 + absf(now.y) * MIDDLE)
 	return aim(middle - now * MIDDLE, now)
+
+
+## 把球棒方向轉向目標。兩個方向幾乎一樣時 Vector3.slerp 會因為轉軸太短而報錯，直接混合就好。
+static func turn(from: Vector3, to: Vector3, weight: float) -> Vector3:
+	if from.dot(to) > 0.9999:
+		return from.lerp(to, weight).normalized()
+	return from.slerp(to, weight).normalized()

@@ -26,8 +26,10 @@ const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const TeamScreen := preload("res://scripts/game/team_screen.gd")
 const BatMesh := preload("res://scripts/game/bat_mesh.gd")
+const BatterMotion := preload("res://scripts/game/batter_motion.gd")
 const SwingFx := preload("res://scripts/game/swing_fx.gd")
 const CameraRig := preload("res://scripts/game/camera_rig.gd")
+const Quality := preload("res://scripts/game/quality.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
 const SpecialPitch := preload("res://scripts/modes/special_pitch.gd")
 const Session := preload("res://scripts/modes/session.gd")
@@ -37,6 +39,22 @@ const Tour := preload("res://scripts/modes/tour.gd")
 const TourSession := preload("res://scripts/modes/tour_session.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const CareerScreen := preload("res://scripts/game/career_screen.gd")
+const Dojo := preload("res://scripts/dojo/dojo.gd")
+const OverlayScreen := preload("res://scripts/game/overlay_screen.gd")
+const DojoScreen := preload("res://scripts/game/dojo_screen.gd")
+const LegendScreen := preload("res://scripts/game/legend_screen.gd")
+const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
+const AlbumScreen := preload("res://scripts/game/album_screen.gd")
+const Wishes := preload("res://scripts/cards/wishes.gd")
+const Quotes := preload("res://scripts/cards/quotes.gd")
+const StaffScreen := preload("res://scripts/game/staff_screen.gd")
+const PactScreen := preload("res://scripts/game/pact_screen.gd")
+const GiftScreen := preload("res://scripts/game/gift_screen.gd")
+const GuideScreen := preload("res://scripts/game/guide_screen.gd")
+const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
+const ImportScreen := preload("res://scripts/game/import_screen.gd")
+const Device := preload("res://scripts/game/device.gd")
+const Look := preload("res://scripts/game/player_look.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
 const SeasonScreen := preload("res://scripts/game/season_screen.gd")
@@ -44,6 +62,8 @@ const TourScreen := preload("res://scripts/game/tour_screen.gd")
 const ChallengeScreen := preload("res://scripts/game/challenge_screen.gd")
 const BattingExtras := preload("res://scripts/game/batting_extras.gd")
 const BattingCoach := preload("res://scripts/game/batting_coach.gd")
+const BattingTutorial := preload("res://scripts/game/batting_tutorial.gd")
+const TutorialPanel := preload("res://scripts/game/tutorial_panel.gd")
 const BattingAssist := preload("res://scripts/game/batting_assist.gd")
 
 enum State { WAIT, WINDUP, PITCH, IN_PLAY, RESULT, REPLAY }
@@ -67,7 +87,7 @@ const SEASON_COINS := 400         # 球季總冠軍
 const SEASON_END_COINS := 120     # 打完一季但沒奪冠
 const GUEST_K_COINS := 15         # 三振對手請來的明星
 const DERBY_COINS := 4            # 全壘打大賽每分
-const SAVED_SETTINGS := ["innings", "opponent", "park"]   # 下次打開還記得的選單設定（打擊的設定和難度在 _save_batting_prefs）
+const SAVED_SETTINGS := ["innings", "opponent", "rival", "park"]   # 下次打開還記得的選單設定（打擊的設定和難度在 _save_batting_prefs）
 enum Role { BAT, PITCH }
 ## 目前用哪一種鏡頭。換鏡頭時如果要轉很大的角度就直接切（見 _update_camera）。
 enum Shot { MENU, PLATE, THROW, FOLLOW, HR_WIDE, REPLAY }
@@ -117,6 +137,7 @@ const BAT_CAM_POS_PORTRAIT := Vector3(-0.1, 1.85, 5.5)
 const BAT_CAM_LOOK_PORTRAIT := Vector3(-0.1, -2.0, RUBBER_Z)
 const BAT_CAM_FOV_PORTRAIT := 46.0
 const LANDSCAPE_UI_SIZE := Vector2i(1600, 900)
+const PAGE_UI_SIZE := Vector2i(1080, 608)      # 橫拿手機看全螢幕頁面（養成、球季、修煉場……）時用比較小的基準，字才夠大
 const PORTRAIT_UI_SIZE := Vector2i(540, 960)
 const MPH := 2.23694
 const FT := 3.28084
@@ -193,6 +214,13 @@ const HOME_TEAM := {
 ## 比賽中的兩隊：[客隊（電腦對手）, 主隊（玩家）]。
 var teams_def: Array = [OPPONENTS[0], HOME_TEAM]
 var opponent := 0
+## 強敵等級（只有一般比賽）：對手整體變強，球探幣和修煉點也變多。贏了目前最高的一級就解鎖下一級。
+const RIVAL_MAX := 5
+## 每一級讓對手的 mods 增加多少。失分主要看力量，接觸要配合力量才有感；control 是失投的程度，越小越準。
+const RIVAL_UP := {"eye": 0.06, "contact": 0.2, "power": 0.06, "velo": 0.02, "control": -0.09}
+const RIVAL_COINS := 0.3
+const RIVAL_GROWTH := 0.25
+var rival := 0
 var park := 0                  # 選單選的球場（Parks.LIST 的索引），等於 LIST.size() 是每場隨機
 var park_def: Dictionary = Parks.LIST[0]   # 這場比賽的球場
 var _look := -1
@@ -248,6 +276,10 @@ var progress := Progress.new()
 var challenge_screen: ChallengeScreen
 var career: Career
 var career_screen: CareerScreen
+var dojo: Dojo
+var dojo_screen: DojoScreen
+var quality: Quality
+var skill := {}                  # 這場帶的功法（Dojo.SKILLS），沒有就是空的
 var tour: Tour
 var tour_screen: TourScreen
 var season: Season
@@ -258,8 +290,18 @@ var pref_pitcher_hand := 0     # 自己的投手（打擊練習時是電腦投�
 ## 玩家的球隊。比賽開始時把陣容抄進 my_hitters（依打序）和 my_pitchers（先發加三位後援），見 Roster.hitters()。
 var roster := Roster.new()
 var team_screen: TeamScreen
+var growth_screen: GrowthScreen
+var clubhouse_screen: ClubhouseScreen
+var import_screen: ImportScreen
+var album_screen: AlbumScreen
+var staff_screen: StaffScreen
+var guide_screen: GuideScreen
+var gift_screen: GiftScreen
+var pact_screen: PactScreen
+var legend_screen: LegendScreen
 var _offers: Array = []          # 比賽結束後還沒挑的卡
 var _offers_title := ""
+var _gifts: Array = []           # 卡片都收藏完了，改成還沒挑的禮物
 var batter_override := 0         # 比賽中按 B 換左右打：只管這個打席，0 = 沒有換
 var my_hitters: Array = []
 var my_pitchers: Array = []
@@ -281,6 +323,10 @@ var bat_style: int = BattingAssist.Style.LOCK
 var batting := BattingAssist.new()
 var extras := BattingExtras.new()   # 專注力與猜球
 var coach := BattingCoach.new()     # 打擊練習的球速等級與建議
+var tutorial: BattingTutorial       # 正在教學才有；借用打擊練習的流程
+var tutorial_panel: TutorialPanel
+var tutorial_seen := false          # 學過或略過了，不再主動問
+var _tutorial_next: int = GameKind.GAME   # 教學結束後要開始的模式
 var swing_late := 0.0               # 這次揮棒比理想晚幾毫秒（校正之後）
 var show_zone := true
 var autoplay := false
@@ -393,6 +439,7 @@ var pickoffs_pa := 0     # 這個打席牽制過幾次：電腦跑者會變保�
 var pa_new := false   # 下一球是新打席：進 WAIT 時清空配球圖
 ## 投手用球數（依球隊），換投就歸零。體力用到六成以後球速和控球開始變差。
 var pitch_count: Array[int] = [0, 0]
+var pitch_lines := {}            # 本場自己每位投手的紀錄：my_pitchers 的索引 → {pa, k, …}
 var pitchers_used: Array[int] = [1, 1]
 const BULLPEN := 3
 ## 強力揮棒：球棒速度快一成，但碰得到球的範圍小很多。
@@ -435,6 +482,11 @@ var batter_char: Character
 var pitcher_char: Character
 var vis_hands := Vector3.ZERO
 var vis_dir := Vector3.UP
+var _swing_from: Array[Vector3] = []   # 起動那一刻的 [雙手, 球棒方向]（打者本地座標），空的就是沒在揮棒
+var _after_swing := 0.0                # 物理模型揮完之後過了幾秒（收棒還在繼續）
+var _batter_last := {}                 # 揮完最後的姿勢，用來慢慢回到預備姿勢
+var _recover := 1.0
+var _bunt_ready := 0.0                 # 觸擊姿勢擺好了多少 0–1
 var pitcher_anim_t := -1.0
 var shake := 0.0
 var rig := CameraRig.new()
@@ -460,6 +512,7 @@ func _ready() -> void:
 			innings = Menu.INNINGS[0]
 		opponent = clampi(int(prefs.get_value("menu", "opponent", 0)), 0, OPPONENTS.size() - 1)
 		park = clampi(int(prefs.get_value("menu", "park", 0)), 0, Parks.LIST.size())
+		rival = clampi(int(prefs.get_value("menu", "rival", 0)), 0, _rival_open())
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--autoplay":
 			autoplay = true
@@ -510,6 +563,8 @@ func _ready() -> void:
 			session = TourSession.new(tour)
 		elif arg.begins_with("--challenge="):   # 測試用：直接開始一個挑戰關卡
 			session = Challenge.new(Challenge.Data.LIST[Challenge.Data.find(arg.get_slice("=", 1))])
+		elif arg.begins_with("--rival="):
+			rival = int(arg.trim_prefix("--rival="))
 		elif arg.begins_with("--opponent="):
 			opponent = int(arg.trim_prefix("--opponent="))
 		elif arg.begins_with("--season"):   # 測試用：打一場球季比賽，--season=final 直接打總冠軍賽
@@ -582,8 +637,17 @@ func _ready() -> void:
 	menu.career_requested.connect(career_screen.open)
 	career_screen.opened.connect(menu.set_covered.bind(true))
 	career_screen.closed.connect(_open_main_menu)
+	dojo_screen = DojoScreen.new()
+	dojo = Dojo.new(progress, career, roster)
+	dojo_screen.setup(dojo)
+	add_child(dojo_screen)
+	menu.dojo_requested.connect(dojo_screen.open)
+	dojo_screen.opened.connect(menu.set_covered.bind(true))
+	dojo_screen.closed.connect(_open_main_menu)
+	dojo_screen.visibility_changed.connect(func() -> void:
+		sfx.set_crowd_enabled(not dojo_screen.visible))
 	career_screen.scout_requested.connect(func() -> void:
-		var ids := roster.offers("win", rng)
+		var ids := roster.offers("win", rng).slice(0, Roster.OFFERS_WIN)     # 廟公只管贏球，球探固定三張
 		if ids.is_empty():
 			return
 		_after_card = func() -> void:
@@ -607,12 +671,9 @@ func _ready() -> void:
 	tour_screen.closed.connect(_open_main_menu)
 	tour_screen.play_requested.connect(func() -> void: _start_session(TourSession.new(tour)))
 	tour_screen.card_requested.connect(func() -> void:
-		var ids := roster.offers("first", rng)
-		if ids.is_empty():
-			return
 		_after_card = tour_screen.resume
 		tour_screen.visible = false
-		team_screen.show_reward(ids, "闖關獎勵：挑一張球員卡"))
+		_show_big_reward("闖關獎勵"))
 	if season == null:
 		season = Season.new(progress)
 	season_screen = SeasonScreen.new()
@@ -624,12 +685,63 @@ func _ready() -> void:
 	season_screen.start_requested.connect(func() -> void: season.start(rng, _season_guests()))
 	season_screen.play_requested.connect(func() -> void: _start_session(SeasonSession.new(season)))
 	season_screen.card_requested.connect(func() -> void:
-		var ids := roster.offers("first", rng)
-		if ids.is_empty():
-			return
 		_after_card = season_screen.resume
 		season_screen.visible = false
-		team_screen.show_reward(ids, "冠軍獎勵：挑一張球員卡"))
+		_show_big_reward("冠軍獎勵"))
+	legend_screen = LegendScreen.new()
+	legend_screen.setup(roster, career)
+	add_child(legend_screen)
+	menu.legend_requested.connect(legend_screen.open)
+	legend_screen.opened.connect(menu.set_covered.bind(true))
+	legend_screen.closed.connect(func() -> void:
+		menu.set_team(roster)
+		_open_main_menu())
+	album_screen = AlbumScreen.new()
+	album_screen.setup(roster, career)
+	add_child(album_screen)           # 在組隊畫面之後、養成頁之前加：蓋住前者，被後者蓋住
+	team_screen.album_requested.connect(album_screen.open)
+	album_screen.closed.connect(team_screen.refresh)
+	growth_screen = GrowthScreen.new()
+	growth_screen.setup(roster, career)
+	add_child(growth_screen)          # 最後加：Esc 先由最上層的畫面處理
+	team_screen.growth_requested.connect(growth_screen.open)
+	album_screen.growth_requested.connect(growth_screen.open)
+	growth_screen.changed.connect(team_screen.refresh)
+	growth_screen.closed.connect(_show_story)
+	import_screen = ImportScreen.new()
+	import_screen.setup(roster)
+	add_child(import_screen)
+	team_screen.import_requested.connect(import_screen.open)
+	import_screen.closed.connect(team_screen.refresh)
+	Device.patch_font("".join(roster.custom.map(func(c: Dictionary) -> String: return c["name"])))
+	clubhouse_screen = ClubhouseScreen.new()
+	clubhouse_screen.setup(roster, career)
+	add_child(clubhouse_screen)
+	team_screen.card_revealed.connect(func(rarity: String) -> void:
+		sfx.play_whoosh()
+		if rarity in ["SSR", "SR"]:        # 好卡：觀眾也跟著叫
+			sfx.play_crack(1.0 if rarity == "SSR" else 0.5)
+			sfx.cheer(1.0 if rarity == "SSR" else 0.5))
+	team_screen.clubhouse_requested.connect(clubhouse_screen.open)
+	clubhouse_screen.closed.connect(team_screen.refresh)
+	staff_screen = StaffScreen.new()
+	staff_screen.setup(roster, career)
+	add_child(staff_screen)
+	clubhouse_screen.staff_requested.connect(staff_screen.open)
+	staff_screen.closed.connect(clubhouse_screen.refresh)
+	pact_screen = PactScreen.new()
+	pact_screen.setup(roster)
+	add_child(pact_screen)
+	team_screen.pact_requested.connect(pact_screen.open)
+	pact_screen.closed.connect(team_screen.refresh)
+	gift_screen = GiftScreen.new()
+	gift_screen.setup(roster, career)
+	add_child(gift_screen)
+	gift_screen.opened.connect(menu.set_covered.bind(true))
+	gift_screen.closed.connect(_on_team_closed)
+	guide_screen = GuideScreen.new()
+	add_child(guide_screen)
+	guide_screen.closed.connect(_show_story)
 	menu.set_team(roster)
 	hud.reliever_chosen.connect(_bring_in)
 	hud.pause_pressed.connect(func() -> void:
@@ -644,9 +756,26 @@ func _ready() -> void:
 	hud.bunt_pressed.connect(_toggle_bunt)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
 	hud.pickoff_pressed.connect(_player_pickoff)
+	tutorial_panel = TutorialPanel.new()
+	add_child(tutorial_panel)
+	tutorial_panel.accepted.connect(_begin_tutorial)
+	tutorial_panel.declined.connect(_end_tutorial.bind(true))
+	tutorial_panel.skipped.connect(_end_tutorial.bind(true))
+	tutorial_panel.finished.connect(_end_tutorial.bind(true))
+	menu.tutorial_requested.connect(_begin_tutorial)
 	hud.special_pressed.connect(_toggle_special)
 	touch_ui = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
 	get_tree().root.size_changed.connect(_apply_layout)
+	for c in get_children():
+		if c is OverlayScreen:
+			c.visibility_changed.connect(_apply_layout)
+		if c is OverlayScreen or c == team_screen:
+			c.visibility_changed.connect(_update_3d)
+	quality = Quality.new()
+	quality.setup(prefs, touch_ui, shot_path == "" and DisplayServer.get_name() != "headless")
+	quality.calm = func() -> bool: return mode != Mode.PLAY or state == State.WAIT
+	quality.changed.connect(func() -> void: prefs.save(SETTINGS_PATH))
+	add_child(quality)
 	_apply_layout()
 	_refresh_hud()
 	_enter(State.WAIT)
@@ -658,6 +787,45 @@ func _ready() -> void:
 	if "--screen=team" in OS.get_cmdline_user_args():
 		team_screen.open()
 		team_screen.show_card(roster.hitters()[0]["card"]["id"])
+	if "--screen=dojo" in OS.get_cmdline_user_args():
+		dojo_screen.open()
+	if "--screen=growth" in OS.get_cmdline_user_args():
+		team_screen.open()
+		growth_screen.open(roster.hitters()[2]["card"]["id"])
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--legend="):    # 截圖和測試用：照名字依序按下草根傳奇畫面上的按鈕
+			legend_screen.open()
+			for step in arg.trim_prefix("--legend=").split(",", false):
+				(legend_screen.find_child(step, true, false) as Button).pressed.emit()
+	if "--screen=awaken" in OS.get_cmdline_user_args():
+		growth_screen.open("lin_1b")
+		growth_screen.show_awaken()
+	if "--screen=bonds" in OS.get_cmdline_user_args():
+		team_screen.open()
+		team_screen.show_tab("bond")
+	if "--screen=report" in OS.get_cmdline_user_args():   # 截圖用：假裝剛打完一場
+		var fake := {}
+		for h: Dictionary in roster.hitters():
+			fake[h["card"]["id"]] = {"pa": 4, "hits": rng.randi() % 4, "hr": int(rng.randf() < 0.3), "xbh": rng.randi() % 2, "sb": int(rng.randf() < 0.2)}
+		growth_screen.show_report(roster.growth.after_match(fake, {roster.slots["SP"]: {"pa": 13, "k": 7}}, [], roster.slots, true, rng))
+	if "--screen=album" in OS.get_cmdline_user_args():
+		album_screen.open()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--import="):    # 截圖和測試用：依序按按鈕，或給檔案：圖片:路徑、模型:路徑、名字:文字
+			import_screen.open()
+			for step in arg.trim_prefix("--import=").split(",", false):
+				import_screen.demo(step)
+	if "--screen=staff" in OS.get_cmdline_user_args():
+		staff_screen.open()
+	if "--screen=clubhouse" in OS.get_cmdline_user_args():
+		clubhouse_screen.open()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--story="):     # 截圖用：--story=故事,主角,另一位,選第幾個（後兩個可省略）
+			var part := arg.trim_prefix("--story=").split(",")
+			roster.clubhouse.story = {"id": part[0], "a": part[1], "b": part[2] if part.size() > 2 else ""}
+			clubhouse_screen.open()
+			if part.size() > 3:
+				(clubhouse_screen.find_child("Option" + part[3], true, false) as Button).pressed.emit()
 	if "--screen=career" in OS.get_cmdline_user_args():
 		career_screen.open()
 	if "--screen=tour" in OS.get_cmdline_user_args():
@@ -679,13 +847,35 @@ func _ready() -> void:
 		_start_game()
 
 
+	_tell_page_ready.call_deferred()
+
+
+## 網頁版：畫面真的畫出來以後，才請網頁收掉載入畫面（web/shell.html）。
+func _tell_page_ready() -> void:
+	if not OS.has_feature("web"):
+		return
+	for i in 3:
+		await get_tree().process_frame
+	JavaScriptBridge.eval("window.gameReady && window.gameReady()")
+
+
 # ---------------------------------------------------------------- 版面
+
+## 有沒有開著全螢幕頁面。電腦的螢幕夠大，只有修煉場需要放大。
+func _page_open() -> bool:
+	return dojo_screen.visible or touch_ui and get_children().any(func(c: Node) -> bool: return c is OverlayScreen and c.visible)
+
+
+## 全螢幕頁面的底色幾乎不透明，後面的球場看不清楚，就不畫，頁面會順很多，也比較省電。
+func _update_3d() -> void:
+	get_viewport().disable_3d = get_children().any(func(c: Node) -> bool: return (c is OverlayScreen or c == team_screen) and c.visible)
+
 
 ## 視窗比寬還高（手機直拿）時改用直式介面：介面基準縮成 540×960 讓字變大，HUD 與選單重新排版。
 func _apply_layout() -> void:
 	var sz := get_window().size
 	var p := sz.y > sz.x
-	var ui := PORTRAIT_UI_SIZE if p else LANDSCAPE_UI_SIZE
+	var ui := PORTRAIT_UI_SIZE if p else (PAGE_UI_SIZE if _page_open() else LANDSCAPE_UI_SIZE)
 	if get_window().content_scale_size != ui:
 		get_window().content_scale_size = ui
 	if p == portrait and _layout_ready:
@@ -695,10 +885,21 @@ func _apply_layout() -> void:
 	hud.apply_layout(portrait, touch_ui)
 	menu.apply_layout(portrait, touch_ui)
 	team_screen.apply_layout(portrait)
+	tutorial_panel.apply_layout(portrait)
 	challenge_screen.apply_layout(portrait)
 	tour_screen.apply_layout(portrait)
 	season_screen.apply_layout(portrait)
 	career_screen.apply_layout(portrait)
+	dojo_screen.apply_layout(portrait)
+	growth_screen.apply_layout(portrait)
+	clubhouse_screen.apply_layout(portrait)
+	import_screen.apply_layout(portrait)
+	album_screen.apply_layout(portrait)
+	staff_screen.apply_layout(portrait)
+	guide_screen.apply_layout(portrait)
+	gift_screen.apply_layout(portrait)
+	pact_screen.apply_layout(portrait)
+	legend_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
 		hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
@@ -739,11 +940,44 @@ func _start_game() -> void:
 	if kind == GameKind.GAME and roster.problem() != "":
 		team_screen.open("先把球隊組好才能比賽：" + roster.problem())
 		return
+	if _offer_tutorial():
+		return
 	mode = Mode.PLAY
 	menu.hide_menu()
 	hud.visible = true
 	_new_game()
 	_snap_camera()
+
+
+## 第一次要打擊時先問要不要學。
+func _offer_tutorial() -> bool:
+	if tutorial_seen or tutorial or session or autoplay or _pause_demo or not debug_cam.is_empty() or kind == GameKind.PITCH_PRACTICE:
+		return false
+	_tutorial_next = kind
+	tutorial_panel.ask()
+	return true
+
+
+func _begin_tutorial() -> void:
+	tutorial_panel.close()
+	_tutorial_next = kind
+	kind = GameKind.BAT_PRACTICE
+	tutorial = BattingTutorial.new()
+	_start_game()
+
+
+## 教學結束（學完或略過）。start：接著開始原本要玩的模式。
+func _end_tutorial(start: bool) -> void:
+	tutorial = null
+	tutorial_panel.close()
+	kind = _tutorial_next
+	tutorial_seen = true
+	_save_batting_prefs()
+	_refresh_hud()    # 選單的模式要跟著換回來
+	if start and kind in [GameKind.CHALLENGE, GameKind.TOUR, GameKind.SEASON]:
+		_open_main_menu()    # 這幾種要先選關，回選單再進去
+	elif start:
+		_start_game()
 
 
 ## 開始一場特殊比賽。借用球員的位置之外還是用自己的球隊，所以球隊要先組好。
@@ -780,7 +1014,7 @@ func _season_over(done: SeasonSession) -> void:
 	var before: Dictionary = season.run.duplicate(true)
 	var score := [game.score[GameState.AWAY], game.score[GameState.HOME]]
 	var rep := season.report(score, lines, rng)
-	var coins := WIN_COINS if done.success else LOSS_COINS
+	var coins := roundi(WIN_COINS * roster.staff.mult("win_coins") if done.success else LOSS_COINS * roster.staff.mult("loss_coins"))
 	if done.success:
 		_career("win")
 	var ended := {}
@@ -829,10 +1063,11 @@ func _session_over() -> void:
 			_career("tour")
 			if tour.is_boss():
 				_career("clear")
-			career.earn(BOSS_COINS if tour.is_boss() else STAGE_COINS)
+			career.earn(roundi((BOSS_COINS if tour.is_boss() else STAGE_COINS) * roster.staff.mult("win_coins")))
 		tour_screen.show_result(done.result, tour.report(done.result, rng), before)
 	elif done is SeasonSession:
 		_season_over(done)
+	_grow(done.success, not done is Challenge)
 
 
 ## 記一筆生涯統計，剛好完成每日任務就跳提示。
@@ -857,16 +1092,20 @@ var _after_card := Callable()    # 挑完獎勵卡之後要回到哪個畫面
 
 
 func _claim_star_card() -> void:
-	var ids := roster.offers("first", rng)
-	if ids.is_empty():             # 全部收藏完了
-		progress.claim_milestone()
-		challenge_screen.rebuild()
-		return
 	_after_card = func() -> void:
 		progress.claim_milestone()
 		challenge_screen.open()
 	challenge_screen.visible = false
-	team_screen.show_reward(ids, "星星獎勵：挑一張球員卡")
+	_show_big_reward("星星獎勵")
+
+
+## 重要的獎勵：挑一張強力球員卡，全部收藏完了就挑一份大禮。
+func _show_big_reward(title: String) -> void:
+	var ids := roster.offers("first", rng)
+	if ids.is_empty():
+		gift_screen.show_gifts(GiftScreen.Gifts.offers(roster, "first", rng), title + "：挑一份大禮")
+	else:
+		team_screen.show_reward(ids, title + "：挑一張球員卡")
 
 
 func _on_team_closed() -> void:
@@ -894,7 +1133,15 @@ func _set_park() -> void:
 
 ## 特殊比賽加的倍率，沒有就是 default。
 func _rule(key: String, default := 1.0) -> float:
-	return float(session.rules.get(key, default)) if session else default
+	var v := float(session.rules.get(key, default)) if session else default
+	if not skill.is_empty():
+		v = v * float(skill.get("mul", {}).get(key, 1.0)) + float(skill.get("add", {}).get(key, 0.0))
+	return v
+
+
+## 開場字幕最後加上這場帶的功法。
+func _skill_note() -> String:
+	return "" if skill.is_empty() else "\n功法「%s」：%s" % [skill["name"], skill["desc"]]
 
 
 func _new_game() -> void:
@@ -903,6 +1150,8 @@ func _new_game() -> void:
 	hud.hide_bullpen()
 	batter_override = 0
 	_reset_stats()
+	# 功法只在一般比賽和球季有效，挑戰和闖關有自己的平衡
+	skill = dojo.skill() if kind == GameKind.GAME and (session == null or session is SeasonSession) else {}
 	var opp := session.opponent() if session else opponent
 	teams_def = [OPPONENTS[opp], HOME_TEAM]
 	if session:
@@ -913,16 +1162,14 @@ func _new_game() -> void:
 		elif session.guest() != "":
 			teams_def[0] = StarTeam.with_guest(teams_def[0], CPU_LINEUP, session.guest())
 			opp = -1
-		var mods: Dictionary = teams_def[0]["mods"].duplicate()
-		var extra := session.cpu_mods()
-		for k: String in extra:
-			mods[k] = float(mods[k]) * float(extra[k])
-		teams_def[0] = teams_def[0].merged({"mods": mods}, true)
+		teams_def[0] = teams_def[0].merged({"mods": _times(teams_def[0]["mods"], session.cpu_mods())}, true)
 	elif kind == GameKind.GAME:
 		var id := _pick_guest()
 		if id != "":
 			teams_def[0] = StarTeam.with_guest(teams_def[0], CPU_LINEUP, id)
 			opp = -1                 # 背號跟平常不一樣，下一場要重建
+		if rival > 0:
+			teams_def[0] = teams_def[0].merged({"mods": _times(teams_def[0]["mods"], _rival_mods(rival))}, true)
 	if _built_opponent != opp or opp < 0:
 		_built_opponent = opp
 		squad.rebuild_team(0, teams_def[0])
@@ -947,6 +1194,8 @@ func _new_game() -> void:
 	special_type = ""
 	box = {"bat": {}, "pitch": {}}
 	today = {}
+	pitch_lines = {}
+	_make_wish()
 	steal_from = -1
 	pa_new = true
 	recent_pitches.clear()
@@ -981,15 +1230,15 @@ func _new_game() -> void:
 	_refresh_hud()
 	if session:
 		var intro := session.intro()
-		hud.show_banner(intro[0], Color("fbbf24"), intro[1], true)
+		hud.show_banner(intro[0], Color("fbbf24"), intro[1] + _skill_note(), true)
 	elif game and teams_def[0].has("guest"):
 		var star := CardRules.card(teams_def[0]["guest"])
 		hud.show_banner("明星來襲！", Color("fbbf24"), "%s請來%s打第四棒%s%s" % [teams_def[0]["name"], star["name"],
 			"" if roster.owned.has(star["id"]) else "，贏球就能挖角",
-			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]], true)
+			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]] + _skill_note(), true)
 	elif game:
 		hud.show_banner("PLAY BALL!", Color("fbbf24"), "%s（客・%s）vs %s（主）　%d 局制%s" % [teams_def[0]["name"], teams_def[0]["style"], teams_def[1]["name"], innings,
-			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]], true)
+			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]] + _skill_note(), true)
 	elif kind == GameKind.DERBY:
 		hud.show_banner("全壘打大賽", Color("fbbf24"), "熱氣球、飛碟都能打！黃金球 %d 分，%d 出局結束" % [DERBY_GOLD_POINTS, DERBY_OUTS], true)
 
@@ -1011,6 +1260,14 @@ func _facing_guest() -> bool:
 	return game != null and role == Role.PITCH and teams_def[0].has("guest") and game.current_batter() == StarTeam.GUEST_SLOT
 
 
+## 兩組倍率相乘；extra 沒有的 key 不變。
+static func _times(mods: Dictionary, extra: Dictionary) -> Dictionary:
+	var out := mods.duplicate()
+	for k: String in extra:
+		out[k] = float(out[k]) * float(extra[k])
+	return out
+
+
 ## 把目前的陣容帶進這場比賽：能力、姓名、背號，投手從先發開始。
 func _field_team() -> void:
 	my_hitters = roster.hitters()
@@ -1020,9 +1277,9 @@ func _field_team() -> void:
 		for k: Variant in guests:
 			var c := CardRules.card(guests[k])
 			if k is String:
-				my_pitchers[0] = {"card": c, "slot": "SP", "stats": CardRules.stats_with(c["pit"], [0, 0, 0, 0, 0])}
+				my_pitchers[0] = {"card": c, "slot": "SP", "stats": CardRules.stats_with(c["pit"], [0, 0, 0, 0, 0]), "traits": _own_traits(c), "guest": true}
 			else:
-				my_hitters[k] = {"card": c, "slot": my_hitters[k]["slot"], "stats": CardRules.stats_with(c["bat"], [0, 0, 0, 0, 0])}
+				my_hitters[k] = {"card": c, "slot": my_hitters[k]["slot"], "stats": CardRules.stats_with(c["bat"], [0, 0, 0, 0, 0]), "traits": _own_traits(c), "guest": true}
 	my_arm = 0
 	arms_used = [0]
 	sel_pitch = 0
@@ -1033,7 +1290,15 @@ func _field_team() -> void:
 	var field := [my_pitchers[0]["card"]["no"]]
 	for s: String in CardRules.FIELD_SLOTS:
 		field.append(_player_at(s)["card"]["no"])
+	Look.cast = {}
+	for p: Dictionary in my_hitters + my_pitchers:
+		Look.cast[[HOME_TEAM["colors"]["word"], int(p["card"]["no"])]] = p["card"]
 	squad.set_numbers(GameState.HOME, home["numbers"], field)
+
+
+## 客串球員只帶天生的能力，不含玩家養成的部分。
+static func _own_traits(c: Dictionary) -> Array:
+	return [c["trait"]] if c.has("trait") else []
 
 
 ## 守 slot 這個位置的玩家球員（my_hitters 的一項）。
@@ -1156,12 +1421,14 @@ func _restart() -> void:
 
 func _resume() -> void:
 	mode = Mode.PLAY
+	tutorial_panel.visible = true
 	menu.hide_menu()
 	hud.visible = true
 
 
 func _pause() -> void:
 	mode = Mode.PAUSED
+	tutorial_panel.visible = false
 	menu.show_pause()
 	menu.set_restart_text("重新開始（落後時算輸）" if session is TourSession or session is SeasonSession else "")
 
@@ -1170,6 +1437,9 @@ func _open_main_menu() -> void:
 	if _claim_offers() or _forfeit():
 		return
 	hud.hide_bullpen()
+	if tutorial:
+		_end_tutorial(false)
+	tutorial_panel.visible = true
 	mode = Mode.MENU
 	_end_celebration()
 	if session:
@@ -1207,6 +1477,8 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 			innings = int(value)
 		"opponent":
 			opponent = int(value)
+		"rival":
+			rival = int(value)
 		"park":
 			park = int(value)
 		"background_sound":
@@ -1228,6 +1500,7 @@ func _load_batting_prefs() -> void:
 	bat_style = clampi(int(prefs.get_value("batting", "style", BattingAssist.Style.TIMING if touch else BattingAssist.Style.LOCK)), 0, 2)
 	show_ring = bool(prefs.get_value("batting", "ring", true))
 	show_hint = bool(prefs.get_value("batting", "hint", show_hint)) and HINT_ALLOWED[difficulty]
+	tutorial_seen = bool(prefs.get_value("batting", "tutorial_seen", false))
 	coach.level = clampi(int(prefs.get_value("batting", "coach_level", BattingCoach.START)), 1, BattingCoach.LEVELS)
 	batting.sync_ms = clampf(float(prefs.get_value("batting", "sync_ms", 0.0)), -BattingAssist.SYNC_MAX_MS, BattingAssist.SYNC_MAX_MS)
 
@@ -1235,7 +1508,7 @@ func _load_batting_prefs() -> void:
 func _save_batting_prefs() -> void:
 	if autoplay:
 		return
-	for kv: Array in [["difficulty", difficulty], ["style", bat_style], ["ring", show_ring], ["hint", show_hint], ["sync_ms", batting.sync_ms], ["coach_level", coach.level]]:
+	for kv: Array in [["difficulty", difficulty], ["style", bat_style], ["ring", show_ring], ["hint", show_hint], ["sync_ms", batting.sync_ms], ["coach_level", coach.level], ["tutorial_seen", tutorial_seen]]:
 		prefs.set_value("batting", kv[0], kv[1])
 	prefs.save(SETTINGS_PATH)
 
@@ -1400,7 +1673,7 @@ func _process(delta: float) -> void:
 		State.WAIT:
 			if autoplay and state_time >= 0.3 and state_time - delta < 0.3 and _can_call_steal() and (force_steal or randf() < 0.3):
 				_call_steal()
-			if role == Role.BAT and state_time > _wait_time():
+			if role == Role.BAT and state_time > _wait_time() and (tutorial == null or tutorial.ready(extras)):
 				if not _cpu_pickoff():
 					_enter(State.WINDUP)
 		State.WINDUP:
@@ -1440,6 +1713,8 @@ func _process(delta: float) -> void:
 	elif autoplay:
 		_autoplay()
 	_simulate(delta)
+	if not bot.is_empty() and state != State.WAIT and shot_path == "":
+		return    # 量測難度時不畫，快好幾倍；兩球之間還是要更新守備位置
 	_update_visuals(delta, real_dt)
 	_update_camera(delta, real_dt)
 
@@ -1529,6 +1804,13 @@ func _choose_pitch() -> void:
 		if derby_golden:
 			hud.popup("黃金球！轟出去算 %d 分" % DERBY_GOLD_POINTS, Color("fde047"))
 		return
+	if tutorial:
+		var lesson := tutorial.pitch()
+		pitch_key = lesson["key"]
+		pitch_def = PitchLibrary.PITCHES[pitch_key]
+		pitch_target = lesson["target"]
+		pitch_mph = float(pitch_def["mph"]) * BattingTutorial.SPEED
+		return
 	pitch_key = _cpu_pitch_key()
 	recent_pitches.append(pitch_key)
 	if recent_pitches.size() > 3:
@@ -1605,7 +1887,7 @@ func _player_change_pitcher() -> void:
 	var items := []
 	for i in my_pitchers.size():
 		if not i in arms_used:
-			items.append({"index": i, "card": my_pitchers[i]["card"], "stats": my_pitchers[i]["stats"]})
+			items.append({"index": i, "card": my_pitchers[i]["card"], "stats": my_pitchers[i]["stats"], "traits": my_pitchers[i]["traits"]})
 	hud.show_bullpen(items)
 
 
@@ -1957,6 +2239,8 @@ func _try_swing() -> void:
 		return
 	if role == Role.BAT and bat_style != BattingAssist.Style.MANUAL and state == State.WINDUP:
 		return    # 有輔助的時候，球還沒投出來就誤按不算揮棒
+	if tutorial and not tutorial.can_swing():
+		return
 	# 擺觸擊再揮棒（假觸擊真打）：內野已經前壓，強勁滾地球比較容易穿過
 	bunting = false
 	swung = true
@@ -1997,6 +2281,8 @@ func _coach_swing(good: bool, miss: bool) -> void:
 	var tip := BattingCoach.advice(swing_late, aim.y - predicted_cross.y, bat_style != BattingAssist.Style.TIMING, _outside_zone() > 0.0, good)
 	if tip != "":
 		hud.show_tip(tip)
+	if tutorial:
+		return
 	var change := coach.note(good, miss)
 	if change != 0:
 		hud.popup("球速%s！　等級 %d" % ["加快" if change > 0 else "放慢", coach.level], Color("86efac") if change > 0 else Color("93c5fd"))
@@ -2046,7 +2332,7 @@ func _on_contact(c: Dictionary) -> void:
 			_career("perfect")
 			if session:
 				session.tally("perfect")
-		var boost := PERFECT_BOOST_TRAIT if _my_trait() == "perfect" else PERFECT_BOOST
+		var boost := PERFECT_BOOST_TRAIT if "perfect" in _my_traits() else PERFECT_BOOST
 		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (boost if perfect else 1.0) * BattingAssist.STYLE_POWER[bat_style] * extras.power * extras.heat_power()
 		if rng.randf() < _rule("crit", 0.0):
 			res["vel"] = (res["vel"] as Vector3) * 1.1
@@ -2399,6 +2685,8 @@ func _finish_play() -> void:
 			game.apply_play(play["outs"], runs, play["bases_after"], is_hit, play["error"])
 			if role == Role.BAT:
 				_career("xbh", int(r in ["double", "triple", "hr"]))
+				if r in ["double", "triple", "hr"]:
+					_note(game.current_batter(), "xbh")
 				if r == "hr":
 					_career("far", roundi(float(hit["carry"]) * FT))
 					_career("grand", int(int(play["runs"]) == 4))
@@ -2714,7 +3002,7 @@ func _on_bunt(c: Dictionary) -> void:
 	var speed := speed_in * dead * (1.0 + 0.9 * absf(rho)) * randf_range(0.9, 1.1)
 	var la := -6.0 + rho * 42.0 + randfn(0.0, 4.0)
 	var sp := _bunt_target().x + randfn(0.0, 5.0 + 14.0 * absf(rho))
-	if randf() < (0.08 + 0.6 * absf(rho)) * (BUNT_TRAIT_FOUL if role == Role.BAT and _my_trait() == "bunt" else 1.0):
+	if randf() < (0.08 + 0.6 * absf(rho)) * (BUNT_TRAIT_FOUL if role == Role.BAT and "bunt" in _my_traits() else 1.0):
 		sp = signf(sp if sp != 0.0 else 1.0) * randf_range(48.0, 110.0)   # 沒點正：彈向界外
 	if rho > 0.8:
 		la = randf_range(50.0, 75.0)    # 擦到球底：小飛球
@@ -2742,7 +3030,7 @@ func _call_steal() -> void:
 		return
 	steal_from = _steal_candidate()
 	steal_jump = PlaySim.steal_jump(rng)
-	if my_hitters[game.bases[steal_from - 1]]["card"].get("trait", "") == "steal":
+	if "steal" in my_hitters[game.bases[steal_from - 1]]["traits"]:
 		steal_jump -= STEAL_TRAIT_JUMP
 	hud.popup("盜%s！" % ("二壘" if steal_from == 1 else "三壘"), Color("fbbf24"))
 	_refresh_hud()
@@ -2754,7 +3042,7 @@ func _cpu_steal() -> void:
 	if b < 0 or game.outs >= 2 or (balls == 3 and strikes == 2):
 		return
 	var legs := pow(float(_hitter(GameState.AWAY, game.bases[b - 1])["speed"]), CPU_STEAL_SPEED_POWER)
-	if _player_at("C")["card"].get("trait", "") == "catcher":
+	if "catcher" in _player_at("C")["traits"]:
 		legs *= CATCHER_TRAIT_STEAL
 	if rng.randf() < (0.11 if b == 1 else 0.035) * float(teams_def[0]["mods"]["steal"]) * legs * pow(0.5, pickoffs_pa):
 		steal_from = b
@@ -2819,6 +3107,7 @@ func _pickoff(base: int, lean_chance: float) -> void:
 ## 球進到捕手手套時處理盜壘，回傳要加在結果下面的說明。t 是出手到接球經過的時間。
 func _resolve_steal(t: float) -> String:
 	var wild := crossing.y < 0.3 or absf(crossing.x) > 0.5
+	var runner: int = game.bases[steal_from - 1]
 	var p := PlaySim.steal_play(game.bases, steal_from, steal_jump - t, batter_side, ball.pos, wild, rng)
 	game.apply_play(p["outs"], 0, p["bases_after"], false, false)
 	play = p
@@ -2830,6 +3119,7 @@ func _resolve_steal(t: float) -> String:
 	if p["result"] == "sb":
 		if role == Role.BAT:
 			_career("sb")
+			_note(runner, "sb")
 		if session:
 			session.tally("sb")
 		if role == Role.BAT:
@@ -2907,6 +3197,18 @@ func _change_half() -> void:
 	hud.show_line_score(_line_score_data(), 3.2)
 
 
+static func _rival_mods(level: int) -> Dictionary:
+	var out := {}
+	for k: String in RIVAL_UP:
+		out[k] = 1.0 + float(RIVAL_UP[k]) * level
+	return out
+
+
+## 已經解鎖到第幾級強敵。
+func _rival_open() -> int:
+	return clampi(int(records.get_value("game", "rival_open", 0)), 0, RIVAL_MAX)
+
+
 func _game_over(walkoff: bool) -> void:
 	if session:
 		session.finish(game)
@@ -2942,8 +3244,13 @@ func _game_over(walkoff: bool) -> void:
 			fireworks.launch(24, 9.0)
 		else:
 			kicker = "首次擊敗%s　冠軍之路 %d / %d" % [teams_def[0]["name"], beaten, OPPONENTS.size()]
+	if res > 0 and rival == _rival_open() and rival < RIVAL_MAX:
+		records.set_value("game", "rival_open", rival + 1)
+		menu.set_rival_max(rival + 1)
+		if not first_win:
+			kicker = "解鎖強敵 Lv %d：更難，獎勵也更多" % (rival + 1)
 	records.save(RECORDS_PATH)
-	var coins := (WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1)
+	var coins := roundi((WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1) * (1.0 + RIVAL_COINS * rival) * roster.staff.mult("win_coins" if res > 0 else "loss_coins")) + (roster.clubhouse.win_coins() if res > 0 else 0)
 	career.earn(coins)
 	_career("win", int(res > 0))
 	progress.save()
@@ -2960,9 +3267,14 @@ func _game_over(walkoff: bool) -> void:
 		if recruit:                  # 贏了就能挖角：明星一定在可以挑的卡裡
 			_offers.erase(star)
 			_offers.push_front(star)
-			_offers.resize(mini(_offers.size(), Roster.OFFERS_WIN))
+			_offers.resize(mini(_offers.size(), roster.offers_win()))
 		_offers_title = "挖角成功！%s願意加入，挑一張" % CardRules.card(star)["name"] if recruit else "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
-		menu.set_reward_pending(not _offers.is_empty())
+	_grow(res > 0, true, 1.0 + RIVAL_GROWTH * rival)
+	if not autoplay:                 # 禮物看的是成長之後的狀態，所以排在後面
+		if _offers.is_empty():
+			_gifts = GiftScreen.Gifts.offers(roster, "first" if first_win else ("win" if res > 0 else "other"), rng)
+			_offers_title = "首次擊敗%s！挑一份大禮" % teams_def[0]["name"] if first_win else ("贏球禮物：挑一份" if res > 0 else "安慰獎：挑一份")
+		menu.set_reward_pending(true, _offers.is_empty())
 
 
 ## 贏球：場上只留慶祝的球員，投打對決的東西全部收起來。
@@ -2979,6 +3291,7 @@ func _show_result() -> void:
 	if victory.active and not menu.visible:
 		menu.visible = true
 		(menu.find_child("Again", true, false) as Button).grab_focus()
+		_show_growth()
 
 
 ## 收掉慶祝，場上恢復成投打對決的樣子。
@@ -2991,6 +3304,12 @@ func _end_celebration() -> void:
 
 ## 還有賽後的卡沒挑就先去挑，回傳 true 代表已經打開挑卡畫面（挑完會回到比賽結束畫面）。
 func _claim_offers() -> bool:
+	if not _gifts.is_empty():
+		var gifts := _gifts
+		_gifts = []
+		menu.set_reward_pending(false)
+		gift_screen.show_gifts(gifts, _offers_title)
+		return true
 	if _offers.is_empty():
 		return false
 	var ids := _offers
@@ -3015,14 +3334,128 @@ func _tally(key: String) -> void:
 		var line: Dictionary = today.get(who, {})
 		line[key] = int(line.get(key, 0)) + 1
 		today[who] = line
+		if role == Role.BAT and key in ["hr", "k"]:
+			_quote.call_deferred(my_hitters[game.current_batter()]["card"], key)     # 等結果的大字先出來
+		elif role == Role.PITCH and key == "k":
+			_quote.call_deferred(_my_pitcher()["card"], "whiff")
+		if role == Role.PITCH:
+			var arm: Dictionary = pitch_lines.get(my_arm, {})
+			arm[key] = int(arm.get(key, 0)) + 1
+			pitch_lines[my_arm] = arm
+		_check_wish.call_deferred()
 		var side: Dictionary = box["pitch" if role == Role.PITCH else "bat"]
 		side[key] = int(side.get(key, 0)) + 1
 
 
+var _wish := {}                  # 這場的賽前約定（Wishes.pick），沒有就是空的
+
+
+## 比賽開始時決定誰來許願。只有完整的比賽，而且休息室開放之後才有。
+func _make_wish() -> void:
+	_wish = {}
+	if game == null or autoplay or session is Challenge or not roster.unlocked("clubhouse"):
+		return
+	var own := func(who: Dictionary) -> bool: return not who.get("guest", false)
+	var starter: String = my_pitchers[0]["card"]["id"] if own.call(my_pitchers[0]) else ""
+	_wish = Wishes.pick(my_hitters.filter(own).map(func(h: Dictionary) -> String: return h["card"]["id"]), starter, rng)
+
+
+## 許願的人的本場紀錄。
+func _wish_line() -> Dictionary:
+	if _wish["key"] == "pit":
+		return pitch_lines.get(0, {})
+	for s in 9:
+		if my_hitters[s]["card"]["id"] == _wish["id"]:
+			return today.get(GameState.HOME * 9 + s, {})
+	return {}
+
+
+## 剛好做到約定：當場說一句話。
+func _check_wish() -> void:
+	if _wish.is_empty() or _wish["done"] or not Wishes.reached(_wish, _wish_line()):
+		return
+	_wish["done"] = true
+	var card := CardRules.card(_wish["id"])
+	hud.popup("約定達成！", Color("fbbf24"))
+	hud.show_quote(roster, card, Wishes.thanks(_wish))
+
+
+## 在自己第 slot 棒的本場紀錄多記一筆（賽後成長用）。
+func _note(slot: int, key: String) -> void:
+	var who := GameState.HOME * 9 + slot
+	var line: Dictionary = today.get(who, {})
+	line[key] = int(line.get(key, 0)) + 1
+	today[who] = line
+	_check_wish.call_deferred()
+
+
+var _growth_report := {}         # 還沒給玩家看的成長報告
+
+
+## 賽後成長：上場的人依表現拿修煉點，調子和羈絆也會變。full：完整的一場（挑戰關卡只給修煉點）。
+func _grow(won: bool, full: bool, bonus := 1.0) -> void:
+	var bat := {}
+	var pit := {}
+	for s in 9:
+		var id: String = my_hitters[s]["card"]["id"]
+		if not my_hitters[s].get("guest", false) and (full or today.has(GameState.HOME * 9 + s)):
+			bat[id] = today.get(GameState.HOME * 9 + s, {})
+	for i: int in pitch_lines:
+		if not my_pitchers[i].get("guest", false):
+			pit[my_pitchers[i]["card"]["id"]] = pitch_lines[i]
+	var bench := roster.owned.keys().filter(func(id: String) -> bool: return not bat.has(id) and not pit.has(id))
+	var report := roster.growth.after_match(bat, pit, bench, roster.slots, won, rng, full, bonus * Roster.Album.practice_mult(roster))
+	_log("growth %s" % [report])
+	if autoplay:
+		return
+	if not _wish.is_empty():
+		_check_wish()          # 最後一球才做到的，延後的檢查可能還沒跑
+		report["wish"] = Wishes.settle(roster, _wish)
+		_wish = {}
+	if full:
+		_opened = roster.finish_match(won, rng)
+		_story_due = true
+	var said := roster.staff.comment(won, rng)
+	if not said.is_empty():
+		report["coach"] = said
+	roster.save()
+	_growth_report = report
+	if not victory.active:        # 贏球要先慶祝，等成績單出來再一起看
+		_show_growth()
+
+
+func _show_growth() -> void:
+	if not _growth_report.is_empty():
+		var report := _growth_report
+		_growth_report = {}
+		growth_screen.show_report(report)
+		if not growth_screen.visible:      # 沒有報告可看，直接說故事
+			_show_story()
+
+
+var _story_due := false          # 剛打完比賽，看完成長報告就說故事
+var _opened := {}                # 這場剛開放的系統，說故事之前先介紹
+
+
+func _show_story() -> void:
+	if not _story_due:
+		return
+	if not _opened.is_empty():
+		var step := _opened
+		_opened = {}
+		guide_screen.show_step(step)       # 關掉之後會再回到這裡
+	else:
+		_story_due = false
+		clubhouse_screen.open_story()
+
+
 func _today_text(team: int, slot: int) -> String:
 	var line: Dictionary = today.get(team * 9 + slot, {})
+	var wish := ""
+	if team == GameState.HOME and not _wish.is_empty() and _wish["key"] == "bat" and _wish["id"] == my_hitters[slot]["card"]["id"]:
+		wish = "　♥ 約定%s" % ("達成" if _wish["done"] else "：" + str(_wish["goal"]["name"]))
 	if int(line.get("pa", 0)) == 0:
-		return "本場首打席"
+		return "本場首打席" + wish
 	var parts: Array[String] = ["本場 %d 打數 %d 安打" % [int(line.get("ab", 0)), int(line.get("hits", 0))]]
 	if int(line.get("hr", 0)) > 0:
 		parts.append("%d 轟" % int(line["hr"]))
@@ -3032,7 +3465,7 @@ func _today_text(team: int, slot: int) -> String:
 		parts.append("%d 觸身球" % int(line["hbp"]))
 	if int(line.get("k", 0)) > 0:
 		parts.append("%d 三振" % int(line["k"]))
-	return "、".join(parts)
+	return "、".join(parts) + wish
 
 
 ## 比賽結束畫面上的個人成績。
@@ -3138,6 +3571,8 @@ func _enter(s: int) -> void:
 		_set_time_scale(1.0)
 	if s != State.PITCH:
 		extras.end_pitch()
+	if s == State.RESULT and tutorial and state != State.WAIT:
+		tutorial.pitch_done(swung, made_contact)
 	state = s
 	state_time = 0.0
 	match s:
@@ -3146,10 +3581,16 @@ func _enter(s: int) -> void:
 			if pa_new:
 				pa_new = false
 				extras.guess = BattingExtras.Guess.NONE
+				extras.armed = false
 				_save_batting_prefs()
 				pickoffs_pa = 0
 				pa_pitches = []
 				hud.set_pitch_chart(pa_pitches, PLATE_HALF, Vector2(ZONE_BOTTOM, ZONE_TOP))
+			if tutorial:
+				tutorial.prepare(extras)
+				balls = 0
+				strikes = 0
+				_refresh_hud()
 			play = {}
 			replay_pending = false
 			hud.set_replay(false)
@@ -3172,6 +3613,7 @@ func _enter(s: int) -> void:
 			pitcher_anim_t = -1.0
 			_reset_pitcher()
 			_setup_plate_appearance()
+			_announce_traits.call_deferred()     # 等換局的大字先出來，才知道要不要讓
 			meter_value = 0.0
 			meter_locked = -1.0
 			ai_plan = {}
@@ -3235,7 +3677,8 @@ func _refresh_hud() -> void:
 	if menu:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
-		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "aids": _aids(), "bat_style": bat_style, "background_sound": background_sound})
+		menu.set_rival_max(_rival_open())
+		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "rival": rival, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "aids": _aids(), "bat_style": bat_style, "background_sound": background_sound})
 	if role == Role.PITCH:
 		var who := "投球模式" if game == null else "比賽　%d 局%s　你在守備" % [game.inning, "上" if game.top else "下"]
 		hud.set_settings("%s　難度：%s\n你是%s　對 %s打者" % [who, DIFFICULTIES[difficulty]["name"], "右投" if pitcher_hand > 0 else "左投", "右打" if batter_side > 0 else "左打"])
@@ -3663,14 +4106,20 @@ func _my_hitter() -> Dictionary:
 	return m
 
 
-## 打席中的玩家打者的特殊能力，沒有就是空字串。
-func _my_trait() -> String:
-	return my_hitters[_batter_slot()]["card"].get("trait", "") if game else ""
+## 打席中的玩家打者的特殊能力（天生的和覺醒的）。
+func _my_traits() -> Array:
+	return my_hitters[_batter_slot()]["traits"] if game else []
 
 
 func _hitter_boost() -> Array:
-	return CardRules.hitter_boost(_my_trait(), {"risp": game.bases[1] >= 0 or game.bases[2] >= 0, "balls": balls, "strikes": strikes,
-		"behind": game.score[GameState.HOME] < game.score[GameState.AWAY]})
+	return CardRules.boosts("bat", _my_traits(), _hitter_ctx())
+
+
+## 打者特殊能力看的局面。
+func _hitter_ctx() -> Dictionary:
+	return {"risp": game.bases[1] >= 0 or game.bases[2] >= 0, "balls": balls, "strikes": strikes,
+		"behind": game.score[GameState.HOME] < game.score[GameState.AWAY], "loaded": game.runners_on() == 3,
+		"first_inning": game.inning == 1, "last": game.inning >= game.innings}
 
 
 ## 場上的玩家投手（my_pitchers 的一項）。
@@ -3679,8 +4128,52 @@ func _my_pitcher() -> Dictionary:
 
 
 func _pitcher_boost() -> Array:
-	return CardRules.pitcher_boost(_my_pitcher()["card"].get("trait", ""), {"on": game.runners_on() > 0, "strikes": strikes,
-		"last": game.inning >= game.innings, "pitches": pitch_count[GameState.HOME]})
+	return CardRules.boosts("pit", _my_pitcher()["traits"], _pitcher_ctx())
+
+
+var _announced := {}             # 這個打席（投手是這個半局）已經播過特寫的能力
+
+
+## 特殊能力剛好在這一球開始前觸發，就播特寫。同一個能力，打者每個打席、投手每個半局只播一次。
+func _announce_traits() -> void:
+	if game == null or half_break or autoplay:
+		return
+	var bat := role == Role.BAT
+	var who: Dictionary = my_hitters[_batter_slot()] if bat else _my_pitcher()
+	var key := "bat" if bat else "pit"
+	var ctx := _hitter_ctx() if bat else _pitcher_ctx()
+	var turn := "%s %d %s %s" % [key, game.inning, who["card"]["id"], stats["pa"] if bat else 0]
+	if _announced.get("turn", "") != turn:
+		_announced = {"turn": turn}
+	if not _wish.is_empty() and not _wish["told"] and _wish["key"] == key and _wish["id"] == who["card"]["id"]:
+		_wish["told"] = true
+		hud.show_quote(roster, who["card"], Wishes.ask(_wish))
+		return
+	for t: String in who["traits"]:
+		if not _announced.has(t) and CardRules.boosts(key, [t], ctx).any(func(v: int) -> bool: return v > 0):
+			_announced[t] = true
+			hud.show_trait(roster, who["card"], t)
+			sfx.play_whoosh()
+			return
+	if bat and not _announced.has("clutch") and ctx["last"] and (game.bases[1] >= 0 or game.bases[2] >= 0) and game.score[GameState.HOME] <= game.score[GameState.AWAY]:
+		_announced["clutch"] = true
+		_quote(who["card"], "clutch")
+
+
+## 球員開口說話（不一定每次都說）。
+func _quote(card: Dictionary, event: String) -> void:
+	if autoplay:
+		return
+	var text := Quotes.pick(card["id"], event, roster.growth.loyal.has(card["id"]), rng)
+	if text != "":
+		hud.show_quote(roster, card, text)
+
+
+## 投手特殊能力看的局面。
+func _pitcher_ctx() -> Dictionary:
+	return {"on": game.runners_on() > 0, "strikes": strikes,
+		"last": game.inning >= game.innings, "pitches": pitch_count[GameState.HOME],
+		"balls": balls, "risp": game.bases[1] >= 0 or game.bases[2] >= 0, "ahead": game.score[GameState.HOME] > game.score[GameState.AWAY]}
 
 
 func _my_pitcher_mults() -> Dictionary:
@@ -3730,21 +4223,27 @@ func _pitcher_text(team: int) -> String:
 	if team != GameState.HOME:
 		return "%s投手" % teams_def[team]["short"]
 	var c: Dictionary = _my_pitcher()["card"]
-	return "投手 #%d %s%s" % [c["no"], c["name"], _trait_text(c, _pitcher_boost())]
+	return "投手 #%d %s%s" % [c["no"], c["name"], _trait_text(_my_pitcher(), "pit")]
 
 
-## 特殊能力的名字；目前局面有觸發就加上記號。
-func _trait_text(c: Dictionary, boost: Array) -> String:
-	if not c.has("trait"):
-		return ""
-	return "　%s%s" % ["★" if boost.any(func(v: int) -> bool: return v > 0) else "", CardRules.Data.TRAITS[c["trait"]]["name"]]
+## 調子和特殊能力的名字；目前局面有觸發的能力加上記號。key：bat 或 pit。
+func _trait_text(who: Dictionary, key: String) -> String:
+	var text := ""
+	var mood := roster.growth.mood(who["card"]["id"])
+	if mood != 0 and not who.get("guest", false):
+		text += "　" + Roster.Growth.MOODS[mood + 2]
+	var ctx := _hitter_ctx() if key == "bat" else _pitcher_ctx()
+	for t: String in who["traits"]:
+		var on: bool = CardRules.boosts(key, [t], ctx).any(func(v: int) -> bool: return v > 0)
+		text += "　%s%s" % ["★" if on else "", CardRules.Data.TRAITS[t]["name"]]
+	return text
 
 
 func _ratings_text(team: int, slot: int) -> String:
 	if team == GameState.HOME:
 		var st: Array = my_hitters[slot]["stats"]
 		var text := "力量 %s　接觸 %s　腳程 %s" % [CardRules.grade(st[0]), CardRules.grade(st[1]), CardRules.grade(st[2])]
-		return text + _trait_text(my_hitters[slot]["card"], _hitter_boost())
+		return text + _trait_text(my_hitters[slot], "bat")
 	var h := _hitter(team, slot)
 	return "力量 %s　接觸 %s　腳程 %s" % [CardRules.grade(CardRules.rating_from_mult(h["power"])), CardRules.grade(CardRules.rating_from_mult(h["contact"])),
 		CardRules.grade(CardRules.rating_from_mult(h["speed"], CardRules.SPEED_PER_POINT))]
@@ -3805,7 +4304,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 	var guess := cross.lerp(looks_like, fool)
 	var noise := float(d["ai_aim"]) / float(rt["contact"]) * float(arm["fool"]) * float(magic["aim"])
 	var undercut := ai_undercut
-	if game and _my_pitcher()["card"].get("trait", "") == "sinker":
+	if game and "sinker" in _my_pitcher()["traits"]:
 		undercut -= SINKER_TRAIT_AIM
 	ai_plan = {
 		"swing": swing,
@@ -3929,6 +4428,9 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	hud.set_power(at_plate, power_swing)
 	hud.set_bunt(at_plate and kind != GameKind.DERBY, bunting)
 	hud.bat_buttons.sync(at_plate, _can_guess(), extras, real_dt)
+	if tutorial and mode == Mode.PLAY:
+		tutorial_panel.show_step(tutorial, touch_ui, bat_style != BattingAssist.Style.TIMING)
+	hud.set_help_visible(tutorial == null)
 	hud.sync_chart()
 	hud.set_pickoff(_can_pickoff())
 	if game and role == Role.PITCH:
@@ -3962,7 +4464,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	r.hint_visible = show_hint and state == State.PITCH and not cam_follow
 	r.hint_pos = cam.unproject_position(predicted_cross)
 	r.hint_strike = _outside_zone() <= 0.0
-	r.ring_visible = show_ring and HINT_ALLOWED[difficulty] and state == State.PITCH and not swung and not bunting
+	r.ring_visible = ((show_ring and HINT_ALLOWED[difficulty]) or tutorial != null) and state == State.PITCH and not swung and not bunting
 	if r.ring_visible:
 		var window := flight_time - _press_lead()
 		r.ring_left = (window - state_time) / maxf(window, 0.05)
@@ -4037,57 +4539,51 @@ func _update_batter() -> void:
 		load = smoothstep(0.3, 0.8, pitcher_anim_t)
 		relax = smoothstep(1.4, 1.9, pitcher_anim_t)
 	var swinging := bat.active or bat.finished
-	var progress := 0.0
-	if swinging:
-		progress = clampf((BatModel.THETA_START - bat.theta()) / (BatModel.THETA_START - BatModel.THETA_END), 0.0, 1.0)
-
-	# 球棒的目標位置：預備姿勢、揮棒（直接用物理模型）、收棒（繞到肩後）
-	var rest_hands := Vector3(body_x + side * 0.2, 1.3, 0.22 + dz) + Vector3(0, 0.03, 0.06) * load * (1.0 - relax)
-	var rest_dir := Vector3(-side * 0.32, 0.9, 0.42).normalized()
-	rest_dir = rest_dir.rotated(Vector3.RIGHT, sin(clock * 2.6) * 0.05 * (1.0 - load * (1.0 - relax))).normalized()
-	var hands := rest_hands
-	var dir := rest_dir
 	var gloom := smoothstep(0.55, 1.1, state_time) if struck_out and state == State.RESULT else 0.0
 	var bunt_pose := bunting and not swinging and not made_contact
-	if bunt_pose:
-		var bb := _bunt_bat()
-		hands = bb[0]
-		dir = bb[1]
+	var delta := get_process_delta_time()
+	var to_local := batter_char.global_transform.affine_inverse()
+
+	# 球棒的位置（本地座標）：揮棒照 BatterMotion，其他時候慢慢移到該在的地方
+	var hold: Array[Vector3] = [to_local * vis_hands, (to_local.basis * vis_dir).normalized()]
+	var ph: Array[float] = [0.0, 0.0]
 	if swinging:
-		var th := bat.theta()
-		if bat.t < BatModel.BLEND_TIME:
-			var f := bat.t / BatModel.BLEND_TIME
-			hands = rest_hands.lerp(bat.hands, f)
-			dir = rest_dir.slerp(bat.dir_at(BatModel.THETA_START), f)
-		else:
-			hands = bat.hands
-			dir = bat.dir_at(th)
-			var w := smoothstep(-0.9, BatModel.THETA_END, th)
-			if w > 0.0:
-				var wrap_hands := Vector3(body_x + side * 0.05, 1.5, -0.18 + dz)
-				var wrap_dir := Vector3(-side * 0.35, -0.5, 0.8).normalized()
-				hands = hands.lerp(wrap_hands, w)
-				dir = dir.slerp(wrap_dir, w)
-		if gloom > 0.0:   # 三振之後把球棒垂下來
-			hands = hands.lerp(Vector3(body_x + side * 0.12, 0.86, -0.16 + dz), gloom)
-			dir = dir.slerp(Vector3(side * 0.25, -0.95, -0.2).normalized(), gloom)
-		vis_hands = hands
-		vis_dir = dir
+		if _swing_from.is_empty():
+			_swing_from = hold
+			_after_swing = 0.0
+		if bat.finished:
+			_after_swing += delta
+		ph = BatterMotion.phase(bat, _after_swing)
+		hold = BatterMotion.swing(bat, _after_swing, _swing_from, to_local)
 	else:
-		if gloom > 0.0:
-			hands = Vector3(body_x + side * 0.12, 0.86, -0.16 + dz)
-			dir = Vector3(side * 0.25, -0.95, -0.2).normalized()
-		var k := 1.0 - exp(-(14.0 if bunt_pose else 7.0) * get_process_delta_time())
-		vis_hands = vis_hands.lerp(hands, k)
-		vis_dir = vis_dir.slerp(dir, k).normalized()
+		if not _swing_from.is_empty():
+			_swing_from = []
+			_recover = 0.0
+		_recover = minf(1.0, _recover + delta / BatterMotion.RECOVER_TIME)
+		var goal := BatterMotion.ready(side, load * (1.0 - relax), clock * 2.6)
+		if bunt_pose:
+			var bb := _bunt_bat()
+			goal = [to_local * bb[0], (to_local.basis * bb[1]).normalized()]
+		var k := 1.0 - exp(-(14.0 if bunt_pose else 9.0) * delta)
+		hold = [hold[0].lerp(goal[0], k), BatterMotion.turn(hold[1], goal[1], k)]
+	if gloom > 0.0:   # 三振之後把球棒垂下來
+		var low := Vector3(side * 0.10, 0.86, -0.34)
+		var low_dir := Vector3(side * 0.22, -0.95, -0.2).normalized()
+		hold = [hold[0].lerp(low, gloom), BatterMotion.turn(hold[1], low_dir, gloom)]
+	vis_hands = batter_char.to_global(hold[0])
+	vis_dir = (batter_char.global_basis * hold[1]).normalized()
 	bat_node.global_transform = BatMesh.aim(vis_hands, vis_dir)
 
-	var body_swing := clampf(progress / 0.42, 0.0, 1.0)
-	body_swing = body_swing * body_swing * (3.0 - 2.0 * body_swing)
-	var follow := clampf((progress - 0.42) / 0.5, 0.0, 1.0)
-	var grip_b := batter_char.to_local(vis_hands)
-	var grip_t := batter_char.to_local(vis_hands + vis_dir * (0.32 if bunt_pose else 0.1))
-	var pose := Poses.batter(side, load, body_swing, follow, grip_b, grip_t, clock, batter_char.style(), relax)
+	var pose := BatterMotion.pose(side, load, ph, hold, clock, batter_char.style(), relax)
+	if swinging:
+		_batter_last = pose
+	elif _recover < 1.0:
+		pose = Poses.blend(_batter_last, pose, smoothstep(0.0, 1.0, _recover))
+	_bunt_ready = move_toward(_bunt_ready, float(bunt_pose), delta / 0.25)
+	var squared := smoothstep(0.0, 1.0, _bunt_ready)
+	if squared > 0.0:
+		BatterMotion.square(pose, side, squared)
+	BatterMotion.grip(pose, side, hold, lerpf(BatterMotion.SPLIT, BatterMotion.BUNT_HAND, squared))
 	if state == State.RESULT and not body_hit.is_empty():
 		Poses.flinch(pose, side, smoothstep(0.0, 0.12, state_time) * (1.0 - smoothstep(0.35, 0.8, state_time)))
 	Poses.dejected(pose, side, gloom)

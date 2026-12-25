@@ -13,11 +13,8 @@ var _im := ImmediateMesh.new()
 func _ready() -> void:
 	mesh = _im
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.vertex_color_use_as_albedo = true
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/trail.gdshader")
 	material_override = m
 
 
@@ -41,6 +38,7 @@ func rebuild(cam: Camera3D) -> void:
 		return
 	var cam_pos := cam.global_position
 	var w := maxf(width, 0.0)
+	var bold := width >= 0.07      # 擊出去的球、特殊球：尾巴留得久一點；一般投球照舊，不擋視線
 	_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	var n := _points.size()
 	for i in n:
@@ -49,11 +47,12 @@ func rebuild(cam: Camera3D) -> void:
 		var to_cam := (cam_pos - p).normalized()
 		var side := tangent.cross(to_cam).normalized()
 		var f := float(i) / float(n - 1)
-		var dist_scale := clampf(cam_pos.distance_to(p) * 0.012, 1.0, 6.0)
-		var half := w * f * dist_scale
-		var c := Color(color.r, color.g, color.b, color.a * f * f)
+		var dist_scale := clampf(cam_pos.distance_to(p) * 0.05, 1.0, 9.0)    # 飛遠了也看得到
+		var half := w * (lerpf(0.3, 1.0, f) if bold else f) * dist_scale * 1.7      # 外圈是光暈，看起來的粗細和以前一樣
+		var c := Color(color.r, color.g, color.b, color.a * (pow(f, 1.2) if bold else f * f))
 		_im.surface_set_color(c)
+		_im.surface_set_uv(Vector2(0.0, f))
 		_im.surface_add_vertex(p - side * half)
-		_im.surface_set_color(c)
+		_im.surface_set_uv(Vector2(1.0, f))
 		_im.surface_add_vertex(p + side * half)
 	_im.surface_end()

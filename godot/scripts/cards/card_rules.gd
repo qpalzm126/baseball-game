@@ -41,7 +41,25 @@ static func card(id: String) -> Dictionary:
 	if _by_id.is_empty():
 		for c: Dictionary in Data.CARDS:
 			_by_id[c["id"]] = c
-	return _by_id.get(id, {})
+	return _by_id.get(id, _custom.get(id, {}))
+
+
+## 自創球員卡（草根傳奇練出來的），由 Roster 讀檔時登記。退休的卡還查得到資料，但不會出現在 all_cards()。
+static var _custom := {}
+
+static func set_custom(cards: Array) -> void:
+	_custom = {}
+	for c: Dictionary in cards:
+		_custom[c["id"]] = c
+
+
+static func is_custom(id: String) -> bool:
+	return _custom.has(id)
+
+
+## 所有能用的卡：內建的加上自創的。
+static func all_cards() -> Array:
+	return Data.CARDS + _custom.values().filter(func(c: Dictionary) -> bool: return not c.get("retired", false))
 
 
 static func is_batter(c: Dictionary) -> bool:
@@ -87,13 +105,17 @@ static func _price(overall: float) -> float:
 
 
 static func cost_of(c: Dictionary) -> int:
+	return maxi(2, _full_cost(c) - int(c.get("discount", 0)))
+
+
+static func _full_cost(c: Dictionary) -> int:
 	if is_batter(c) and is_pitcher(c):
 		return roundi(_price(bat_overall(c)) + _price(pit_overall(c)) * TWO_WAY_EXTRA)
 	return roundi(_price(bat_overall(c) if is_batter(c) else pit_overall(c)))
 
 
 static func rarity_of(c: Dictionary) -> String:
-	var cost := cost_of(c)
+	var cost := _full_cost(c)
 	for r in RARITIES:
 		if cost >= int(r[0]):
 			return r[1]
@@ -215,7 +237,18 @@ static func rating_from_mult(mult: float, per_point := PER_POINT) -> float:
 
 # ---------------------------------------------------------------- 特殊能力
 
-## 打者特殊能力在目前局面的加值（五項）。ctx：risp（得點圈有人）、balls、strikes、behind（落後）。
+## 好幾個特殊能力在目前局面的加值總和。key：bat 或 pit。
+static func boosts(key: String, traits: Array, ctx: Dictionary) -> Array:
+	var sum := [0, 0, 0, 0, 0]
+	for t: String in traits:
+		var b := hitter_boost(t, ctx) if key == "bat" else pitcher_boost(t, ctx)
+		for i in 5:
+			sum[i] += int(b[i])
+	return sum
+
+
+## 打者特殊能力在目前局面的加值（五項）。
+## ctx：risp（得點圈有人）、balls、strikes、behind（落後）、loaded（滿壘）、first_inning、last（最後一局以後）。
 static func hitter_boost(trait_id: String, ctx: Dictionary) -> Array:
 	match trait_id:
 		"clutch":
@@ -230,10 +263,23 @@ static func hitter_boost(trait_id: String, ctx: Dictionary) -> Array:
 		"comeback":
 			if ctx["behind"]:
 				return [10, 10, 0, 0, 0]
+		"loaded":
+			if ctx.get("loaded", false):
+				return [20, 20, 0, 0, 0]
+		"opener":
+			if ctx.get("first_inning", false):
+				return [10, 10, 0, 0, 0]
+		"finale":
+			if ctx.get("last", false):
+				return [12, 12, 0, 0, 0]
+		"patient":
+			if int(ctx["balls"]) > int(ctx["strikes"]):
+				return [12, 0, 0, 0, 0]
 	return [0, 0, 0, 0, 0]
 
 
-## 投手特殊能力在目前局面的加值（五項）。ctx：on（壘上有人）、strikes、last（最後一局以後）、pitches（上場後投了幾球）。
+## 投手特殊能力在目前局面的加值（五項）。ctx：on（壘上有人）、strikes、last（最後一局以後）、pitches（上場後投了幾球）、
+## balls、risp（得點圈有人）、ahead（領先）。
 static func pitcher_boost(trait_id: String, ctx: Dictionary) -> Array:
 	match trait_id:
 		"whiff":
@@ -251,4 +297,13 @@ static func pitcher_boost(trait_id: String, ctx: Dictionary) -> Array:
 		"burst":
 			if int(ctx["pitches"]) < 15:
 				return [12, 0, 0, 0, 0]
+		"ambush":
+			if int(ctx.get("balls", 0)) + int(ctx["strikes"]) == 0:
+				return [12, 12, 0, 0, 0]
+		"wall":
+			if ctx.get("risp", false):
+				return [12, 0, 0, 0, 12]
+		"guard":
+			if ctx.get("ahead", false):
+				return [0, 10, 10, 0, 0]
 	return [0, 0, 0, 0, 0]

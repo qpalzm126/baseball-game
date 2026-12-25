@@ -49,7 +49,10 @@ jobs:
 
       - name: Refresh Chinese font subset
         # Keeps the bundled font in step with any new text in the scripts; the committed copy is the fallback.
-        run: python3 godot/tools/update_cjk_font.py || echo "Font refresh failed, using the committed subset"
+        # fontTools merges the parts into one file, which needs far fewer draw calls.
+        run: |
+          python3 -m pip install --quiet --break-system-packages fonttools && python3 godot/tools/update_cjk_font.py \
+            || echo "Font refresh failed, using the committed subset"
 
       - name: Export to Web
         working-directory: godot

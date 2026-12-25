@@ -1,6 +1,7 @@
 extends Control
 ## 五項能力的雷達圖。可以疊一個比較對象（灰色虛影）。
 
+const Look := preload("res://scripts/game/ui_look.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 
 var backdrop := false          # 畫半透明底（疊在比賽畫面上時用）
@@ -33,10 +34,7 @@ func _draw() -> void:
 	if _stats.is_empty():
 		return
 	if backdrop:
-		var bg := StyleBoxFlat.new()
-		bg.bg_color = Color(0.04, 0.07, 0.12, 0.6)
-		bg.set_corner_radius_all(10)
-		draw_style_box(bg, Rect2(Vector2.ZERO, size))
+		draw_style_box(Look.glass(10.0), Rect2(Vector2.ZERO, size))
 	var line := font_size * 1.3
 	var center := Vector2(size.x * 0.5, size.y * 0.5 + line * 0.35)
 	var radius := minf(size.x * 0.5 - font_size * 3.0, (size.y - line * 2.4) * 0.53)

@@ -1,0 +1,17 @@
+face_a, face_c, hair and the hair_* meshes are derived from three sample models by VRoid Project (pixiv Inc.),
+released under CC0 1.0 (public domain dedication):
+
+  HairSample_Female         face_a; bangs and tails of hair_twin and hair_pony; hair.png layer 0
+  HairSample_Male           face_c; hair_spiky and hair_crop; hair.png layer 1
+  AvatarSample_D_Darkness   hair_bob and hair_straight; hair.png layer 2
+
+The metadata inside each of the three VRM files says licenseName "CC0".
+Source: https://opengameart.org/content/vroid-studio-cc0-models
+
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+
+These are the early (beta) samples. The AvatarSample_A, B and C that ship with VRoid Studio today have different
+terms, which do not allow use in a character creator. Do not use them here.
+
+Changes: recoloured to neutral values, simplified, reshaped to fit under a baseball cap, helmet and
+catcher's mask, cut or lengthened into new hairstyles, cat ears and hair clips removed. See tools/bake_anime.gd.

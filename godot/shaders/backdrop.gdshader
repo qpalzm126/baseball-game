@@ -51,7 +51,13 @@ void fragment() {
 		float pane = step(0.25, fract(cell.x)) * step(0.35, fract(cell.y));
 		float on = step(0.62, hash(floor(cell.x) * 3.1 + floor(cell.y) * 57.3 + f * 9.0));
 		float detail = 1.0 - smoothstep(0.35, 0.9, fwidth(cell.x));
-		wall = mix(wall, wall * 0.86, pane * detail * (1.0 - night));
+		// 每棟樓顏色不同、左邊受光，越高越亮；樓頂有一條收邊
+		float id = floor((deg + f * 0.7) / w);
+		float across = fract((deg + f * 0.7) / w);
+		vec3 tint = mix(vec3(0.86, 0.95, 1.08), vec3(1.12, 1.02, 0.90), hash(id * 2.3 + f * 5.0));
+		wall *= mix(vec3(1.0), tint * mix(1.16, 0.86, smoothstep(0.60, 0.64, across)) * (0.90 + 0.9 * el), 1.0 - night);
+		wall = mix(wall, wall * mix(0.70, 0.80, hash(id + 7.0)), pane * mix(0.45, 1.0, detail) * (1.0 - night));
+		wall = mix(wall, wall * 1.18, smoothstep(top - 0.006, top - 0.004, el) * (1.0 - night));
 		wall += vec3(1.0, 0.78, 0.45) * mix(0.09, pane * on * 0.85, detail) * night;
 		c = mix(c, wall, b);
 		a = max(a, b);

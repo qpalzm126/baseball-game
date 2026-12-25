@@ -11,13 +11,27 @@ extends Node3D
 
 const MODEL := preload("res://assets/characters/player.scn")
 const BODY_SHADER := preload("res://shaders/player_body.gdshader")
+const ANIME_BODY_SHADER := preload("res://shaders/player_body_anime.gdshader")
 const HEAD_SHADER := preload("res://shaders/player_head.gdshader")
 const ATLAS := preload("res://assets/characters/uniform_atlas.png")
 const FOLDS := preload("res://assets/characters/cloth_folds.png")
 const Parts := preload("res://scripts/game/player_parts.gd")
+const Motion := preload("res://scripts/game/secondary_motion.gd")
+const Eyewear := preload("res://scripts/game/eyewear.gd")
 const Look := preload("res://scripts/game/player_look.gd")
 const Poses := preload("res://scripts/game/poses.gd")
+const Avatar := preload("res://scripts/game/avatar.gd")
 const HEAD_SCALE := 1.32
+## 匯入人物的臉和頭髮（tools/bake_anime.gd 烤的）。
+const ANIME := "res://assets/characters/anime/"
+const ANIME_SHADER := preload("res://shaders/anime_head.gdshader")
+const ANIME_FACES := ["face_a", "face_c"]
+const ANIME_HAIRS := {Parts.Hair.BOB: "bob", Parts.Hair.SPIKY: "spiky", Parts.Hair.STRAIGHT: "straight", Parts.Hair.TWIN: "twin", Parts.Hair.PONY: "pony", Parts.Hair.CROP: "crop"}
+## 臉部網格的表情順序是 Fun、Angry、Joy、Sorrow、Close；每種心情各用多少。
+const MOOD_FACES := {Mood.SMILE: [0.6, 0.0, 0.0, 0.0], Mood.FOCUS: [0.0, 0.45, 0.0, 0.0], Mood.HAPPY: [0.0, 0.0, 1.0, 0.0], Mood.SAD: [0.0, 0.0, 0.0, 1.0]}
+const HAIR_LENGTH := 0.30
+const ANIME_DROP := -0.014           # 動漫的下巴比較短，頭放低一點才接得上脖子
+const BLINK_EVERY := 4.3
 ## Head 骨頭到頭中心（骨架靜止姿勢，公尺）。
 const HEAD_CENTER := Vector3(0.0, 1.727, -0.0085)
 
@@ -25,8 +39,14 @@ enum Mood { SMILE, FOCUS, HAPPY, SAD }
 
 ## 手腕到掌心的距離：pose 給的手部目標是掌心（握棒、持球的位置）。
 const PALM := 0.075
+## 握棒時，握把離手腕多遠（沿著手指）、離手骨多深（往手心），都是手掌長度的幾倍；手指最多順著握把斜多少。
+const GRIP_LENGTH := 0.80
+const GRIP_DEPTH := 0.26
+const GRIP_SLANT := 0.35
 ## 手臂伸不到目標時，最多把手臂拉長這個比例，避免手離開球棒。
 const MAX_ARM_STRETCH := 1.12
+## 匯入的模型手臂長短不一，可以拉長多一點。
+const MAX_AVATAR_STRETCH := 1.4
 ## 聳肩：手伸不到時，鎖骨最多把肩膀往目標方向帶多遠（公尺）。
 const MAX_SHRUG := 0.06
 
@@ -40,6 +60,7 @@ const FINGERS := ["index", "middle", "ring", "pinky"]
 var kind := "batter"
 var colors := {}
 var number := ""
+var card := {}               # 指定這是哪張球員卡；空的就照背號查 Look.cast
 var hand_pos := {"l": Vector3.ZERO, "r": Vector3.ZERO}   # 世界座標，給投手持球用
 
 ## 頭和眼睛跟著這個世界座標的點，null 就照 pose 給的方向。
@@ -54,6 +75,10 @@ var _kb := Basis()          # 骨架空間 → 角色本地空間
 var _kbi := Basis()
 var _k := Transform3D()
 var _parent: PackedInt32Array
+var _outer: PackedInt32Array        # Skeleton3D 裡真正的父骨頭（匯入的模型會補幾根虛擬骨頭，那時跟 _parent 不同）
+var _order: PackedInt32Array        # 父骨頭一定排在前面的順序
+var _norm := Transform3D()          # 骨架空間 → 標準空間（公尺、面向 +Z、腳底 y = 0）；內建模型本來就是
+var _grip := {"l": Vector3.UP, "r": Vector3.UP}   # 手骨的本地座標裡，手指的方向
 var _rest: Array[Transform3D] = []    # 本地靜止姿勢
 var _rg: Array[Transform3D] = []      # 骨架空間的靜止姿勢
 var _local: Array[Transform3D] = []   # 沒被驅動的骨頭（手指）用的本地姿勢
@@ -64,11 +89,31 @@ var _rf := {}               # 被驅動的骨頭在靜止姿勢下的參考座�
 var _len := {}
 var _head: MeshInstance3D
 var _head_mat: ShaderMaterial
+var _face: MeshInstance3D            # 動漫臉，匯入的人物才有
+var _hair: MeshInstance3D
+var _glasses: MeshInstance3D
+var _hair_tip := Vector3.INF         # 髮尾現在的位置和速度（世界座標）
+var _hair_speed := Vector3.ZERO
+var _hair_root := Vector3.ZERO
+var _hair_usec := 0
+var _anime_mat: ShaderMaterial
+var _blink := 0.0
+var blinks := true           # 拍照時關掉，才不會剛好閉眼
 var _body_mat: ShaderMaterial
 var _look := {}
 var _mood := Mood.SMILE
 var _flap := -1
 var _mitts := {}
+var _motion: Motion          # 匯入模型的頭髮和裙子，內建的模型是 null
+var sway_dt := -1.0         # 測試用：每次 apply_pose 算過了幾秒，負的是看時鐘
+var _model: Node3D
+var _rigs := {}             # 換過的模型留著：路徑（"" 是內建的）→ RIG 各變數的值
+var _rig := ""
+var _cast := {}             # 現在扮演的球員卡，空的是對手球員
+var _layers := 0
+
+## 換模型時要一起換的變數。
+const RIG := ["_model", "_sk", "_kb", "_kbi", "_k", "_parent", "_outer", "_order", "_norm", "_grip", "_rest", "_rg", "_local", "_g", "_done", "_bone", "_rf", "_len", "_mitts", "_motion"]
 
 
 ## kind = "batter"（頭盔、打擊手套）、"pitcher"（球帽、手套，野手也用這個）或 "catcher"（護具），"umpire" 是裁判（沒有手套和背號）。
@@ -78,6 +123,7 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 	var model: Node3D = MODEL.instantiate()
 	model.rotation.y = PI      # 模型面向 +Z，轉成面向 -Z
 	add_child(model)
+	_model = model
 	_sk = model.find_children("*", "Skeleton3D", true, false)[0]
 	var t := Transform3D()
 	var n: Node = _sk
@@ -94,24 +140,27 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 	if kind == "pitcher" or kind == "catcher":
 		for s: String in ["l", "r"]:
 			_mitts[s] = _add_mitt(s)
+	_curl_fingers(1.0 if kind == "batter" else 0.55)
 	set_number(p_number)
 	set_mood(Mood.FOCUS)
-	_curl_fingers(1.0 if kind == "batter" else 0.55)
 
 
 ## 換背號就是換人：長相與體型跟著變。
 func set_number(n: String) -> void:
-	if number == n and not _look.is_empty():
+	var cast: Dictionary = card if not card.is_empty() else Look.cast.get([colors.get("word", 0), int(n)], {})
+	if number == n and not _look.is_empty() and cast == _cast:
 		return
 	number = n
+	_cast = cast
 	cut_pose()
-	_look = Look.of(str(colors.get("word", 0)), int(n))
+	_look = Look.of(str(colors.get("word", 0)), int(n)) if cast.is_empty() else Look.of_card(cast)
 	scale = Vector3.ONE * float(_look["height"])
 	var d := int(n)
 	_body_mat.set_shader_parameter("digits", Vector2(d / 10 if d >= 10 else -1, d % 10))
 	if kind == "umpire":
 		_look["sleeves"] = Vector2.ZERO
 		_look["long_pants"] = true
+	_body_mat.shader = ANIME_BODY_SHADER if _look.get("anime", false) else BODY_SHADER
 	_body_mat.set_shader_parameter("skin", _look["skin"])
 	_body_mat.set_shader_parameter("bulk", _look["bulk"])
 	_body_mat.set_shader_parameter("sleeves", _look["sleeves"])
@@ -126,6 +175,179 @@ func set_number(n: String) -> void:
 	_refresh_head()
 	for s: String in _mitts:
 		(_mitts[s].get_child(0) as MeshInstance3D).mesh = Parts.glove(kind == "catcher", _look["leather"])
+	_wear(str(cast.get("model", "")))
+
+
+## 換上匯入的 3D 模型，path 是空字串就換回內建的。讀不出來也用內建的。
+func _wear(path: String) -> void:
+	if path != "" and Avatar.load_file(path).has("error"):
+		path = ""
+	if path != "":
+		scale = Vector3.ONE        # 模型已經照腿長縮放過了
+	if path == _rig:
+		return
+	_stash()
+	_model.visible = false
+	_rig = path
+	if _rigs.has(path):
+		for v: String in RIG:
+			set(v, _rigs[path][v])
+		_model.visible = true
+	else:
+		_build_avatar(Avatar.load_file(path))
+	for s: String in _mitts:
+		(_mitts[s].get_child(0) as MeshInstance3D).mesh = Parts.glove(kind == "catcher", _look["leather"])
+
+
+func _stash() -> void:
+	var keep := {}
+	for v: String in RIG:
+		keep[v] = get(v)
+	_rigs[_rig] = keep
+
+
+func _build_avatar(a: Dictionary) -> void:
+	# 陣列和字典要換成新的，不能清空：舊的還存在 _rigs 裡
+	_rest = []
+	_rg = []
+	_local = []
+	_g = []
+	_parent = PackedInt32Array()
+	_outer = PackedInt32Array()
+	_order = PackedInt32Array()
+	_done = PackedByteArray()
+	_bone = {}
+	_rf = {}
+	_len = {}
+	_mitts = {}
+	_grip = {}
+	_model = Node3D.new()
+	add_child(_model)
+	var inner: Node = (a["scene"] as PackedScene).instantiate()
+	_model.add_child(inner)
+	_k = Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
+	_kb = _k.basis
+	_kbi = _kb.inverse()
+	_norm = a["norm"]
+	_model.transform = _k * (a["place"] as Transform3D)
+	_sk = inner as Skeleton3D
+	for s: Skeleton3D in inner.find_children("*", "Skeleton3D", true, false):
+		if s.find_bone(a["bones"]["pelvis"]) >= 0 and s.find_bone(a["bones"]["Head"]) >= 0:
+			_sk = s
+	_read_avatar(a["bones"])
+	_motion = Motion.new()
+	_motion.setup(a["motion"], _sk, _rest, _parent, _bone.values(), _norm.basis.get_scale().x)
+	if _motion.is_empty():
+		_motion = null
+	if kind == "pitcher" or kind == "catcher":
+		for s: String in ["l", "r"]:
+			_mitts[s] = _add_mitt(s)
+	_curl_avatar(1.0 if kind == "batter" else 0.55)
+	if _layers != 0:
+		set_layers(_layers)
+
+
+## 匯入模型的骨架資料。少了的骨頭用鄰近的代替，或補一根虛擬的。
+func _read_avatar(names: Dictionary) -> void:
+	for i in _sk.get_bone_count():
+		_parent.append(_sk.get_bone_parent(i))
+		_rest.append(_sk.get_bone_rest(i))
+	_outer = _parent.duplicate()
+	_sort_bones()
+	_rg.resize(_parent.size())
+	for i in _order:
+		_rg[i] = (_norm if _parent[i] < 0 else _rg[_parent[i]]) * _rest[i]
+	for alias: String in names:
+		_bone[alias] = _sk.find_bone(names[alias])
+	for pair: Array in [["spine_02", "spine_01"], ["spine_03", "spine_02"], ["neck_01", "Head"]]:
+		if not _bone.has(pair[0]):
+			_bone[pair[0]] = _bone[pair[1]]
+	for s: String in ["l", "r"]:
+		var arm: int = _bone["upperarm_" + s]
+		if not _bone.has("clavicle_" + s):
+			var chest := _parent[arm]
+			var mid := (_rg[_bone["upperarm_l"]].origin + _rg[_bone["upperarm_r"]].origin) * 0.5
+			_add_virtual("clavicle_" + s, chest, Transform3D(_rg[chest].basis, mid.lerp(_rg[arm].origin, 0.25)))
+			_parent[arm] = _bone["clavicle_" + s]
+			_rest[arm] = _rg[_parent[arm]].affine_inverse() * _rg[arm]
+		if not _bone.has("ball_" + s):
+			var foot := _rg[_bone["foot_" + s]]
+			_add_virtual("ball_" + s, _bone["foot_" + s], Transform3D(foot.basis, Vector3(foot.origin.x, 0.015, foot.origin.z + 0.13)))
+	_sort_bones()
+	_local = _rest.duplicate()
+	_g.resize(_parent.size())
+	_done.resize(_parent.size())
+	_init_limbs(false)
+	for s: String in ["l", "r"]:
+		var hand: int = _bone["hand_" + s]
+		var tip: String = "middle_01_" + s if _bone.has("middle_01_" + s) else ""
+		var d := _dir("hand_" + s, tip) if tip != "" else _dir("lowerarm_" + s, "hand_" + s)
+		_grip[s] = (_rg[hand].basis.inverse() * d).normalized()
+
+
+## 重算 _order：父骨頭排在子骨頭前面。
+func _sort_bones() -> void:
+	_order = PackedInt32Array()
+	var added := {}
+	while _order.size() < _parent.size():
+		for i in _parent.size():
+			if not added.has(i) and (_parent[i] < 0 or added.has(_parent[i])):
+				added[i] = true
+				_order.append(i)
+
+
+func _add_virtual(alias: String, parent: int, at: Transform3D) -> void:
+	_bone[alias] = _parent.size()
+	_parent.append(parent)
+	_outer.append(-2)
+	_rg.append(at)
+	_rest.append(_rg[parent].affine_inverse() * at)
+
+
+## 匯入模型的手指：每根骨頭的軸向都不一樣，用「往掌心彎」的方向算出轉軸。
+func _curl_avatar(amount: float) -> void:
+	for s: String in ["l", "r"]:
+		for f: String in FINGERS:
+			for j in 3:
+				var name := "%s_0%d_%s" % [f, j + 1, s]
+				if not _bone.has(name):
+					continue
+				var i: int = _bone[name]
+				var axis := (_rg[_bone["hand_" + s]].basis * (_grip[s] as Vector3)).normalized().cross(Vector3.DOWN)
+				if axis.length() < 0.1:
+					continue
+				var ang: float = [1.25, 1.45, 0.9][j] * amount
+				_local[i] = _rest[i] * Transform3D(Basis((_rg[i].basis.inverse() * axis).normalized(), ang), Vector3.ZERO)
+		# 拇指：從握把前面繞過去，扣在手指上。VRM 0.x 和 1.0 的拇指骨頭名字不同，有幾節就轉幾節
+		var thumb: Array[int] = []
+		for j in 4:
+			if _bone.has("thumb_0%d_%s" % [j + 1, s]):
+				thumb.append(_bone["thumb_0%d_%s" % [j + 1, s]])
+		var f := (_rg[_bone["hand_" + s]].basis * (_grip[s] as Vector3)).normalized()
+		var bend := Quaternion.IDENTITY
+		var d := Vector3.ZERO
+		for j in thumb.size():
+			var i := thumb[j]
+			if j + 1 < thumb.size():
+				d = (_rg[thumb[j + 1]].origin - _rg[i].origin).normalized()
+			if d == Vector3.ZERO:
+				break
+			var aim: Vector3 = [Vector3(0.6, 0.75, 0.3), Vector3(0.95, 0.3, 0.0), Vector3(0.9, -0.3, -0.2)][mini(j, 2)]
+			var to := (f * aim.x + Vector3.DOWN * aim.y + Vector3.BACK * aim.z).normalized()
+			var next := Quaternion.IDENTITY.slerp(Quaternion(d, to), amount)
+			_local[i] = Transform3D(Basis(bend) * _rg[_parent[i]].basis, Vector3.ZERO).affine_inverse() * Transform3D(Basis(next) * _rg[i].basis, Vector3.ZERO)
+			_local[i].origin = _rest[i].origin
+			bend = next
+
+
+## 頭的位置（世界座標），拍照取景用。
+func head_at() -> Vector3:
+	return global_transform * _to_char(_pos("Head"))
+
+
+## 拍卡片時的表情。
+func card_mood() -> Mood:
+	return [Mood.SMILE, Mood.FOCUS, Mood.HAPPY][int(_look.get("mood", 0))]
 
 
 func set_mood(mood: Mood) -> void:
@@ -133,6 +355,7 @@ func set_mood(mood: Mood) -> void:
 		return
 	_mood = mood
 	_head_mat.set_shader_parameter("mood", float(mood))
+	_show_mood()
 
 
 ## 這場比賽弄髒的球衣：[隊伍, 背號] → 0–1。換到別的位置還是髒的，新比賽開始時清空。
@@ -157,6 +380,7 @@ func style() -> Dictionary:
 
 ## 把角色所有看得到的東西放到指定的渲染圖層（鏡頭用 cull_mask 決定要不要畫）。
 func set_layers(layers: int) -> void:
+	_layers = layers
 	for v in find_children("*", "VisualInstance3D", true, false):
 		(v as VisualInstance3D).layers = layers
 
@@ -185,14 +409,24 @@ func _read_rest() -> void:
 		_rest[i] = _sk.get_bone_rest(i)
 		_rg[i] = _rest[i] if _parent[i] < 0 else _rg[_parent[i]] * _rest[i]
 		_local[i] = _rest[i]
+		_order.append(i)
+	_outer = _parent.duplicate()
+	_init_limbs(true)
+
+
+func _init_limbs(toe_tip: bool) -> void:
 	# 靜止姿勢是 T-pose、面向 +Z：膝蓋往前（+Z）突出、手肘往後（-Z）突出。
 	for s: String in ["l", "r"]:
 		_init_hinge("upperarm_" + s, "lowerarm_" + s, "hand_" + s, Vector3(0, 0, -1))
 		_init_hinge("thigh_" + s, "calf_" + s, "foot_" + s, Vector3(0, 0, 1))
 		_rf["foot_" + s] = _frame(_dir("foot_" + s, "ball_" + s), Vector3.UP)
-		_rf["ball_" + s] = _frame(_dir("ball_" + s, "ball_leaf_" + s), Vector3.UP)
+		_rf["ball_" + s] = _frame(_dir("ball_" + s, "ball_leaf_" + s) if toe_tip else Vector3.BACK, Vector3.UP)
 		_rf["clavicle_" + s] = _frame(_dir("clavicle_" + s, "upperarm_" + s), Vector3.UP)
 		_len["clavicle_" + s] = _dist("clavicle_" + s, "upperarm_" + s)
+		# 手：y 軸是手指的方向，z 軸是拇指那一側（握棒時對準棒頭）
+		var knuckle: bool = _bone.has("middle_01_" + s)
+		_rf["hand_" + s] = _frame(_dir("hand_" + s, "middle_01_" + s) if knuckle else _dir("lowerarm_" + s, "hand_" + s), Vector3.BACK)
+		_len["hand_" + s] = _dist("hand_" + s, "middle_01_" + s) if knuckle else 0.1
 
 
 func _init_hinge(a: String, b: String, c: String, bend: Vector3) -> void:
@@ -235,15 +469,67 @@ func _aim(name: String, d: Vector3, r: Vector3) -> Basis:
 ## 用指定的方向擺放骨頭；位置預設接在父骨頭上，給了 origin 就用 origin（會拉長骨頭）。
 func _place(name: String, basis: Basis, origin = null) -> void:
 	var i: int = _bone[name]
+	if origin == null:
+		_settle(_parent[i])
 	var o: Vector3 = origin if origin != null else _g[_parent[i]] * _rest[i].origin
 	_g[i] = Transform3D(basis, o)
 	_done[i] = 1
 
 
 func _follow(name: String) -> void:
-	var i: int = _bone[name]
-	_g[i] = _g[_parent[i]] * _local[i]
+	_settle(_bone[name])
+
+
+## 這根骨頭還沒擺過就照靜止姿勢接在父骨頭上（父骨頭沒擺過也一起補）。
+func _settle(i: int) -> void:
+	if i < 0 or _done[i]:
+		return
+	_settle(_parent[i])
+	_g[i] = (_norm if _parent[i] < 0 else _g[_parent[i]]) * _local[i]
 	_done[i] = 1
+
+
+## 動漫髮型的髮尾：一個掛在後腦勺下面、有慣性的點，著色器照它的位置把頭髮彎過去。
+func _swing_hair(head: Basis) -> void:
+	var usec := Time.get_ticks_usec()
+	var dt := sway_dt if sway_dt >= 0.0 else (usec - _hair_usec) * 0.000001 * Engine.time_scale
+	_hair_usec = usec
+	var world := (global_basis if is_inside_tree() else basis).orthonormalized() * head
+	var root := head_center()
+	# 頭低下或歪的時候，頭髮還是大致往下垂
+	var rest := (Vector3.DOWN * 0.6 - world.y * 0.4).normalized() * HAIR_LENGTH
+	var moved := root - _hair_root
+	_hair_root = root
+	if _hair_tip == Vector3.INF or dt > 0.5 or moved.length() > 0.6:
+		_hair_tip = root + rest
+		_hair_speed = Vector3.ZERO
+	else:
+		_hair_tip += moved * 0.35
+		for k in clampi(ceili(dt * 60.0), 1, 3):
+			var h := minf(dt, 0.05) / clampi(ceili(dt * 60.0), 1, 3)
+			_hair_speed += ((root + rest - _hair_tip) * 130.0 - _hair_speed * 9.0) * h
+			_hair_tip += _hair_speed * h
+	var off := world.inverse() * (_hair_tip - root) + Vector3(0, HAIR_LENGTH, 0)
+	off = off.limit_length(0.17)
+	off.z = maxf(off.z, -0.03)          # 往前會穿過脖子
+	_anime_mat.set_shader_parameter("sway", off)
+
+
+## 匯入模型的頭髮、裙子和輔助骨頭：照順序從根部往末端擺。
+func _settle_loose() -> void:
+	for alias: String in _bone:
+		_settle(_bone[alias])
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var eye: Variant = cam.global_position if cam else null
+	_motion.begin((global_transform if is_inside_tree() else transform) * _k, _g, eye, sway_dt)
+	for i in _order:
+		if not _done[i]:
+			if _motion.has(i):
+				_g[i] = _motion.settle(i, (_norm if _parent[i] < 0 else _g[_parent[i]]) * _local[i], _g)
+				_done[i] = 1
+			else:
+				_settle(i)
+	_motion.finish()
 
 
 func _pos(name: String) -> Vector3:
@@ -280,8 +566,9 @@ func _curl_fingers(amount: float) -> void:
 ## tag：動作的名字，換動作時會自動銜接；mix：銜接幾秒
 ## pelvis: Vector3、pelvis_yaw、pelvis_pitch（往前趴是正的）、chest_yaw、chest_tilt、chest_roll、head_yaw、head_pitch: float
 ## hand_l / hand_r：掌心位置；foot_l / foot_r：腳踝在地面的投影（腳離地時 y > 0）
-## 可選：heel_l / heel_r（腳跟抬起高度）、toe_l / toe_r（腳尖方向）、elbow_l / elbow_r（手肘大致朝向的點）、glove_hand
+## 可選：bat_dir（握著球棒，棒頭的方向；有給的時候手掌會轉成包住握把，hand_l / hand_r 是握把上的點）、heel_l / heel_r（腳跟抬起高度）、toe_l / toe_r（腳尖方向）、elbow_l / elbow_r（手肘大致朝向的點）、glove_hand
 func apply_pose(wanted: Dictionary) -> void:
+	_blink_now()
 	var pose := _look_around(_blend_in(wanted))
 	_done.fill(0)
 	var pb := Basis(Vector3.UP, float(pose.get("pelvis_yaw", 0.0))) * Basis(Vector3.RIGHT, -float(pose.get("pelvis_pitch", 0.0)))
@@ -292,7 +579,8 @@ func apply_pose(wanted: Dictionary) -> void:
 	var hbs := _skel_basis(hb)
 	var fwd := pb * Vector3(0, 0, -1)
 
-	_follow("root")
+	if _bone.has("root"):
+		_follow("root")
 	# 舊角色的 pelvis 點在兩個髖關節中點上方 6 公分
 	var hip_mid_rest := (_rg[_bone["thigh_l"]].origin + _rg[_bone["thigh_r"]].origin) * 0.5
 	var pelvis_i: int = _bone["pelvis"]
@@ -343,7 +631,10 @@ func apply_pose(wanted: Dictionary) -> void:
 		var target: Vector3 = pose["hand_" + s]
 		var l1: float = _len["upperarm_" + s]
 		var l2: float = _len["lowerarm_" + s]
-		var wrist := target - (target - shoulder).normalized() * PALM
+		var pole: Vector3 = pose.get("elbow_" + s, shoulder + cb * Vector3(sgn * 0.3, -0.5, 0.25))
+		var hold: Vector3 = pose.get("bat_dir", Vector3.ZERO)
+		var fist := _fist(s, shoulder, target, hold, pole)
+		var wrist := target - (target - shoulder).normalized() * PALM if hold == Vector3.ZERO else fist.origin
 		# 伸不到：先聳肩把肩膀往目標帶，再不夠就把手臂稍微拉長
 		var excess := shoulder.distance_to(wrist) - (l1 + l2 - 0.005)
 		if excess > 0.0:
@@ -351,32 +642,87 @@ func apply_pose(wanted: Dictionary) -> void:
 			var moved := _to_skel(shoulder + (wrist - shoulder).normalized() * minf(excess, MAX_SHRUG))
 			_place(clav, _aim(clav, moved - c, Vector3.UP))
 			shoulder = _to_char(_g[_bone[clav]] * _rest[_bone["upperarm_" + s]].origin)
-		var stretch := clampf(shoulder.distance_to(wrist) / (l1 + l2 - 0.005), 1.0, MAX_ARM_STRETCH)
+			if hold != Vector3.ZERO:
+				fist = _fist(s, shoulder, target, hold, pole)
+				wrist = fist.origin
+		var stretch := clampf(shoulder.distance_to(wrist) / (l1 + l2 - 0.005), 1.0, MAX_ARM_STRETCH if _rig == "" else MAX_AVATAR_STRETCH)
 		l1 *= stretch
 		l2 *= stretch
-		var pole: Vector3 = pose.get("elbow_" + s, shoulder + cb * Vector3(sgn * 0.3, -0.5, 0.25))
 		var elbow := _ik(shoulder, wrist, l1, l2, pole)
 		wrist = _reach(shoulder, wrist, l1 + l2)
 		_limb("upperarm_" + s, "lowerarm_" + s, _to_skel(shoulder), _to_skel(elbow), _to_skel(wrist), _to_skel(pole), true)
 		var hand_i: int = _bone["hand_" + s]
-		_place("hand_" + s, _g[_bone["lowerarm_" + s]].basis * _rest[hand_i].basis, _to_skel(wrist))
+		var natural := _g[_bone["lowerarm_" + s]].basis * _rest[hand_i].basis
+		if hold == Vector3.ZERO:
+			_place("hand_" + s, natural, _to_skel(wrist))
+		else:
+			_grab(s, _kbi * fist.basis * (_rf["hand_" + s] as Basis).inverse() * _rg[hand_i].basis, natural, _to_skel(wrist))
 		var h := _g[_bone["hand_" + s]]
-		hand_pos[s] = to_global(_to_char(h.origin + h.basis.y.normalized() * PALM))
+		if hold != Vector3.ZERO:       # 真正握住的點，握把從這裡穿過去
+			var grip := _kb * h.basis * _rg[hand_i].basis.inverse() * (_rf["hand_" + s] as Basis)
+			hand_pos[s] = to_global(_to_char(h.origin) + (grip.y.normalized() * GRIP_LENGTH - grip.x.normalized() * GRIP_DEPTH * sgn) * float(_len["hand_" + s]))
+			continue
+		hand_pos[s] = to_global(_to_char(h.origin + (h.basis * (_grip[s] as Vector3)).normalized() * PALM))
 
-	for i in _g.size():
-		if not _done[i]:
-			var p := _parent[i]
-			_g[i] = _local[i] if p < 0 else _g[p] * _local[i]
-	for i in _g.size():
-		var p := _parent[i]
-		var l := _g[i] if p < 0 else _g[p].affine_inverse() * _g[i]
+	if _motion:
+		_settle_loose()
+	for i in _order:
+		_settle(i)
+	for i in _order:
+		var p := _outer[i]
+		if p == -2:
+			continue           # 虛擬骨頭
+		var l := (_norm if p < 0 else _g[p]).affine_inverse() * _g[i]
 		_sk.set_bone_pose_position(i, l.origin)
 		_sk.set_bone_pose_rotation(i, l.basis.get_rotation_quaternion())
+
+	if _hair != null and _hair.visible and _rig == "":
+		_swing_hair(hb)
 
 	if not _mitts.is_empty():
 		var glove: String = pose.get("glove_hand", "")
 		for s: String in _mitts:
 			_mitts[s].visible = s == glove
+
+
+## 握住球棒的手：basis 是手的方向（y 手指、z 拇指側），origin 是手腕。
+## 手指跟握把垂直，再順著前臂的方向稍微斜一點；手腕要在哪裡看手肘，手肘又看手腕，所以多算幾次。
+func _fist(s: String, shoulder: Vector3, at: Vector3, axis: Vector3, pole: Vector3) -> Transform3D:
+	if axis == Vector3.ZERO:
+		return Transform3D()
+	var palm := 1.0 if s == "l" else -1.0       # 手心在 x 軸的哪一邊
+	var out := Transform3D()
+	var d := at - shoulder
+	for k in 4:
+		d = d.normalized()
+		var along := d.dot(axis)
+		var y := (d - axis * along).normalized() + axis * clampf(along, -GRIP_SLANT, GRIP_SLANT)
+		out.basis = _frame(y, axis)
+		out.origin = at - (out.basis.y * GRIP_LENGTH + out.basis.x * palm * GRIP_DEPTH) * _len["hand_" + s]
+		d = at - _ik(shoulder, out.origin, _len["upperarm_" + s], _len["lowerarm_" + s], pole)
+	return out
+
+
+## 把手轉到握棒的方向。前臂跟著轉一半，手腕才不會像擰毛巾。
+func _grab(s: String, hand: Basis, natural: Basis, wrist: Vector3) -> void:
+	var i: int = _bone["lowerarm_" + s]
+	var axis := (wrist - _g[i].origin).normalized()
+	var a := natural.x - axis * natural.x.dot(axis)
+	var b := hand.x - axis * hand.x.dot(axis)
+	if a.length() > 0.01 and b.length() > 0.01:
+		_g[i].basis = Basis(axis, a.signed_angle_to(b, axis) * 0.5) * _g[i].basis
+	_place("hand_" + s, hand, wrist)
+
+
+## 手跟前臂的夾角（度），測試用。
+func wrist_bend(s: String) -> float:
+	var hand := _g[_bone["hand_" + s]].basis * _rg[_bone["hand_" + s]].basis.inverse() * (_rf["hand_" + s] as Basis)
+	return rad_to_deg(hand.y.angle_to(_pos("hand_" + s) - _pos("lowerarm_" + s)))
+
+
+func head_center() -> Vector3:
+	var i: int = _bone["Head"]
+	return to_global(_to_char(_g[i] * (_rg[i].affine_inverse() * HEAD_CENTER)))
 
 
 func _blend_in(pose: Dictionary) -> Dictionary:
@@ -396,6 +742,9 @@ func _blend_in(pose: Dictionary) -> Dictionary:
 func cut_pose() -> void:
 	_shown = {}
 	_mix = 1.0
+	_hair_tip = Vector3.INF
+	if _motion:
+		_motion.restart()
 
 
 func _look_around(pose: Dictionary) -> Dictionary:
@@ -504,20 +853,79 @@ func _add_head() -> void:
 
 func _refresh_head() -> void:
 	var hat: int = {"batter": Parts.Hat.HELMET, "catcher": Parts.Hat.CATCHER}.get(kind, Parts.Hat.CAP)
-	_head.mesh = Parts.head(hat, _look["hair"], _flap)
+	var anime: bool = _look.get("anime", false)
+	_head.mesh = Parts.head(hat, _look["hair"], _flap, anime)
+	_head.position.y = ANIME_DROP if anime else 0.0
+	if anime and _face == null:
+		_anime_mat = ShaderMaterial.new()
+		_anime_mat.shader = ANIME_SHADER
+		_anime_mat.set_shader_parameter("strands", load(ANIME + "hair.png"))
+		_face = _add_anime_part()
+		_hair = _add_anime_part()
+		_glasses = _add_anime_part()
+		_glasses.material_override = Eyewear.material()
+	if _face == null:
+		return
+	_face.visible = anime
+	_hair.visible = anime
+	_glasses.visible = anime
+	if not anime:
+		return
+	var face: String = ANIME_FACES[_look["face"]]
+	_face.mesh = load(ANIME + face + ".res")
+	_hair.mesh = load(ANIME + "hair_%s_%s.res" % [ANIME_HAIRS[_look["hair"]], ["cap", "helmet", "catcher"][hat]])
+	_anime_mat.set_shader_parameter("face", load(ANIME + face + ".png"))
+	for key: String in ["skin", "hair_color", "eye_color"]:
+		_anime_mat.set_shader_parameter(key.trim_suffix("_color") if key == "hair_color" else key, _look[key])
+	for key: String in ["eye_size", "eye_tilt", "brow_tilt", "jaw", "blush", "mark"]:
+		_anime_mat.set_shader_parameter(key, _look.get(key, 0))
+	_anime_mat.set_shader_parameter("brow_drop", [0.021, 0.009][_look["face"]])
+	_anime_mat.set_shader_parameter("tip", _look.get("tip", Color.TRANSPARENT))
+	_glasses.mesh = Eyewear.mesh(_look.get("glasses", Eyewear.Kind.NONE))
+	_show_mood()
+
+
+func _add_anime_part() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.material_override = _anime_mat
+	mi.layers = _head.layers
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF     # 帽子和身體的影子就夠了
+	mi.position.y = ANIME_DROP
+	_head.get_parent().add_child(mi)
+	return mi
+
+
+func _show_mood() -> void:
+	if _face == null or _face.mesh == null:
+		return
+	for i in 4:
+		_face.set_blend_shape_value(i, MOOD_FACES[_mood][i])
+	_face.set_blend_shape_value(4, _blink)
+
+
+## 偶爾眨眼。笑到瞇眼的時候不用。
+func _blink_now() -> void:
+	if not blinks or _face == null or not _face.is_visible_in_tree():
+		return
+	var t := fposmod(Time.get_ticks_msec() * 0.001 + float(_look["blink"]) * BLINK_EVERY, BLINK_EVERY)
+	var b := 0.0 if _mood == Mood.HAPPY else snappedf(1.0 - clampf(absf(t - 0.09) / 0.09, 0.0, 1.0), 0.25)
+	if b != _blink:
+		_blink = b
+		_face.set_blend_shape_value(4, b)
 
 
 func _add_mitt(side: String) -> Node3D:
 	var ba := BoneAttachment3D.new()
-	ba.bone_name = "hand_" + side
+	ba.bone_name = _sk.get_bone_name(_bone["hand_" + side])
 	_sk.add_child(ba)
 	var mitt := Node3D.new()
 	ba.add_child(mitt)
 	# 手骨的本地 y 軸沿著手指、+z 是拇指那側；手套網格的 +X 是手掌朝的方向
-	var palm: Vector3 = _rg[_bone["hand_" + side]].basis.inverse() * Vector3.DOWN
-	var y := Vector3.UP
+	var rest: Basis = _rg[_bone["hand_" + side]].basis
+	var palm: Vector3 = (rest.inverse() * Vector3.DOWN).normalized()
+	var y: Vector3 = _grip[side]
 	var x := (palm - y * palm.dot(y)).normalized()
-	mitt.transform.basis = Basis(x, y, x.cross(y))
+	mitt.transform.basis = Basis(x, y, x.cross(y)).scaled(Vector3.ONE / rest.get_scale().x)
 	var mi := MeshInstance3D.new()
 	mi.material_override = _leather()
 	mitt.add_child(mi)

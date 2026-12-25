@@ -55,6 +55,7 @@ void fragment() {
 		c = mix(vec3(0.24, 0.26, 0.30), vec3(0.05, 0.08, 0.12), frame);
 		glow = vec3(1.0, 0.80, 0.48) * frame * on * mix(0.08, 0.75, night);
 	}
+	NORMAL = normalize(mix(NORMAL, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.35));   // 背光的看台也有一點天光
 	ALBEDO = c;
 	EMISSION = glow;
 	ROUGHNESS = 0.85;

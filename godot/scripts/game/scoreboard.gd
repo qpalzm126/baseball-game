@@ -5,10 +5,11 @@ extends Node3D
 const WIDTH := 34.0
 const HEIGHT := 12.75
 const PIXELS := Vector2i(1024, 384)
+const ScreenShader := preload("res://shaders/scoreboard.gdshader")
 
 var _view: SubViewport
 var _face: Face
-var _screen: StandardMaterial3D
+var _screen: ShaderMaterial
 var _flash_left := 0.0
 
 
@@ -89,10 +90,22 @@ func _ready() -> void:
 		var leg := BoxMesh.new()
 		leg.size = Vector3(1.4, 18.0, 1.0)
 		_part(leg, frame, Vector3(x, -HEIGHT * 0.5 - 8.0, -1.0))
-	_screen = StandardMaterial3D.new()
-	_screen.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_screen.disable_fog = true
-	_screen.albedo_texture = _view.get_texture()
+	# 外框的亮邊、頂上的燈和兩側的音響
+	var trim := StandardMaterial3D.new()
+	trim.albedo_color = Color(0.16, 0.36, 0.78)
+	trim.emission_enabled = true
+	trim.emission = Color(0.05, 0.14, 0.36)
+	var rail := BoxMesh.new()
+	rail.size = Vector3(WIDTH + 2.4, 0.5, 1.8)
+	for y: float in [-1.0, 1.0]:
+		_part(rail, trim, Vector3(0.0, y * (HEIGHT * 0.5 + 0.95), -0.8))
+	var speaker := BoxMesh.new()
+	speaker.size = Vector3(2.4, HEIGHT - 1.0, 1.6)
+	for x: float in [-1.0, 1.0]:
+		_part(speaker, frame, Vector3(x * (WIDTH * 0.5 + 2.3), 0.0, -0.9))
+	_screen = ShaderMaterial.new()
+	_screen.shader = ScreenShader
+	_screen.set_shader_parameter("face", _view.get_texture())
 	var quad := QuadMesh.new()
 	quad.size = Vector2(WIDTH, HEIGHT)
 	_part(quad, _screen, Vector3.ZERO)
