@@ -137,9 +137,11 @@ func _shoot(card: Dictionary) -> void:
 			look = Vector3(0.0, 1.4, 0.0)
 		# 燈光是照著背影打的：整個人轉過來，鏡頭留在有光的那一側
 		_stage.rotation.y = PI
-		from = Vector3(-from.x, from.y, -from.z)
+		from = Vector3(-from.x, from.y, -from.z) * (0.70 if batter else 0.57)       # 近一點，看得清楚臉
+		look.y += 0.10
 		look = Vector3(-look.x, look.y, -look.z)
 		c.set_mood(Character.Mood.SMILE)
+		c.blinks = false
 		c.watch = look + from
 	if batter:
 		c.apply_pose(pose)

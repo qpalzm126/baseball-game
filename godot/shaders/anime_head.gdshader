@@ -17,6 +17,10 @@ varying vec3 at;
 void vertex() {
 	part = UV2;
 	at = VERTEX;
+	if (part.x < 5.5) {
+		// 整張臉幾乎朝同一個方向受光，才不會被切成一半亮一半暗
+		NORMAL = normalize(mix(NORMAL, vec3(0.0, 0.15, -1.0), 0.6));
+	}
 }
 
 void fragment() {

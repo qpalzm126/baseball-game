@@ -27,6 +27,7 @@ func _run() -> void:
 	_test_picture()
 	_test_bad_files()
 	_test_models()
+	_test_anime()
 	_test_font()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
@@ -170,6 +171,31 @@ func _character(kind: String, model: String) -> Character:
 	if model == "":
 		c.scale = Vector3.ONE
 	return c
+
+
+## 每種帽子、髮型、臉型都有網格，換回一般球員時動漫頭要收起來。
+func _test_anime() -> void:
+	for kind: String in ["batter", "pitcher", "catcher"]:
+		var c := Character.new()
+		root.add_child(c)
+		for h: Array in Imports.HAIRS:
+			for f: Array in Imports.FACES:
+				c.card = Imports.card(_def("contact", "SR"))
+				c.card["look"]["hair"] = h[0]
+				c.card["look"]["face"] = f[0]
+				if c._face == null:
+					c.setup(kind, COLORS, "7")
+				else:
+					c.set_number("7")
+				expect(c._face.visible and c._face.mesh != null and c._face.mesh.get_blend_shape_count() == 5, "%s 的臉 %s 讀得到" % [kind, f[1]])
+				expect(c._hair.visible and c._hair.mesh != null, "%s 的髮型 %s 讀得到" % [kind, h[1]])
+		for mood: int in Character.Mood.values():
+			c.set_mood(mood)
+			expect(is_equal_approx(c._face.get_blend_shape_value(2), 1.0 if mood == Character.Mood.HAPPY else 0.0), "表情 %d 正確" % mood)
+		c.card = {}
+		c.set_number("8")
+		expect(not c._face.visible and not c._hair.visible, "一般球員不會戴著動漫臉")
+		c.free()
 
 
 func _joint(c: Character, bone: String) -> Vector3:

@@ -86,6 +86,7 @@ var _face: MeshInstance3D            # 動漫臉，匯入的人物才有
 var _hair: MeshInstance3D
 var _anime_mat: ShaderMaterial
 var _blink := 0.0
+var blinks := true           # 拍照時關掉，才不會剛好閉眼
 var _body_mat: ShaderMaterial
 var _look := {}
 var _mood := Mood.SMILE
@@ -724,6 +725,7 @@ func _add_anime_part() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.material_override = _anime_mat
 	mi.layers = _head.layers
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF     # 帽子和身體的影子就夠了
 	mi.position.y = ANIME_DROP
 	_head.get_parent().add_child(mi)
 	return mi
@@ -739,7 +741,7 @@ func _show_mood() -> void:
 
 ## 偶爾眨眼。笑到瞇眼的時候不用。
 func _blink_now() -> void:
-	if _face == null or not _face.is_visible_in_tree():
+	if not blinks or _face == null or not _face.is_visible_in_tree():
 		return
 	var t := fposmod(Time.get_ticks_msec() * 0.001 + float(_look["blink"]) * BLINK_EVERY, BLINK_EVERY)
 	var b := 0.0 if _mood == Mood.HAPPY else snappedf(1.0 - clampf(absf(t - 0.09) / 0.09, 0.0, 1.0), 0.25)
