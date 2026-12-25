@@ -99,6 +99,34 @@ static func pitcher(t: float, s: float, release_local: Vector3, kick := 1.0) -> 
 	return pose
 
 
+## 球員卡上的投手：半側身，手套收在胸前，另一隻手拿球。s = 1 右投、-1 左投；style 換一種拿法。
+static func pitcher_card(s: float, style: int) -> Dictionary:
+	var X := Vector3(s, 1, 1)
+	var lead := "l" if s > 0 else "r"
+	var trail := "r" if s > 0 else "l"
+	var pose := ready(0.0, 0.0)
+	pose["tag"] = "card"
+	pose["pelvis"] = Vector3(0.0, 0.95, 0.0)
+	pose["pelvis_yaw"] = -0.35 * s
+	pose["chest_yaw"] = -0.30 * s
+	pose["chest_tilt"] = 0.05
+	pose["head_yaw"] = 0.10 * s
+	pose["glove_hand"] = lead
+	pose["hand_" + lead] = Vector3(-0.12, 1.25, -0.36) * X
+	pose["elbow_" + lead] = Vector3(-0.65, 0.95, -0.05) * X
+	if style == 0:       # 球舉在肩膀旁邊
+		pose["hand_" + trail] = Vector3(0.31, 1.50, -0.32) * X
+		pose["elbow_" + trail] = Vector3(0.55, 0.90, 0.0) * X
+	else:                # 側身多一點，球收在身後，從手套上方看過來
+		pose["pelvis_yaw"] = -0.75 * s
+		pose["chest_yaw"] = -0.70 * s
+		pose["hand_" + lead] = Vector3(-0.02, 1.30, -0.40) * X
+		pose["elbow_" + lead] = Vector3(-0.60, 1.0, -0.25) * X
+		pose["hand_" + trail] = Vector3(0.36, 0.95, 0.10) * X
+		pose["elbow_" + trail] = Vector3(0.70, 1.2, 0.30) * X
+	return pose
+
+
 ## 投手踩在投手板上等：先彎腰看暗號，再站直把手收到胸前。sign：1 正在看暗號 – 0 準備好了。
 static func pitcher_set(clock: float, s: float, release_local: Vector3, sign: float) -> Dictionary:
 	var pose := pitcher(0.0, s, release_local)

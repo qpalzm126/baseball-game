@@ -212,6 +212,7 @@ scripts/game/      遊戲層
   camera_rig.gd      鏡頭的平滑移動與追球（轉速有上限，不會亂轉）
   play_frame.gd      球打進場內後鏡頭要框住誰：處理球的人、要傳的壘包
   squad.gd           兩隊 26 名球員的擺位與動作播放
+  footwork.gd        跑者和野手跑動的路線（只影響畫面）：跑過一壘再慢下來、繞壘走弧線、煞車、跑回休息區
   team_screen.gd     組隊畫面與賽後選卡
   legend_screen.gd   草根傳奇的畫面（規則在 scripts/modes/legend.gd，事件與出身在 legend_data.gd）
   cut_in.gd          特殊能力發動時的特寫
