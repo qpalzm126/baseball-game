@@ -4437,7 +4437,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	hud.teaching = tutorial != null
 	hud.set_power(at_plate, power_swing)
 	hud.set_bunt(at_plate and kind != GameKind.DERBY, bunting)
-	hud.bat_buttons.sync(at_plate, _can_guess() and (hud.tactics_open() or extras.guess > 0), extras, real_dt)
+	hud.bat_buttons.sync(at_plate, _can_guess() and (hud.tactics_open() or hud.teaching or extras.guess > 0), extras, real_dt)
 	if tutorial and mode == Mode.PLAY:
 		tutorial_panel.show_step(tutorial, touch_ui, bat_style != BattingAssist.Style.TIMING)
 	hud.set_help_visible(tutorial == null)

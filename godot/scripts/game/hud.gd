@@ -977,7 +977,7 @@ var _power_on := -1
 
 ## 強力揮棒開關：visible = 現在是玩家打擊，on = 已經開啟。
 func set_power(visible: bool, on: bool) -> void:
-	_power_button.visible = visible and (tactics_open() or on)
+	_power_button.visible = visible and not teaching and (tactics_open() or on)
 	_tactics_button.visible = visible and _touch and not teaching
 	reticle.power = on
 	var keys := "" if _touch or _portrait else "（Q）"
@@ -1003,12 +1003,12 @@ func sync_chart() -> void:
 signal tactics_toggled(open: bool)
 var _tactics_button: Button
 var _tactics := false
-var teaching := false          # 教學會教猜球，按鈕要直接看得到
+var teaching := false          # 教學只用到專注和猜球，其他按鈕先收起來
 
 
 ## 手機上強打、觸擊、猜球平常收在「戰術」裡，畫面才不會一排按鈕；已經開著的會留在畫面上。用鍵盤的裝置全部顯示。
 func tactics_open() -> bool:
-	return _tactics or not _touch or teaching
+	return _tactics or not _touch
 
 
 func set_tactics(open: bool) -> void:
@@ -1021,7 +1021,7 @@ var _bunt_style := -1
 
 
 func set_bunt(visible: bool, on: bool) -> void:
-	_bunt_button.visible = visible and (tactics_open() or on)
+	_bunt_button.visible = visible and not teaching and (tactics_open() or on)
 	if _bunt_style == int(on):
 		_bunt_button.text = ("觸擊中" if on else "觸擊") + ("" if _touch or _portrait else "（E）")
 		return
