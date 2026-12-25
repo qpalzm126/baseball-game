@@ -5,6 +5,7 @@ const Progress := preload("res://scripts/modes/progress.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const Pond := preload("res://scripts/dojo/pond.gd")
 const Tourney := preload("res://scripts/dojo/tourney.gd")
+const Retreat := preload("res://scripts/dojo/retreat.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
 ## bat／pit：練到的能力索引（BAT_STATS／PIT_STATS），-1 是這位球員目前最弱、還沒到上限的一項。
@@ -80,6 +81,7 @@ var career: Career
 var roster: Roster
 var pond: Pond
 var tourney: Tourney
+var retreat: Retreat
 
 
 func _init(p_progress: Progress, p_career: Career, p_roster: Roster) -> void:
@@ -88,6 +90,7 @@ func _init(p_progress: Progress, p_career: Career, p_roster: Roster) -> void:
 	roster = p_roster
 	pond = Pond.new(progress, career, roster)
 	tourney = Tourney.new(progress, career)
+	retreat = Retreat.new(progress)
 
 
 static func find(id: String) -> Dictionary:
@@ -215,6 +218,42 @@ func finish_trial(score: float, date := Career.today()) -> Dictionary:
 	progress.file.set_value("dojo", "trial", date)
 	career.earn(TRIAL_COINS)
 	return {"passed": true, "coins": TRIAL_COINS, "power": gain}
+
+
+## 山洞開了沒。
+func cave_open(i: int) -> bool:
+	return realm() >= int(Retreat.CAVES[i])
+
+
+## 出關：練最弱的一項，再加一點修為。還不能出關、或這張卡已經不在了，回傳空的。
+## 回傳 {"id", "stat", "power", "growth"（roster.practice 的回傳）, "points"}。
+func leave_cave(i: int, at := Retreat.now()) -> Dictionary:
+	var who := retreat.inside(i)
+	if who.is_empty() or not retreat.can_leave(i, at):
+		return {}
+	var points := retreat.points(i, 1.0 + REALM_BONUS * realm(), at)
+	var full := retreat.filled(i, at)
+	retreat.clear(i)
+	if not roster.owned.has(who["id"]) or not Roster.Rules.card(who["id"]).has(who["key"]):
+		progress.save()
+		return {}
+	var stat := stat_for({"bat": -1, "pit": -1}, who["id"], who["key"])
+	var growth := roster.practice(who["id"], who["key"], stat, points)
+	var gain := _gain_power(roundi(10.0 * full))
+	progress.save()
+	roster.save()
+	return {"id": who["id"], "stat": stat, "key": who["key"], "power": gain, "growth": growth, "points": points}
+
+
+## 幾個山洞有人、幾個練滿了。
+func cave_status(at := Retreat.now()) -> Array[int]:
+	var busy := 0
+	var full := 0
+	for i in Retreat.CAVES.size():
+		if not retreat.inside(i).is_empty():
+			busy += 1
+			full += int(retreat.filled(i, at) >= 1.0)
+	return [busy, full]
 
 
 ## 收竿：魚進魚簍、加修為。回傳 pond.keep() 的結果，多一個 "power"。

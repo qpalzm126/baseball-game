@@ -27,6 +27,7 @@ func _init() -> void:
 	_test_tourney()
 	_test_sounds()
 	_test_music()
+	_test_retreat()
 	for portrait: bool in [true, false]:
 		_test_drills(Vector2(540, 960) if portrait else Vector2(1600, 900))
 	_test_twists()
@@ -256,6 +257,31 @@ func _test_sounds() -> void:
 		for v in s:
 			ok = ok and is_finite(v)
 		expect(ok, "音效 %s" % n)
+
+
+func _test_retreat() -> void:
+	print("retreat")
+	var p := Progress.new()
+	p.path = "user://test_retreat.cfg"
+	p.file.clear()
+	var c := Career.new(p)
+	var ro := Roster.new()
+	var dj := Dojo.new(p, c, ro)
+	var t0 := 1.0e9
+	expect(dj.cave_open(0) and dj.cave_open(1) and not dj.cave_open(2), "一開始有兩個山洞")
+	expect(dj.retreat.enter(0, "peng", "bat", t0), "可以進空的山洞")
+	expect(not dj.retreat.enter(0, "gallo", "bat", t0) and not dj.retreat.enter(1, "peng", "bat", t0), "一洞一人，一人一洞")
+	expect(dj.leave_cave(0, t0 + 60).is_empty(), "剛進去不能出關")
+	expect(dj.retreat.elapsed(0, t0 - 5000) == 0.0, "時間往回調不會出錯")
+	expect(dj.retreat.points(0, 1.0, t0 + 1.0e7) == 48, "最多累積 8 小時")
+	expect(dj.cave_status(t0 + 4 * 3600) == [1, 0] and dj.cave_status(t0 + 9 * 3600) == [1, 1], "練滿的提示")
+	var o := dj.leave_cave(0, t0 + 4 * 3600)
+	expect(o["points"] == 24 and o["growth"]["gained"] == 24 and o["stat"] == 2 and o["power"] == 5, "四小時 24 點，練最弱的腳程 %s" % o)
+	expect(dj.retreat.inside(0).is_empty() and dj.leave_cave(0, t0 + 1.0e6).is_empty(), "出關後不能再領一次")
+	p.file.set_value("retreat", "cave1", {"id": "nobody", "key": "bat", "since": t0})
+	expect(dj.leave_cave(1, t0 + 1.0e6).is_empty() and dj.retreat.inside(1).is_empty(), "不在了的卡片直接清掉")
+	p.file.set_value("retreat", "cave1", "壞掉")
+	expect(dj.retreat.inside(1).is_empty(), "存檔壞掉當作空的")
 
 
 func _test_music() -> void:

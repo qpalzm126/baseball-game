@@ -4,6 +4,7 @@ extends "res://scripts/game/overlay_screen.gd"
 const Dojo := preload("res://scripts/dojo/dojo.gd")
 const DojoSfx := preload("res://scripts/dojo/dojo_sfx.gd")
 const DojoMusic := preload("res://scripts/dojo/dojo_music.gd")
+const Art := preload("res://scripts/dojo/dojo_art.gd")
 const RivalFace := preload("res://scripts/dojo/rival_face.gd")
 const Drill := preload("res://scripts/dojo/drill.gd")
 const Tourney := Dojo.Tourney
@@ -11,7 +12,7 @@ const Fishing := preload("res://scripts/dojo/drill_fishing.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const Rules := Dojo.Roster.Rules
 
-enum Page { HOME, PICK, PLAY, RESULT, SKILLS, POND, TOURNEY, DUEL }
+enum Page { HOME, PICK, PLAY, RESULT, SKILLS, POND, TOURNEY, DUEL, CAVES }
 
 var dojo: Dojo
 var sound: DojoSfx
@@ -115,6 +116,8 @@ func _build(page: VBoxContainer) -> void:
 			_build_tourney(page)
 		Page.DUEL:
 			_build_duel(page)
+		Page.CAVES:
+			_build_caves(page)
 
 
 ## 橫拿時分成左右兩欄，直拿時兩邊都是同一欄。回傳 [左, 右]。
@@ -173,6 +176,7 @@ func _build_home(page: VBoxContainer) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
 	(list if _portrait else cols[0]).add_child(_trial_tile())
+	list.add_child(_caves_tile())
 	list.add_child(_pond_tile())
 	list.add_child(_tourney_tile())
 	var grid := GridContainer.new()
@@ -253,6 +257,113 @@ func _realm_panel() -> Control:
 	else:
 		v.add_child(label("修為 %d / %d，滿了就能渡劫突破到「%s」" % [dojo.power(), info["need"], Dojo.REALMS[r + 1]["name"]], 16, DIM, true))
 	return panel(v, Color(1, 1, 1, 0.06), 14, Color("fde047") if dojo.ready_to_break() else Color.TRANSPARENT)
+
+
+# ---------------------------------------------------------------- 閉關
+
+func _caves_tile() -> Control:
+	var status := dojo.cave_status()
+	var ready: bool = status[1] > 0
+	var t := tile(func() -> void:
+		_message = ""
+		_strip_x = 0
+		_go(Page.CAVES), Color("3f3f46"), Color("fde047") if ready else Color("a1a1aa"))
+	(t[0] as Button).name = "Caves"
+	t[1].add_child(label("閉關", 25))
+	var text := "山洞空著，派球員進去吧"
+	if ready:
+		text = "%d 位練滿了，去接他們出關" % status[1]
+	elif status[0] > 0:
+		text = "%d 位球員閉關中" % status[0]
+	t[1].add_child(label(text, 17, Color("fde047") if ready else GOOD))
+	t[1].add_child(label("關掉遊戲也會繼續練，%d 小時練滿。" % int(Dojo.Retreat.FULL), 16, Color(1, 1, 1, 0.8), true))
+	return t[0]
+
+
+func _build_caves(page: VBoxContainer) -> void:
+	_header(page, "閉關", "修煉場")
+	var cols := _columns(page, 1.0, 1.25)
+	cols[0].add_child(label("球員在山洞裡練最弱的一項，關掉遊戲也算，%d 小時練滿。閉關中一樣可以上場。" % int(Dojo.Retreat.FULL), 17, DIM, true))
+	cols[0].add_child(label("派誰進去？　%s（%s）" % [Rules.card(_who[0])["name"], "投球" if _who[1] == "pit" else "打擊"], 20, ACCENT, true))
+	_add_strip(cols[0])
+	if _message != "":
+		cols[0].add_child(label(_message, 18, GOOD, true))
+	var scroll := scroller()
+	cols[1].add_child(scroll)
+	var list := vbox(10)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	for i in Dojo.Retreat.CAVES.size():
+		list.add_child(_cave_row(i))
+
+
+func _cave_row(i: int) -> Control:
+	var who := dojo.retreat.inside(i)
+	var open_now := dojo.cave_open(i)
+	var full := dojo.retreat.filled(i)
+	var row := hbox(12)
+	var pic := Control.new()
+	pic.custom_minimum_size = Vector2(96, 84)
+	pic.clip_contents = true
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.draw.connect(_paint_cave.bind(pic, not who.is_empty(), open_now, full))
+	row.add_child(pic)
+	var v := vbox(4)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(v)
+	if not open_now:
+		v.add_child(label("第 %d 個山洞" % (i + 1), 20, DIM))
+		v.add_child(label("突破到「%s」開放" % Dojo.REALMS[Dojo.Retreat.CAVES[i]]["name"], 16, DIM, true))
+	elif who.is_empty():
+		v.add_child(label("空的山洞", 20))
+		var at := dojo.retreat.where(_who[0], _who[1])
+		var go := button("派%s進去" % Rules.card(_who[0])["name"] if at < 0 else "已經在閉關了", func() -> void:
+			dojo.retreat.enter(i, _who[0], _who[1])
+			_message = "%s進山洞了，過幾個小時再來接。" % Rules.card(_who[0])["name"]
+			sound.play("gong", 0.8)
+			_strip_x = _strip.scroll_horizontal
+			rebuild(), at < 0, 18)
+		go.name = "Enter%d" % i
+		go.disabled = at >= 0
+		v.add_child(go)
+	else:
+		var c := Rules.card(who["id"])
+		var stat := dojo.stat_for({"bat": -1, "pit": -1}, who["id"], who["key"])
+		v.add_child(label("%s　練%s" % [c.get("name", "？"), (Rules.Data.PIT_STATS if who["key"] == "pit" else Rules.Data.BAT_STATS)[stat]], 20))
+		v.add_child(_bar(full, Color("fde047") if full >= 1.0 else GOOD))
+		var left := ceili((1.0 - full) * Dojo.Retreat.FULL * 60.0)
+		v.add_child(label("練滿了！" if full >= 1.0 else "再 %d 小時 %d 分練滿" % [left / 60, left % 60], 16, Color("fde047") if full >= 1.0 else DIM, true))
+		var ready := dojo.retreat.can_leave(i)
+		var out := button("出關" if ready else "剛進去", func() -> void:
+			var o := dojo.leave_cave(i)
+			if not o.is_empty():
+				var names: Array = Rules.Data.PIT_STATS if o["key"] == "pit" else Rules.Data.BAT_STATS
+				_message = "%s出關！%s修煉點 +%d%s" % [Rules.card(o["id"])["name"], names[o["stat"]], o["growth"]["gained"], "，%s +%d！" % [names[o["stat"]], o["growth"]["ups"]] if o["growth"]["ups"] > 0 else ""]
+				sound.play("gong", 1.4)
+			_strip_x = _strip.scroll_horizontal
+			rebuild(), full >= 1.0, 18)
+		out.name = "Leave%d" % i
+		out.disabled = not ready
+		row.add_child(out)
+	var p := panel(row, Color(1, 1, 1, 0.07 if open_now else 0.03), 10, Color("fde047") if full >= 1.0 else Color.TRANSPARENT)
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	return p
+
+
+## 山洞的小圖：有人就畫打坐的球員，練得越滿光越亮；還沒開的洞口被石頭堵住。
+static func _paint_cave(c: Control, busy: bool, open_now: bool, full: float) -> void:
+	var mid := Vector2(c.size.x * 0.5, c.size.y)
+	Art.ellipse(c, mid + Vector2(0, -20), Vector2(48, 62), Color("57534e"))
+	Art.ellipse(c, mid + Vector2(0, -12), Vector2(35, 48), Color("1c1917"))
+	if not open_now:
+		Art.ellipse(c, mid + Vector2(-6, -14), Vector2(30, 32), Color("78716c"))
+		Art.ellipse(c, mid + Vector2(20, -8), Vector2(18, 18), Color("a8a29e"))
+	elif busy:
+		c.draw_circle(mid + Vector2(0, -28), 32, Color(1.0, 0.85, 0.3, 0.1 + 0.3 * full))
+		Art.hero(c, mid + Vector2(0, -2), 0.62, [Vector2(-22, -18), Vector2(22, -18)], [], 1.0, 0, 0.0, true)
+	c.draw_rect(Rect2(0, c.size.y - 4, c.size.x, 4), Color("44403c"))
 
 
 # ---------------------------------------------------------------- 靈池
