@@ -31,6 +31,7 @@ func _init() -> void:
 	_test_retreat()
 	_test_guide()
 	_test_quality()
+	_test_encounters()
 	for portrait: bool in [true, false]:
 		_test_drills(Vector2(540, 960) if portrait else Vector2(1600, 900))
 	_test_twists()
@@ -42,6 +43,58 @@ func expect(cond: bool, msg: String) -> void:
 	print(("  ok   " if cond else "  FAIL ") + msg)
 	if not cond:
 		failures += 1
+
+
+func _test_encounters() -> void:
+	print("encounters")
+	var E := Dojo.Encounter
+	for e: Dictionary in E.LIST:
+		var opts: Array = e["options"]
+		var ok: bool = opts.size() == 2 and opts[-1]["odds"] == 1.0 and not opts[-1].has("cost") and opts[0].has("lose") and opts[0].has("bad")
+		# 換算成大約值多少：1 修煉點 = 1.5 球探幣，1 修為 = 1
+		var worth := func(g: Dictionary) -> float: return g.get("points", 0) * 1.5 + g.get("power", 0) + g.get("coins", 0)
+		var o: Dictionary = opts[0]
+		var risk: float = o["odds"] * (worth.call(o["win"]) - o.get("cost", 0)) + (1.0 - o["odds"]) * worth.call(o["lose"])
+		var safe: float = worth.call(opts[-1]["win"])
+		expect(ok and o["lose"].values().all(func(v: int) -> bool: return v < 0) and risk > safe * 0.8 and risk < safe * 2.8 and (not o.has("cost") or o["lose"] == {"coins": -o["cost"]}),
+			"%s：冒險平均 %.0f，穩當 %.0f" % [e["name"], risk, safe])
+	var p := Progress.new()
+	p.path = "user://test_encounter.cfg"
+	p.file.clear()
+	var c := Career.new(p)
+	var dj := Dojo.new(p, c, Roster.new())
+	var r := RandomNumberGenerator.new()
+	r.seed = 5
+	var met := 0
+	var first := -1
+	for i in 60:
+		if not dj.encounter.roll(r, "2030-01-01").is_empty():
+			met += 1
+			first = i if first < 0 else first
+	expect(met == E.PER_DAY and first < E.PITY, "一天最多 %d 次，第 %d 輪就遇到" % [met, first + 1])
+	expect(not dj.can_choose(E.find("beggar")["options"][0]) and dj.choose(E.find("beggar"), 0, ["peng", "bat"], r).is_empty() and dj.encounter.kinds() == 0, "沒錢不能買")
+	var album := 0
+	var day := 0
+	while dj.encounter.kinds() < E.LIST.size() and day < 40:
+		day += 1
+		for i in 12:
+			var e := dj.encounter.roll(r, "day%d" % day)
+			if not e.is_empty():
+				album += dj.choose(e, 1, ["peng", "bat"], r)["album"]
+	expect(day <= 5 and album == E.ALL_COINS, "每天玩，%d 天集滿一次，獎勵只給一次" % day)
+	c.earn(100 - c.coins())
+	p.file.set_value("dojo", "power", 3)
+	var seen := {}
+	for i in 40:
+		var before := c.coins()
+		var pw := dj.power()
+		var o := dj.choose(E.find("well"), 0, ["peng", "bat"], r)
+		seen[o["good"]] = true
+		expect(c.coins() == before + o["coins"] and dj.power() == pw + o["power"] and dj.power() >= 0, "加減的數字對得上") if i < 3 else null
+	expect(seen.size() == 2 and dj.power() >= 0, "會成功也會失敗，修為不會變負的")
+	c.earn(50 - c.coins())
+	var o := dj.choose(E.find("beggar"), 0, ["peng", "bat"], r)
+	expect(o["coins"] == -20 and c.coins() == 30, "買秘笈不管成敗都是付 20")
 
 
 func _test_quality() -> void:

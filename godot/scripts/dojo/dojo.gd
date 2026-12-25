@@ -6,6 +6,7 @@ const Career := preload("res://scripts/modes/career.gd")
 const Pond := preload("res://scripts/dojo/pond.gd")
 const Tourney := preload("res://scripts/dojo/tourney.gd")
 const Retreat := preload("res://scripts/dojo/retreat.gd")
+const Encounter := preload("res://scripts/dojo/encounter.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
 ## how：第一次玩時的三行說明。
@@ -92,6 +93,7 @@ var roster: Roster
 var pond: Pond
 var tourney: Tourney
 var retreat: Retreat
+var encounter: Encounter
 
 
 func _init(p_progress: Progress, p_career: Career, p_roster: Roster) -> void:
@@ -101,6 +103,7 @@ func _init(p_progress: Progress, p_career: Career, p_roster: Roster) -> void:
 	pond = Pond.new(progress, career, roster)
 	tourney = Tourney.new(progress, career)
 	retreat = Retreat.new(progress)
+	encounter = Encounter.new(progress)
 
 
 static func find(id: String) -> Dictionary:
@@ -290,6 +293,44 @@ func finish_fishing(caught: Array) -> Dictionary:
 	career.add("fish", caught.size())
 	var out := pond.keep(caught)
 	out["power"] = gain
+	return out
+
+
+# ---------------------------------------------------------------- 奇遇
+
+## 付不付得起這個選項。
+func can_choose(option: Dictionary) -> bool:
+	return career.coins() >= int(option.get("cost", 0))
+
+
+## 選了一個做法。who：跟著去的弟子 [卡片 id, "bat" / "pit"]，修煉點給他最弱的一項。
+## 回傳 {"good", "text", "coins", "power", "growth"（有修煉點才有）, "stat", "album"（集滿獎勵）}；付不起回傳空的。
+func choose(e: Dictionary, i: int, who: Array, rng: RandomNumberGenerator) -> Dictionary:
+	var option: Dictionary = e["options"][i]
+	if not can_choose(option):
+		return {}
+	var good := rng.randf() < float(option["odds"])
+	var gain: Dictionary = option["win"] if good else option["lose"]
+	var out := {"good": good, "text": option["good" if good else "bad"], "album": encounter.mark(e["id"])}
+	# 要付錢的選項：成功時也要付，失敗時的損失就是付掉的錢
+	var coins := int(gain.get("coins", 0)) - (int(option.get("cost", 0)) if good else 0)
+	out["coins"] = maxi(coins, -career.coins())
+	if out["coins"] < 0:
+		career.pay(-out["coins"])
+	else:
+		career.earn(out["coins"])
+	career.earn(out["album"])
+	var n := int(gain.get("power", 0))
+	if n >= 0:
+		out["power"] = _gain_power(n)
+	else:
+		out["power"] = maxi(n, -power())
+		progress.file.set_value("dojo", "power", power() + out["power"])
+	if gain.has("points"):
+		out["stat"] = stat_for({"bat": -1, "pit": -1}, who[0], who[1])
+		out["growth"] = roster.practice(who[0], who[1], out["stat"], gain["points"])
+		roster.save()
+	progress.save()
 	return out
 
 

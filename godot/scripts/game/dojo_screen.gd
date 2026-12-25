@@ -12,7 +12,7 @@ const Fishing := preload("res://scripts/dojo/drill_fishing.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const Rules := Dojo.Roster.Rules
 
-enum Page { HOME, PICK, PLAY, RESULT, SKILLS, POND, TOURNEY, DUEL, CAVES }
+enum Page { HOME, PICK, PLAY, RESULT, SKILLS, POND, TOURNEY, DUEL, CAVES, EVENT }
 
 var dojo: Dojo
 var sound: DojoSfx
@@ -26,6 +26,8 @@ var _trial := false            # 正在玩師父的考驗
 var _duel := {}                # 進行中的武林大會對戰，見 Tourney.start()
 var _rng := RandomNumberGenerator.new()
 var _last := {}                # 上一次的結算
+var _event := {}               # 這次遇到的奇遇，見 encounter.gd
+var _event_out := {}           # 選完之後的結果，還沒選是空的
 var _strip_x := 0
 var _fish_y := 0
 var _message := ""             # 靈池頁剛做了什麼
@@ -117,6 +119,8 @@ func _build(page: VBoxContainer) -> void:
 			_build_duel(page)
 		Page.CAVES:
 			_build_caves(page)
+		Page.EVENT:
+			_build_event(page)
 
 
 ## 橫拿時分成左右兩欄，直拿時兩邊都是同一欄。回傳 [左, 右]。
@@ -695,6 +699,7 @@ func _stat_panel() -> Control:
 
 func _play(game: Dictionary) -> void:
 	_drop_drill()
+	_event = {}
 	_game = game
 	_page = Page.PLAY
 	music.play({"tribulation": "storm", "fishing": "pond", "breath": "calm"}.get(game["id"], "drill"))
@@ -746,6 +751,8 @@ func _finish(r: Dictionary) -> void:
 			_last["trial"] = dojo.finish_trial(r["score"])
 		if _last["outcome"]["growth"]["ups"] > 0:
 			sound.play("gong", 1.5)
+		_event = dojo.encounter.roll(_rng, Dojo.Career.today())
+		_event_out = {}
 	_go(Page.RESULT)
 
 
@@ -799,6 +806,8 @@ func _build_result(page: VBoxContainer) -> void:
 		elif tr["passed"]:
 			text = "又通過了一次，今天的獎勵已經領過"
 		col.add_child(label(text, 20, GOOD if tr["passed"] else BAD, true, true))
+	if not _event.is_empty():
+		col.add_child(_event_tile())
 	if dojo.ready_to_break():
 		col.add_child(button("修為滿了，去渡劫！", func() -> void: _play(Dojo.TRIBULATION), true, 22))
 	var again := button("▶  再練一次", func() -> void: _play(_game), not dojo.ready_to_break(), 22)
@@ -809,6 +818,97 @@ func _build_result(page: VBoxContainer) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(b)
 	col.add_child(row)
+
+
+# ---------------------------------------------------------------- 奇遇
+
+func _event_tile() -> Control:
+	var color: Color = _event["color"]
+	var t := tile(_go.bind(Page.EVENT), color.darkened(0.4), color.lightened(0.35))
+	(t[0] as Button).name = "Event"
+	t[1].add_child(label("奇遇：%s" % _event["name"], 23, Color("fde047")))
+	t[1].add_child(label("回去的路上好像碰到了什麼，去看看", 16, Color(1, 1, 1, 0.85), true))
+	return t[0]
+
+
+func _build_event(page: VBoxContainer) -> void:
+	var col := centered(page, 940.0)
+	var cols := _columns(col, 1.0, 1.9)
+	for c in cols:
+		c.alignment = BoxContainer.ALIGNMENT_CENTER
+	var color: Color = _event["color"]
+	var seal := label(_event["seal"], 84, Color.WHITE, false, true)
+	seal.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	seal.custom_minimum_size = Vector2(150, 150)
+	seal.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	seal.add_theme_stylebox_override("normal", flat(color, 20, 8, color.lightened(0.4)))
+	cols[0].add_child(seal)
+	cols[0].add_child(label(_event["name"], 26, color.lightened(0.55), true, true))
+	if _event_out.is_empty():
+		_event_choices(cols[1])
+	else:
+		_stamp(seal)
+		_event_result(cols[1])
+
+
+func _event_choices(col: VBoxContainer) -> void:
+	col.add_child(panel(label(_event["text"], 21, Color.WHITE, true)))
+	for i: int in _event["options"].size():
+		var o: Dictionary = _event["options"][i]
+		var risky: bool = o["odds"] < 1.0
+		var able := dojo.can_choose(o)
+		var t := tile(_choose.bind(i), Color(1, 1, 1, 0.1), ACCENT if risky else Color("64748b"))
+		var b: Button = t[0]
+		b.name = "Option%d" % i
+		b.disabled = not able
+		t[1].add_child(label(o["text"], 22, Color.WHITE if able else DIM, true))
+		var line := "一定成功：%s" % _gain_text(o["win"])
+		if risky:
+			line = "成功 %d%%：%s\n失敗：%s" % [roundi(o["odds"] * 100), _gain_text(o["win"]), _gain_text(o["lose"])]
+		if o.has("cost"):
+			line = ("先付 %d 球探幣\n成功 %d%%：%s" % [o["cost"], roundi(o["odds"] * 100), _gain_text(o["win"])]) if able else "球探幣不夠，要 %d" % o["cost"]
+		t[1].add_child(label(line, 17, GOOD if not risky else ACCENT.lightened(0.3), true))
+		col.add_child(b)
+	col.add_child(label("修煉點給%s最弱的一項" % Rules.card(_who[0])["name"], 16, DIM, true, true))
+
+
+static func _gain_text(gain: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	for v: Array in [["points", "修煉點"], ["power", "修為"], ["coins", "球探幣"]]:
+		if gain.has(v[0]):
+			parts.append("%s %+d" % [v[1], gain[v[0]]])
+	return "　".join(parts)
+
+
+func _choose(i: int) -> void:
+	if not _event_out.is_empty():
+		return
+	_event_out = dojo.choose(_event, i, _who, _rng)
+	if _event_out.is_empty():
+		return
+	sound.play("gong", 1.4 if _event_out["good"] else 0.6)
+	_go(Page.EVENT)
+
+
+func _event_result(col: VBoxContainer) -> void:
+	var o := _event_out
+	var v := vbox(10)
+	v.add_child(label(o["text"], 22, Color.WHITE, true))
+	if o.has("growth"):
+		var g: Dictionary = o["growth"]
+		var stat: String = (Rules.Data.PIT_STATS if _who[1] == "pit" else Rules.Data.BAT_STATS)[o["stat"]]
+		v.add_child(label("%s　%s修煉點 +%d%s" % [Rules.card(_who[0])["name"], stat, g["gained"], "，%s +%d！" % [stat, g["ups"]] if g["ups"] > 0 else ""], 20, GOOD, true))
+	for row: Array in [["power", "修為"], ["coins", "球探幣"]]:
+		if o[row[0]] != 0:
+			v.add_child(label("%s %+d" % [row[1], o[row[0]]], 20, GOOD if o[row[0]] > 0 else BAD))
+	col.add_child(panel(v))
+	col.add_child(label("奇遇錄 %d / %d" % [dojo.encounter.kinds(), Dojo.Encounter.LIST.size()], 17, DIM, false, true))
+	if o["album"] > 0:
+		col.add_child(label("每一種奇遇都碰過了！球探幣 +%d" % o["album"], 21, Color("fde047"), true, true))
+	var again := button("▶  再練一次", func() -> void: _play(_game), true, 22)
+	again.name = "Again"
+	col.add_child(again)
+	col.add_child(button("回修煉場", func() -> void: _go(Page.HOME)))
 
 
 ## 蓋章：大字從很大縮回原本大小。等排版完才知道中心在哪裡。
