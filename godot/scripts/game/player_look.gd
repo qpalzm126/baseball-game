@@ -8,6 +8,25 @@ const HAIRS := [Color("15110f"), Color("1f1713"), Color("33231a"), Color("5a3a22
 const LEATHERS := [Color("9c5a2a"), Color("c08a4e"), Color("2a2422"), Color("7a2b1e"), Color("5a3a22")]
 
 
+## 這場比賽上場的匯入人物：[隊伍字母, 背號] → 球員卡。main.gd 每次帶隊上場時更新。
+static var cast := {}
+
+
+## 匯入的人物：體型由 id 決定，臉、髮型和顏色照卡片的 look。
+static func imported(card: Dictionary) -> Dictionary:
+	var out := of(str(card["id"]), int(card["no"]))
+	var look: Dictionary = card["look"]
+	out["beard"] = 0
+	out["eye_black"] = false
+	out["brows"] = 0.8
+	out["skin"] = look["skin"]
+	out["hair_color"] = look["hair_color"]
+	out["eye_color"] = look["eye_color"]
+	out["hair"] = int(look["hair"])
+	out["anime"] = true
+	return out
+
+
 static func of(team: String, number: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(team) * 131 + number * 7919
