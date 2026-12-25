@@ -133,7 +133,7 @@ func _test_flow() -> void:
 	var worst := 0
 	var twice := false
 	var games_all := 0
-	for g in 300:
+	for g in 400:
 		c.after_match(r.members(), g % 2 == 0, rng)
 		if c.story.is_empty():
 			gap += 1
@@ -150,7 +150,7 @@ func _test_flow() -> void:
 		twice = twice or (out["keep"] != "" and c.keepsakes.count(out["keep"]) > 1)
 		if c.keepsakes.size() == Data.KEEPSAKES.size() and games_all == 0:
 			games_all = g + 1
-	expect(worst <= 1, "最多隔一場就有故事（300 場 %d 則）" % told)
+	expect(worst <= Clubhouse.QUIET_MAX and told < 180, "不會每場都有故事，也不會太久沒有（400 場 %d 則，最久隔 %d 場）" % [told, worst])
 	expect(games_all > 0 and not twice and c.pending.is_empty(), "紀念品 %d 場收齊，不會重複" % games_all)
 	expect(c.invites == Clubhouse.MAX_INVITES, "邀約最多存 %d 次" % Clubhouse.MAX_INVITES)
 	var lead: String = r.members()[0]

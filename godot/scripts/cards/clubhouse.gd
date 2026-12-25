@@ -6,8 +6,9 @@ const Rules := preload("res://scripts/cards/card_rules.gd")
 const Growth := preload("res://scripts/cards/growth.gd")
 const Data := preload("res://scripts/cards/clubhouse_data.gd")
 
-## 比賽後自己發生故事的機率；上一場沒發生，這一場就一定有。
-const STORY_CHANCE := 0.5
+## 比賽後自己發生故事的機率；連續 QUIET_MAX 場沒有，就一定有一則。想聽更多可以自己約人出去。
+const STORY_CHANCE := 0.25
+const QUIET_MAX := 3
 ## 打完一場完整的比賽可以約一位球員出去，最多存幾次。
 const MAX_INVITES := 3
 ## 故事接到下一段之前，要隔幾場比賽。
@@ -88,7 +89,7 @@ func after_match(team: Array, won: bool, rng: RandomNumberGenerator) -> void:
 				quiet = 0
 				return
 	quiet += 1
-	if quiet >= 2 or rng.randf() < STORY_CHANCE:
+	if quiet > QUIET_MAX or rng.randf() < STORY_CHANCE:
 		if _pick("", team, "won" if won else "lost", rng):
 			quiet = 0
 
