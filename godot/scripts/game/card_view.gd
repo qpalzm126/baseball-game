@@ -154,6 +154,8 @@ func _box(rect: Rect2, color: Color, radius: float, border := Color.TRANSPARENT,
 
 func _draw() -> void:
 	var k := size.x / BASE.x
+	if k <= 0.0:              # 版面還沒排好
+		return
 	if card.is_empty():
 		_draw_empty(k)
 		return

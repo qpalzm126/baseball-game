@@ -196,7 +196,7 @@ void fragment() {
 #ifdef ANIME
 	// 皮膚跟臉同一個算法；邊緣壓深，像描過線
 	// 後頸正對著陽光會被洗白，跟耳朵一樣帶一點血色
-	vec3 tone = warm_skin(skin) * mix(vec3(1.0), vec3(0.90, 0.74, 0.64), smoothstep(0.0, -0.05, rp.z) * smoothstep(1.36, 1.46, rp.y));
+	vec3 tone = warm_skin(skin) * mix(vec3(1.0), vec3(0.90, 0.74, 0.64), smoothstep(0.0, -0.05, rp.z) * smoothstep(1.36, 1.46, rp.y) * (1.0 - smoothstep(0.09, 0.14, abs(rp.x))));
 	ALBEDO = mix(tone * 0.92, ALBEDO, cloth) * mix(0.6, 1.0, smoothstep(0.05, 0.38, abs(dot(NORMAL, VIEW))));
 	EMISSION = ALBEDO * mix(0.20, 0.08, cloth);
 	SPECULAR = 0.0;

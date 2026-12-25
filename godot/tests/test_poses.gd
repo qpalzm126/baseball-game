@@ -131,7 +131,7 @@ func _batting() -> void:
 	var jump := 0.0      # 1/240 秒內手移動最多多少
 	var miss := 0.0      # 擊球前後畫面上的棒頭離物理位置多遠
 	var low := 9.0
-	for n in [1, 27, 44, 58]:
+	for n in [1, 21, 27, 44, 58]:
 		for side: float in [1.0, -1.0]:
 			for aim: Vector3 in [Vector3(0, 0.8, 0), Vector3(0.22, 0.5, 0), Vector3(-0.22, 1.05, 0), Vector3(0.22, 1.05, 0), Vector3(-0.22, 0.5, 0)]:
 				var c := _make("batter", n)
