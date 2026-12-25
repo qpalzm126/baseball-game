@@ -8,6 +8,7 @@ signal main_menu_requested
 signal team_requested
 signal dojo_requested
 signal career_requested
+signal legend_requested
 signal setting_changed(key: String, value: Variant)
 
 const ACCENT := Color("f59e0b")
@@ -396,6 +397,7 @@ const FEATURED := [
 	[4, "挑戰模式", "一分鐘一關的關鍵時刻", Color("b91c1c")],
 	[3, "全壘打大賽", "打中熱氣球和飛碟加分", Color("b45309")],
 	[-2, "修煉場", "劈柴、打坐、夾蒼蠅，練強你的球員", Color("a16207")],
+	[-3, "草根傳奇", "創造球員，從無名小卒練成自己的卡", Color("be185d")],
 	[-1, "任務與成就", "", Color("0f766e")],
 ]
 var _career_button: Button
@@ -413,10 +415,14 @@ func set_career(coins: int, ready: int) -> void:
 		_career_button.text = "任務與成就\n球探幣 %d%s" % [coins, "　● %d 個獎勵可以領" % ready if ready > 0 else ""]
 
 
-## 直接進入特色模式的捷徑：橫式放在右下角，直式排成一列。
+## 直接進入特色模式的捷徑：橫式排在右側，直式三個一列。
 func _build_featured(page: Control, col: VBoxContainer) -> void:
-	var box: BoxContainer = HBoxContainer.new() if _portrait else VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6 if _portrait else 12)
+	var box := GridContainer.new()
+	var gap := 8 if _portrait else 12
+	box.columns = 3 if _portrait else 1
+	box.add_theme_constant_override("h_separation", gap)
+	box.add_theme_constant_override("v_separation", gap)
+	var tall := minf(88.0, (650.0 + gap) / FEATURED.size() - gap)    # 橫式高度 720，全部要放得下
 	if _portrait:
 		col.add_child(box)
 	else:
@@ -431,9 +437,9 @@ func _build_featured(page: Control, col: VBoxContainer) -> void:
 		b.text = str(f[1]).trim_suffix("模式").trim_prefix("全壘打") if _portrait else "%s\n%s" % [f[1], f[2]]
 		b.name = "Mode%d" % int(f[0])
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER if _portrait else HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(0, 56) if _portrait else Vector2(400, 88)
+		b.custom_minimum_size = Vector2(0, 56) if _portrait else Vector2(400, tall)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 18 if _portrait else 24)
+		b.add_theme_font_size_override("font_size", 20 if _portrait else 24)
 		for st: Array in [["normal", 0.0], ["hover", 0.12], ["pressed", 0.25], ["focus", 0.12]]:
 			var sb := StyleBoxFlat.new()
 			sb.bg_color = Color((f[3] as Color).lightened(st[1]), 0.88)
@@ -444,6 +450,11 @@ func _build_featured(page: Control, col: VBoxContainer) -> void:
 		if int(f[0]) == -2:
 			b.name = "Dojo"
 			b.pressed.connect(func() -> void: dojo_requested.emit())
+			box.add_child(b)
+			continue
+		if int(f[0]) == -3:
+			b.name = "Legend"
+			b.pressed.connect(func() -> void: legend_requested.emit())
 			box.add_child(b)
 			continue
 		if int(f[0]) < 0:

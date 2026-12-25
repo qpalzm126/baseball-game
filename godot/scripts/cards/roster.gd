@@ -22,6 +22,7 @@ const TRAIN_POINTS := 2
 
 var owned := {}                 # id → true
 var levels := {}                # id → 特訓等級（0 不記）
+var custom: Array = []          # 自創球員卡，包含退休的
 var growth := Growth.new()      # 修煉點、調子、覺醒、羈絆
 var all_open := false           # 自由模式：不管收藏，所有卡都能用
 var slots := {}                 # BAT_SLOTS + PIT_SLOTS → 卡片 id（"" = 空）
@@ -46,7 +47,40 @@ static func all_slots() -> Array:
 
 
 func usable(id: String) -> bool:
+	if Rules.is_custom(id):
+		return owned.has(id)
 	return all_open or owned.has(id)
+
+
+## 內建的卡收藏了幾張（不含自創球員）。
+func collected() -> int:
+	return owned.keys().filter(func(id: String) -> bool: return not Rules.is_custom(id)).size()
+
+
+## 還在陣中的自創球員卡。
+func my_cards() -> Array:
+	return custom.filter(func(c: Dictionary) -> bool: return not c.get("retired", false))
+
+
+## 新的自創球員卡要用的 id。
+func next_custom_id() -> String:
+	return "my_%d" % (custom.size() + 1)
+
+
+func add_custom(c: Dictionary) -> void:
+	custom.append(c)
+	Rules.set_custom(custom)
+	owned[c["id"]] = true
+
+
+## 自創球員退休：離開陣容，資料留著（球季紀錄還會查到他）。
+func retire(id: String) -> void:
+	for c: Dictionary in custom:
+		if c["id"] == id:
+			c["retired"] = true
+	owned.erase(id)
+	for s: String in slots_of(id):
+		slots[s] = ""
 
 
 func level(id: String) -> int:
@@ -186,7 +220,7 @@ func _growth_value(id: String, slot: String) -> float:
 ## 在 cost 上限內組出整體最強的陣容。把「每 1 點 cost 值多少」當成價格 λ：λ 固定時逐步替換到不能再好，
 ## 再用二分法找出剛好不超過上限的 λ，最後把剩下的 cost 用掉。
 func auto_build() -> void:
-	var ids: Array = Rules.Data.CARDS.map(func(c: Dictionary) -> String: return c["id"]).filter(usable)
+	var ids: Array = Rules.all_cards().map(func(c: Dictionary) -> String: return c["id"]).filter(usable)
 	var costs := {}
 	var values := {}                # id → {slot → 價值}，只列放得進去的位置
 	for id: String in ids:
@@ -337,11 +371,24 @@ func save(path := SAVE_PATH) -> void:
 	var f := ConfigFile.new()
 	f.set_value("team", "owned", owned.keys())
 	f.set_value("team", "levels", levels)
+	f.set_value("team", "custom", custom)
 	f.set_value("team", "all_open", all_open)
 	f.set_value("team", "slots", slots)
 	f.set_value("team", "order", order)
 	growth.write(f)
 	f.save(path)
+
+
+## 存檔裡的自創球員卡格式對不對。
+static func _valid_custom(c: Variant) -> bool:
+	if not c is Dictionary or not c.has_all(["id", "name", "no", "league", "note"]) or not Rules.Data.LEAGUES.has(c["league"]):
+		return false
+	if c.has("trait") and not Rules.Data.TRAITS.has(c["trait"]):
+		return false
+	var five := func(v: Variant) -> bool: return v is Array and v.size() == 5
+	if c.has("bat"):
+		return five.call(c["bat"]) and c.get("pos") is Array and not c["pos"].is_empty() and c.has("side")
+	return five.call(c.get("pit")) and c.get("pitches") is Array and not c["pitches"].is_empty() and c.has("hand") and c.has("role")
 
 
 ## 讀檔，沒有存檔就用現有的卡自動組一隊。存檔裡不認得的卡（改版拿掉的）會變成空位。
@@ -353,6 +400,9 @@ func load_from(path := SAVE_PATH) -> void:
 			DirAccess.copy_absolute(path, path + ".bak")    # 檔案壞了：先留一份，之後存檔會蓋掉原本的
 		auto_build()
 		return
+	var saved_custom: Variant = f.get_value("team", "custom", [])
+	custom = (saved_custom if saved_custom is Array else []).filter(_valid_custom)
+	Rules.set_custom(custom)
 	var saved_owned: Variant = f.get_value("team", "owned", [])
 	for id in saved_owned if saved_owned is Array else []:
 		if not Rules.card(str(id)).is_empty():

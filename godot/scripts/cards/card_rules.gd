@@ -41,7 +41,25 @@ static func card(id: String) -> Dictionary:
 	if _by_id.is_empty():
 		for c: Dictionary in Data.CARDS:
 			_by_id[c["id"]] = c
-	return _by_id.get(id, {})
+	return _by_id.get(id, _custom.get(id, {}))
+
+
+## 自創球員卡（草根傳奇練出來的），由 Roster 讀檔時登記。退休的卡還查得到資料，但不會出現在 all_cards()。
+static var _custom := {}
+
+static func set_custom(cards: Array) -> void:
+	_custom = {}
+	for c: Dictionary in cards:
+		_custom[c["id"]] = c
+
+
+static func is_custom(id: String) -> bool:
+	return _custom.has(id)
+
+
+## 所有能用的卡：內建的加上自創的。
+static func all_cards() -> Array:
+	return Data.CARDS + _custom.values().filter(func(c: Dictionary) -> bool: return not c.get("retired", false))
 
 
 static func is_batter(c: Dictionary) -> bool:
@@ -87,13 +105,17 @@ static func _price(overall: float) -> float:
 
 
 static func cost_of(c: Dictionary) -> int:
+	return maxi(2, _full_cost(c) - int(c.get("discount", 0)))
+
+
+static func _full_cost(c: Dictionary) -> int:
 	if is_batter(c) and is_pitcher(c):
 		return roundi(_price(bat_overall(c)) + _price(pit_overall(c)) * TWO_WAY_EXTRA)
 	return roundi(_price(bat_overall(c) if is_batter(c) else pit_overall(c)))
 
 
 static func rarity_of(c: Dictionary) -> String:
-	var cost := cost_of(c)
+	var cost := _full_cost(c)
 	for r in RARITIES:
 		if cost >= int(r[0]):
 			return r[1]

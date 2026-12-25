@@ -95,7 +95,7 @@ func _build(page: VBoxContainer) -> void:
 
 ## 可以用的球員，陣容裡的排前面，用左右鍵切換。
 func _others() -> Array:
-	var ids: Array = CardRules.Data.CARDS.map(func(c: Dictionary) -> String: return c["id"]).filter(roster.usable)
+	var ids: Array = CardRules.all_cards().map(func(c: Dictionary) -> String: return c["id"]).filter(roster.usable)
 	var used := roster.slots.values()
 	return ids.filter(func(id: String) -> bool: return id in used) + ids.filter(func(id: String) -> bool: return not id in used)
 

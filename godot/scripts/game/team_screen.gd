@@ -287,7 +287,7 @@ func _build_header(page: VBoxContainer) -> void:
 		roster.auto_build()
 		_card = ""
 		_changed())
-	var free := _button("自由模式：開" if roster.all_open else "收藏 %d / %d" % [roster.owned.size(), CardRules.Data.CARDS.size()], func() -> void:
+	var free := _button("自由模式：開" if roster.all_open else "收藏 %d / %d" % [roster.collected(), CardRules.Data.CARDS.size()], func() -> void:
 		roster.all_open = not roster.all_open
 		_changed()
 		_message = "自由模式：所有球員卡都能用" if roster.all_open else "收藏模式：只能用收藏到的球員卡，每場比賽後可以挑一張新卡"
@@ -556,7 +556,7 @@ func _build_pool() -> Control:
 
 ## 清單的內容：選了位置就只列能放的，本職排前面；其餘依 cost 由高到低，還沒收藏到的在最後。
 func _pool() -> Array:
-	var out: Array = CardRules.Data.CARDS.filter(func(c: Dictionary) -> bool:
+	var out: Array = CardRules.all_cards().filter(func(c: Dictionary) -> bool:
 		return (_league == "" or c["league"] == _league) and (_slot == "" or CardRules.fits(c, _slot)))
 	var rank := func(c: Dictionary) -> float:
 		var v := float(CardRules.cost_of(c))
