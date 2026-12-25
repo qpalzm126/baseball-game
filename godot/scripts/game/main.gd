@@ -763,7 +763,7 @@ func _page_open() -> bool:
 	return dojo_screen.visible or touch_ui and get_children().any(func(c: Node) -> bool: return c is OverlayScreen and c.visible)
 
 
-## 全螢幕頁面不透明，後面的球場看不到，就不畫，頁面會順很多，也比較省電。
+## 全螢幕頁面的底色幾乎不透明，後面的球場看不清楚，就不畫，頁面會順很多，也比較省電。
 func _update_3d() -> void:
 	get_viewport().disable_3d = get_children().any(func(c: Node) -> bool: return (c is OverlayScreen or c == team_screen) and c.visible)
 
