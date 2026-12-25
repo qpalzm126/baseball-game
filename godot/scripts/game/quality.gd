@@ -54,7 +54,7 @@ func apply() -> void:
 	var root := get_tree().root
 	var l: Dictionary = LEVELS[level]
 	root.scaling_3d_scale = scale_for(float(root.size.x) * root.size.y, level, _touch)
-	root.msaa_3d = l["msaa"]
+	root.msaa_3d = mini(l["msaa"], Viewport.MSAA_2X) if _touch else l["msaa"]   # 手機像素很密，2 倍就夠
 	if get_parent().has_meta("sun"):
 		(get_parent().get_meta("sun") as DirectionalLight3D).shadow_enabled = l["shadow"]
 
