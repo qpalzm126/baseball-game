@@ -2,6 +2,7 @@ extends RefCounted
 ## 玩家的球隊：收藏、陣容、打序，以及自動編隊與存檔。純邏輯，畫面在 scripts/game/team_screen.gd。
 
 const Rules := preload("res://scripts/cards/card_rules.gd")
+const Growth := preload("res://scripts/cards/growth.gd")
 
 const SAVE_PATH := "user://team.cfg"
 ## 一開始就有的卡：全部 N 卡，加上這幾張。
@@ -21,6 +22,7 @@ const TRAIN_POINTS := 2
 
 var owned := {}                 # id → true
 var levels := {}                # id → 特訓等級（0 不記）
+var growth := Growth.new()      # 修煉點、調子、覺醒、羈絆
 var all_open := false           # 自由模式：不管收藏，所有卡都能用
 var slots := {}                 # BAT_SLOTS + PIT_SLOTS → 卡片 id（"" = 空）
 var order: Array[String] = []   # 打序：九個 BAT_SLOTS
@@ -51,10 +53,25 @@ func level(id: String) -> int:
 	return clampi(int(levels.get(id, 0)), 0, TRAIN_COSTS.size())
 
 
-## 特訓之後的能力。key：bat 或 pit。
+## 特訓和修煉之後的能力（不含調子、羈絆這種會變動的加成）。key：bat 或 pit。
 func trained(c: Dictionary, key: String) -> Array:
 	var up := level(c["id"]) * TRAIN_POINTS
-	return c[key].map(func(v: int) -> float: return minf(float(v) + up, Rules.STAT_MAX))
+	var ups := growth.ups(c["id"], key)
+	return range(5).map(func(i: int) -> float: return minf(float(c[key][i]) + up + int(ups[i]), Rules.STAT_MAX))
+
+
+## 修煉一項能力：key 是 bat 或 pit，stat 是 BAT_STATS／PIT_STATS 的索引，points 是修煉點。
+## 回傳 {"gained"（真的加了幾點）, "ups"（能力升了幾點）, "have", "need"（下一點的進度）, "max"（到潛力上限了）}。存檔由呼叫的人處理。
+func practice(id: String, key: String, stat: int, points: int) -> Dictionary:
+	return growth.practice(id, key, stat, points)
+
+
+## 修煉小遊戲用：score 是 0–1 的表現，bonus 是倍率（每日首次、難度……）。回傳同 practice()，多一個 "points"（這次給了幾點）。
+func drill(id: String, key: String, stat: int, score: float, bonus := 1.0) -> Dictionary:
+	var points := roundi(Growth.DRILL_POINTS * clampf(score, 0.0, 1.0) * maxf(0.0, bonus))
+	var out := practice(id, key, stat, points)
+	out["points"] = points
+	return out
 
 
 ## 升一級，已經滿級回傳 false。付錢由呼叫的人處理。
@@ -157,6 +174,15 @@ static func _value(id: String, slot: String) -> float:
 	return v
 
 
+## 特訓、修煉和調子在這個位置多值多少。
+func _growth_value(id: String, slot: String) -> float:
+	var ups := growth.ups(id, "pit" if slot in Rules.PIT_SLOTS else "bat")
+	var sum := 0.0
+	for u: int in ups:
+		sum += u
+	return (level(id) * TRAIN_POINTS + sum / 5.0 + growth.mood_bonus(id)) * (0.55 if slot.begins_with("RP") else 1.0)
+
+
 ## 在 cost 上限內組出整體最強的陣容。把「每 1 點 cost 值多少」當成價格 λ：λ 固定時逐步替換到不能再好，
 ## 再用二分法找出剛好不超過上限的 λ，最後把剩下的 cost 用掉。
 func auto_build() -> void:
@@ -169,7 +195,7 @@ func auto_build() -> void:
 		values[id] = {}
 		for s: String in all_slots():
 			if Rules.fits(c, s):
-				values[id][s] = _value(id, s) + level(id) * TRAIN_POINTS * (0.55 if s.begins_with("RP") else 1.0)
+				values[id][s] = _value(id, s) + _growth_value(id, s)
 	ids.sort_custom(func(a: String, b: String) -> bool: return costs[a] < costs[b])
 	var cheapest := {}
 	for s: String in all_slots():
@@ -257,20 +283,25 @@ func auto_order() -> void:
 
 # ---------------------------------------------------------------- 比賽用的資料
 
-## 依打序的九位打者：{"card", "slot", "stats"}（stats 已含球隊加成）。
+## 依打序的九位打者：{"card", "slot", "stats", "traits"}（stats 已含球隊加成、羈絆與調子）。
 func hitters() -> Array:
-	var bonus: Array = Rules.combo_bonus(slots)["bat"]
-	return order.map(func(s: String) -> Dictionary:
-		var c := Rules.card(slots[s])
-		return {"card": c, "slot": s, "stats": Rules.stats_with(trained(c, "bat"), bonus, s, c)})
+	return _lineup(order, "bat")
 
 
-## 先發加三位後援：{"card", "slot", "stats"}。
+## 先發加三位後援，格式同 hitters()。
 func pitchers() -> Array:
-	var bonus: Array = Rules.combo_bonus(slots)["pit"]
-	return Rules.PIT_SLOTS.map(func(s: String) -> Dictionary:
+	return _lineup(Rules.PIT_SLOTS, "pit")
+
+
+func _lineup(where: Array, key: String) -> Array:
+	var team: Array = Rules.combo_bonus(slots)[key]
+	var bonds := growth.bond_bonus(slots)
+	return where.map(func(s: String) -> Dictionary:
 		var c := Rules.card(slots[s])
-		return {"card": c, "slot": s, "stats": Rules.stats_with(trained(c, "pit"), bonus)})
+		var mood := growth.mood_bonus(slots[s])
+		var bond: Array = bonds.get(slots[s], {}).get(key, [0, 0, 0, 0, 0])
+		var bonus := range(5).map(func(i: int) -> int: return int(team[i]) + mood + int(bond[i]))
+		return {"card": c, "slot": s, "stats": Rules.stats_with(trained(c, key), bonus, s, c), "traits": growth.traits(slots[s])})
 
 
 # ---------------------------------------------------------------- 收藏獎勵
@@ -309,6 +340,7 @@ func save(path := SAVE_PATH) -> void:
 	f.set_value("team", "all_open", all_open)
 	f.set_value("team", "slots", slots)
 	f.set_value("team", "order", order)
+	growth.write(f)
 	f.save(path)
 
 
@@ -330,6 +362,7 @@ func load_from(path := SAVE_PATH) -> void:
 	for id in saved_levels if saved_levels is Dictionary else {}:
 		if not Rules.card(str(id)).is_empty():
 			levels[str(id)] = int(saved_levels[id])
+	growth.read(f)
 	all_open = f.get_value("team", "all_open", false) == true
 	var saved: Variant = f.get_value("team", "slots", {})
 	if not saved is Dictionary:

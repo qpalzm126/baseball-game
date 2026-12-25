@@ -215,7 +215,18 @@ static func rating_from_mult(mult: float, per_point := PER_POINT) -> float:
 
 # ---------------------------------------------------------------- 特殊能力
 
-## 打者特殊能力在目前局面的加值（五項）。ctx：risp（得點圈有人）、balls、strikes、behind（落後）。
+## 好幾個特殊能力在目前局面的加值總和。key：bat 或 pit。
+static func boosts(key: String, traits: Array, ctx: Dictionary) -> Array:
+	var sum := [0, 0, 0, 0, 0]
+	for t: String in traits:
+		var b := hitter_boost(t, ctx) if key == "bat" else pitcher_boost(t, ctx)
+		for i in 5:
+			sum[i] += int(b[i])
+	return sum
+
+
+## 打者特殊能力在目前局面的加值（五項）。
+## ctx：risp（得點圈有人）、balls、strikes、behind（落後）、loaded（滿壘）、first_inning、last（最後一局以後）。
 static func hitter_boost(trait_id: String, ctx: Dictionary) -> Array:
 	match trait_id:
 		"clutch":
@@ -230,10 +241,23 @@ static func hitter_boost(trait_id: String, ctx: Dictionary) -> Array:
 		"comeback":
 			if ctx["behind"]:
 				return [10, 10, 0, 0, 0]
+		"loaded":
+			if ctx.get("loaded", false):
+				return [20, 20, 0, 0, 0]
+		"opener":
+			if ctx.get("first_inning", false):
+				return [10, 10, 0, 0, 0]
+		"finale":
+			if ctx.get("last", false):
+				return [12, 12, 0, 0, 0]
+		"patient":
+			if int(ctx["balls"]) > int(ctx["strikes"]):
+				return [12, 0, 0, 0, 0]
 	return [0, 0, 0, 0, 0]
 
 
-## 投手特殊能力在目前局面的加值（五項）。ctx：on（壘上有人）、strikes、last（最後一局以後）、pitches（上場後投了幾球）。
+## 投手特殊能力在目前局面的加值（五項）。ctx：on（壘上有人）、strikes、last（最後一局以後）、pitches（上場後投了幾球）、
+## balls、risp（得點圈有人）、ahead（領先）。
 static func pitcher_boost(trait_id: String, ctx: Dictionary) -> Array:
 	match trait_id:
 		"whiff":
@@ -251,4 +275,13 @@ static func pitcher_boost(trait_id: String, ctx: Dictionary) -> Array:
 		"burst":
 			if int(ctx["pitches"]) < 15:
 				return [12, 0, 0, 0, 0]
+		"ambush":
+			if int(ctx.get("balls", 0)) + int(ctx["strikes"]) == 0:
+				return [12, 12, 0, 0, 0]
+		"wall":
+			if ctx.get("risp", false):
+				return [12, 0, 0, 0, 12]
+		"guard":
+			if ctx.get("ahead", false):
+				return [0, 10, 10, 0, 0]
 	return [0, 0, 0, 0, 0]
