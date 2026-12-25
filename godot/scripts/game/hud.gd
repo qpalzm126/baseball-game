@@ -1241,9 +1241,8 @@ func set_special(show: bool, value := 0.0, ready := false, armed := false, title
 		_special_button.add_theme_font_size_override("font_size", 20)
 		_special_button.pressed.connect(func() -> void: special_pressed.emit())
 		_root.add_child(_special_button)
-	if _momentum.visible != show:
-		_momentum.visible = show
-		_momentum.position = _stamina.position + Vector2(0, 21)
+	_momentum.visible = show
+	_momentum.position = _stamina.position + Vector2(0, 21)
 	if _momentum.value != value or _momentum.color != color:
 		_momentum.value = value
 		_momentum.color = color

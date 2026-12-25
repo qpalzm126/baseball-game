@@ -1433,7 +1433,8 @@ func _resume() -> void:
 func _pause() -> void:
 	mode = Mode.PAUSED
 	tutorial_panel.visible = false
-	menu.show_pause()
+	hud.visible = false            # 球種清單和提示不要從選單後面透出來
+	menu.show_pause("" if game == null else "%d 局%s　%s %d : %d %s" % [game.inning, "上" if game.top else "下", teams_def[0]["name"], game.score[0], game.score[1], teams_def[1]["name"]])
 	menu.set_restart_text("重新開始（落後時算輸）" if session is TourSession or session is SeasonSession else "")
 
 
@@ -2821,10 +2822,9 @@ func _derby_over() -> void:
 	records.save(RECORDS_PATH)
 	var sub := "%d 支全壘打　最遠 %d ft\n最佳紀錄 %d 分　球探幣 +%d" % [derby_hr, roundi(derby_longest), maxi(best_score, derby_score), derby_score * DERBY_COINS]
 	if new_best:
-		sub = "新紀錄！　" + sub
 		sfx.cheer(1.0, 2.5)
 	hud.visible = false
-	menu.show_game_over("%d 分" % derby_score, sub, {}, 1 if new_best else 0, "全壘打大賽結束")
+	menu.show_game_over("%d 分" % derby_score, sub, {}, 1 if new_best else 0, "全壘打大賽　新紀錄！" if new_best else "全壘打大賽結束")
 
 
 ## 值得重播的 play：全壘打、三壘安打、飛撲接殺、雙殺、在本壘被觸殺、再見安打。
@@ -3473,18 +3473,15 @@ func _today_text(team: int, slot: int) -> String:
 
 
 ## 比賽結束畫面上的個人成績。
+## 比分和失分在上面、逐局表裡都有了，這裡只寫打了幾支、三振幾個。
 func _box_text() -> String:
 	var b: Dictionary = box["bat"]
 	var p: Dictionary = box["pitch"]
-	var bat := "打擊 %d 打數 %d 安打" % [int(b.get("ab", 0)), int(b.get("hits", 0))]
-	if int(b.get("hr", 0)) > 0:
-		bat += "（%d 支全壘打）" % int(b["hr"])
-	if int(b.get("bb", 0)) > 0:
-		bat += " %d 保送" % int(b["bb"])
-	if int(b.get("hbp", 0)) > 0:
-		bat += " %d 觸身球" % int(b["hbp"])
-	var pit := "投球 %d 球 %d 三振 被 %d 安打 失 %d 分" % [int(p.get("pitches", 0)), int(p.get("k", 0)), int(p.get("hits", 0)), game.score[GameState.AWAY]]
-	return bat + "\n" + pit
+	var bat := "打擊　%d 打數 %d 安打" % [int(b.get("ab", 0)), int(b.get("hits", 0))]
+	for kv: Array in [["hr", "全壘打"], ["bb", "保送"], ["hbp", "觸身球"]]:
+		if int(b.get(kv[0], 0)) > 0:
+			bat += "・%d %s" % [int(b[kv[0]]), kv[1]]
+	return bat + "\n投球　%d 三振・被 %d 安打" % [int(p.get("k", 0)), int(p.get("hits", 0))]
 
 
 func _beaten() -> Array:

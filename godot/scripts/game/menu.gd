@@ -30,6 +30,8 @@ var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, 
 var _root: Control
 var _title_page: Control
 var _pause_page: Control
+var _pause_info: Label
+var _more_open := false          # 暫停選單的「更多設定」有沒有展開
 var _over_page: Control
 var _over_kicker: Label
 var _records_label: Label
@@ -37,6 +39,8 @@ var _records_text := ""
 var _beaten: Array = [false, false, false, false]
 var _over_title: Label
 var _over_sub: Label
+var _over_detail: Label
+var _over_text := ""             # show_game_over 的 sub 原文，換直橫式時重建用
 var _over_table: Control
 var _innings_rows: Array[Control] = []
 var _help_panel: PanelContainer
@@ -112,14 +116,17 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_touch = touch
 	var title_shown := _title_page.visible
 	var pause_shown := _pause_page.visible
+	var info := _pause_info.text
 	var over_shown := _over_page.visible
-	var over := [_over_title.text, _over_sub.text, _over_table.get_meta("data", {}), _over_table.get_meta("result", 0), _over_kicker.text]
+	var over := [_over_title.text, _over_text, _over_table.get_meta("data", {}), _over_table.get_meta("result", 0), _over_kicker.text]
 	for page: Control in [_title_page, _pause_page, _over_page]:
 		_root.remove_child(page)
 		page.queue_free()
 	_build_pages()
 	_title_page.visible = title_shown
 	_pause_page.visible = pause_shown
+	_pause_info.text = info
+	_pause_info.visible = info != ""
 	if over_shown:
 		show_game_over(over[0], over[1], over[2], over[3], over[4])
 
@@ -213,7 +220,7 @@ func _selector(label: String, key: String) -> HBoxContainer:
 
 
 ## 難度、打擊方式、提示、左右打與左右投。wide：橫式主選單高度有限，兩個一列。
-func _add_batting_rows(col: VBoxContainer, wide: bool, title: bool) -> void:
+func _add_batting_rows(col: VBoxContainer, wide: bool, title: bool) -> Dictionary:
 	var rows := {}
 	for item: Array in [["難度", "difficulty"], ["打擊方式", "bat_style"], ["打擊提示", "aids"], ["打者", "batter_side"], ["投手", "pitcher_hand"]]:
 		if _portrait and title and item[1] in ["aids", "batter_side", "pitcher_hand"]:
@@ -224,12 +231,13 @@ func _add_batting_rows(col: VBoxContainer, wide: bool, title: bool) -> void:
 	if not wide:
 		for key: String in rows:
 			col.add_child(rows[key])
-		return
+		return rows
 	for pair: Array in [["difficulty"], ["bat_style", "aids"], ["batter_side", "pitcher_hand"]]:
 		var line: Array = pair.map(func(key: String) -> Control: return rows[key])
 		if pair == ["difficulty"]:
 			line.append(_rival_row)
 		_pair(col, line)
+	return rows
 
 
 func _pair(col: VBoxContainer, rows: Array) -> void:
@@ -528,14 +536,35 @@ func _build_pause_page() -> Control:
 	panel.add_child(col)
 	var title := Label.new()
 	title.text = "暫停"
-	title.add_theme_font_size_override("font_size", 48)
+	title.add_theme_font_size_override("font_size", 40)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(title)
+	_pause_info = Label.new()      # 暫停時場上的字都收起來，比分寫在這裡
+	_pause_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_info.add_theme_color_override("font_color", Color(0.75, 0.8, 0.88))
+	col.add_child(_pause_info)
 	var resume := _button("▶  繼續", func() -> void: resume_requested.emit(), true)
 	resume.name = "Resume"
 	col.add_child(resume)
 	# 手機沒有鍵盤快捷鍵，常用設定也放在暫停選單
-	_add_batting_rows(col, false, false)
+	var rows := _add_batting_rows(col, false, false)
+	# 比賽中很少改的收在「更多設定」裡
+	var more := _button("", func() -> void: pass)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	for key: String in ["aids", "batter_side", "pitcher_hand"]:
+		var row: Control = rows[key]
+		col.remove_child(row)
+		box.add_child(row)
+	col.add_child(more)
+	col.add_child(box)
+	var fold := func() -> void:
+		box.visible = _more_open
+		more.text = "更多設定　%s" % ("▲" if _more_open else "▼")
+	more.pressed.connect(func() -> void:
+		_more_open = not _more_open
+		fold.call())
+	fold.call()
 	col.add_child(_sound_button())
 	var restart := _button("重新開始（清除統計）", func() -> void: restart_requested.emit())
 	restart.name = "Restart"
@@ -572,12 +601,17 @@ func _build_over_page() -> Control:
 	_over_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_over_title)
 	_over_sub = Label.new()
-	_over_sub.add_theme_font_size_override("font_size", 26)
+	_over_sub.add_theme_font_size_override("font_size", 32)
 	_over_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_over_sub)
+	_over_detail = Label.new()
+	_over_detail.add_theme_font_size_override("font_size", 20)
+	_over_detail.add_theme_color_override("font_color", Color(0.75, 0.8, 0.88))
+	_over_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var table_box := CenterContainer.new()
 	_over_table = table_box
 	col.add_child(table_box)
+	col.add_child(_over_detail)
 	var again := _button("▶  再來一場", func() -> void: restart_requested.emit(), true)
 	again.name = "Again"
 	col.add_child(again)
@@ -605,7 +639,10 @@ func show_game_over(title: String, sub: String, data: Dictionary, result: int, k
 	_over_kicker.text = kicker
 	_over_title.text = title
 	_over_title.add_theme_color_override("font_color", Color("fbbf24") if result > 0 else (Color("93c5fd") if result < 0 else Color.WHITE))
-	_over_sub.text = sub
+	_over_text = sub
+	_over_sub.text = sub.get_slice("\n", 0)          # 第一行是比分，其他的寫小一點放在表格下面
+	_over_detail.text = sub.substr(_over_sub.text.length() + 1)
+	_over_detail.visible = _over_detail.text != ""
 	for c in _over_table.get_children():
 		c.queue_free()
 	_over_table.set_meta("data", data)
@@ -751,7 +788,10 @@ func show_title() -> void:
 	(_title_page.find_child("Start", true, false) as Button).grab_focus.call_deferred()
 
 
-func show_pause() -> void:
+## info：局數和比分，練習模式是空字串。
+func show_pause(info := "") -> void:
+	_pause_info.text = info
+	_pause_info.visible = info != ""
 	_title_page.visible = false
 	_pause_page.visible = true
 	_over_page.visible = false
