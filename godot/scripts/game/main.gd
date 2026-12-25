@@ -9,6 +9,7 @@ const BatModel := preload("res://scripts/physics/bat_model.gd")
 const Contact := preload("res://scripts/physics/contact.gd")
 const BatterBody := preload("res://scripts/physics/batter_body.gd")
 const PitchPlan := preload("res://scripts/sim/pitch_plan.gd")
+const WindowSize := preload("res://scripts/game/window_size.gd")
 const FieldBuilder := preload("res://scripts/game/field_builder.gd")
 const Sfx := preload("res://scripts/game/sfx.gd")
 const Hud := preload("res://scripts/game/hud.gd")
@@ -403,6 +404,7 @@ var derby_targets: DerbyTargets
 var _derby_prev := Vector3.ZERO
 var records := ConfigFile.new()
 var prefs := ConfigFile.new()
+var window_size := WindowSize.DEFAULT   # WindowSize.NAMES 的索引；記在 SETTINGS_PATH
 var background_sound := true     # 觀眾聲、歡呼與風琴；記在 SETTINGS_PATH
 
 # 擊出去的球：PlaySim 算好的整個 play 與播放時間
@@ -516,6 +518,8 @@ func _ready() -> void:
 	records.load(RECORDS_PATH)
 	prefs.load(SETTINGS_PATH)
 	background_sound = bool(prefs.get_value("audio", "background", true))
+	window_size = clampi(int(prefs.get_value("video", "window", WindowSize.DEFAULT)), 0, WindowSize.NAMES.size() - 1)
+	WindowSize.apply(window_size)
 	roster.load_from()
 	_load_batting_prefs()
 	if not "--autoplay" in OS.get_cmdline_user_args():
@@ -1500,6 +1504,11 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 			park = int(value)
 		"background_sound":
 			_set_background_sound(bool(value))
+		"window":
+			window_size = int(value)
+			WindowSize.apply(window_size)
+			prefs.set_value("video", "window", window_size)
+			prefs.save(SETTINGS_PATH)
 	if key in SAVED_SETTINGS:
 		prefs.set_value("menu", key, value)
 		prefs.save(SETTINGS_PATH)
@@ -3697,7 +3706,7 @@ func _refresh_hud() -> void:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
 		menu.set_rival_max(_rival_open())
-		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "rival": rival, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "aids": _aids(), "bat_style": bat_style, "background_sound": background_sound})
+		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "rival": rival, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "aids": _aids(), "bat_style": bat_style, "background_sound": background_sound, "window": window_size})
 	if role == Role.PITCH:
 		var who := "投球模式" if game == null else "比賽　%d 局%s　你在守備" % [game.inning, "上" if game.top else "下"]
 		hud.set_settings("%s　難度：%s\n你是%s　對 %s打者" % [who, DIFFICULTIES[difficulty]["name"], "右投" if pitcher_hand > 0 else "左投", "右打" if batter_side > 0 else "左打"])
