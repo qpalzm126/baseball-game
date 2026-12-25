@@ -29,7 +29,7 @@ const TYPES := {
 	"closer": {"name": "終結者", "key": "pit", "shape": [18, 8, 12, -30, 10], "traits": ["closer", "burst", "whiff"], "pitches": ["FF", "FC", "SL"], "role": "後援"},
 }
 const EXTRA_POS := {"C": "1B", "1B": "LF", "2B": "SS", "3B": "1B", "SS": "2B", "LF": "RF", "CF": "LF", "RF": "LF"}
-const HAIRS := [[Parts.Hair.BOB, "短髮"], [Parts.Hair.SPIKY, "刺蝟頭"], [Parts.Hair.STRAIGHT, "長直髮"], [Parts.Hair.TWIN, "雙馬尾"], [Parts.Hair.PONY, "馬尾"]]
+const HAIRS := [[Parts.Hair.BOB, "短髮"], [Parts.Hair.SPIKY, "刺蝟頭"], [Parts.Hair.CROP, "俐落短髮"], [Parts.Hair.STRAIGHT, "長直髮"], [Parts.Hair.TWIN, "雙馬尾"], [Parts.Hair.PONY, "馬尾"]]
 const SKINS := [Color("fbe3d2"), Color("f3cfb3"), Color("dba67c"), Color("a86f4a"), Color("6d4630")]
 const FACES := [[0, "柔和"], [1, "俐落"]]
 const HAIR_COLORS := [Color("241c22"), Color("6b3f2a"), Color("e0b04a"), Color("d8dbe6"), Color("c8423b"), Color("e98ab0"), Color("6a55c8"), Color("3f7fd0"), Color("3f9a6c")]

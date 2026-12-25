@@ -45,7 +45,7 @@ void vertex() {
 	float shoulder = smoothstep(0.10, 0.17, ax) * smoothstep(0.34, 0.26, ax) * smoothstep(1.32, 1.42, rp.y);
 	float limb = smoothstep(0.24, 0.34, ax) * step(1.2, rp.y);
 	float shank = step(ax, 0.3) * smoothstep(0.12, 0.2, rp.y) * smoothstep(0.55, 0.45, rp.y);
-	push -= neck * mix(0.012, 0.024, smoothstep(1.55, 1.60, rp.y)) + shoulder * 0.010 + limb * mix(0.012, 0.0, smoothstep(0.58, 0.68, ax)) + shank * 0.006;
+	push -= neck * mix(0.012, 0.034, smoothstep(1.55, 1.60, rp.y)) + shoulder * 0.010 + limb * mix(0.012, 0.0, smoothstep(0.58, 0.68, ax)) + shank * 0.006;
 #endif
 	VERTEX += NORMAL * push;
 }

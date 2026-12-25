@@ -24,7 +24,7 @@ const HEAD_SCALE := 1.32
 const ANIME := "res://assets/characters/anime/"
 const ANIME_SHADER := preload("res://shaders/anime_head.gdshader")
 const ANIME_FACES := ["face_a", "face_c"]
-const ANIME_HAIRS := {Parts.Hair.BOB: "bob", Parts.Hair.SPIKY: "spiky", Parts.Hair.STRAIGHT: "straight", Parts.Hair.TWIN: "twin", Parts.Hair.PONY: "pony"}
+const ANIME_HAIRS := {Parts.Hair.BOB: "bob", Parts.Hair.SPIKY: "spiky", Parts.Hair.STRAIGHT: "straight", Parts.Hair.TWIN: "twin", Parts.Hair.PONY: "pony", Parts.Hair.CROP: "crop"}
 ## 臉部網格的表情順序是 Fun、Angry、Joy、Sorrow、Close；每種心情各用多少。
 const MOOD_FACES := {Mood.SMILE: [0.6, 0.0, 0.0, 0.0], Mood.FOCUS: [0.0, 0.45, 0.0, 0.0], Mood.HAPPY: [0.0, 0.0, 1.0, 0.0], Mood.SAD: [0.0, 0.0, 0.0, 1.0]}
 const ANIME_DROP := -0.014           # 動漫的下巴比較短，頭放低一點才接得上脖子

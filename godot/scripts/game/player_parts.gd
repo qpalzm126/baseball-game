@@ -14,7 +14,7 @@ const PART_BARS := 6
 const PART_PAD := 7
 
 enum Hat { CAP, HELMET, CATCHER }
-enum Hair { NONE, SHORT, MEDIUM, LONG, CURLY, BOB, SPIKY, STRAIGHT, TWIN, PONY }    # BOB 以後是匯入人物用的動漫髮型
+enum Hair { NONE, SHORT, MEDIUM, LONG, CURLY, BOB, SPIKY, STRAIGHT, TWIN, PONY, CROP }    # BOB 以後是匯入人物用的動漫髮型
 
 static var _heads := {}
 static var _gloves := {}

@@ -1,9 +1,11 @@
 extends SceneTree
 ## 把 VRoid 官方範例模型的臉和頭髮，烤成匯入人物用的動漫頭 assets/characters/anime/。
-## 來源是 VRoid Project 的 AvatarSample_A、B、C，授權寫在模型檔裡：任何人可用、可修改、可散布、可商用、不必標示（見 anime/LICENSE.txt）。
-## 原始檔每個 15 MB，不放進 repo。npm 套件 @v-idol/vidol-agent-sample-a／-b／-c 裡的 model.vrm 就是這三個檔。
+## 來源是 VRoid Project 早期（β 版）放出的三個 CC0 範例模型，授權 CC0 也寫在模型檔裡（見 anime/LICENSE.txt）：
+## HairSample_Female（f）、HairSample_Male（m）、AvatarSample_D_Darkness（d）。
+## 現在 VRoid Studio 附的 AvatarSample_A、B、C 條款不同，不能拿來做捏角色的功能，不要換成那幾個。
+## 原始檔每個 10 MB 以上，不放進 repo，下載位置寫在 LICENSE.txt。
 ##
-## 重跑：godot --headless --path godot -s res://tools/bake_anime.gd -- a.vrm b.vrm c.vrm
+## 重跑：godot --headless --path godot -s res://tools/bake_anime.gd -- HairSample_Female.vrm HairSample_Male.vrm AvatarSample_D_Darkness.vrm
 ##
 ## 顏色全部改成灰階或相對值，髮色、瞳色、膚色由 anime_head.gdshader 上色。頭髮依帽子的形狀先壓好、
 ## 藏在帽子裡的部分刪掉，所以每種髮型 × 每種帽子各一個網格。座標跟 player_parts.gd 一樣：-Z 是臉的方向。
@@ -13,8 +15,8 @@ const Parts := preload("res://scripts/game/player_parts.gd")
 const OUT := "res://assets/characters/anime/"
 
 ## 模型（公尺，原點在 Head 骨頭）→ 遊戲的頭。
-const SCALE := 1.0
-const LIFT := {"a": -0.060, "b": -0.060, "c": -0.050}
+const SCALE := {"f": 1.0, "m": 1.05, "d": 1.11}
+const LIFT := {"f": -0.060, "m": -0.055, "d": -0.060}
 
 const FACE_SIZE := 1024
 ## 貼圖在臉部圖集裡的位置：材質關鍵字 → [原圖取哪一塊（比例）, 放在哪裡（像素）, 部位編號]。
@@ -32,7 +34,7 @@ const FACES := ["ALL_Fun", "ALL_Angry", "ALL_Joy", "ALL_Sorrow", "EYE_Close"]
 const PART_HAIR := 6
 
 ## 頭髮貼圖：[哪個模型, 材質名字的結尾]，在 Texture2DArray 裡的順序就是 UV2.y。
-const HAIR_LAYERS := [["a", "HAIR_03"], ["a", "HAIR_01"], ["c", "HAIR"], ["b", "HAIR_01"], ["b", "HAIR_02"]]
+const HAIR_LAYERS := [["f", "HAIR_01"], ["m", "HAIR"], ["d", "HAIR_01"]]
 const HAIR_TRIS := 3600
 const HATS := {"cap": Parts.Hat.CAP, "helmet": Parts.Hat.HELMET, "catcher": Parts.Hat.CATCHER}
 
@@ -42,15 +44,16 @@ var _models := {}
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	for i in 3:
-		_models["abc"[i]] = _open(args[i])
+		_models["fmd"[i]] = _open(args[i])
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
-	for k: String in ["a", "c"]:
-		_bake_face(k)
+	_bake_face("f", "a")
+	_bake_face("m", "c")
 	_bake_hair_textures()
 	var strands := {
-		"bob": _strands("a", func(_i: int, _b: AABB, _mat: String) -> bool: return true),
-		"spiky": _strands("c", func(_i: int, _b: AABB, _mat: String) -> bool: return true),
-		"straight": _crown() + _long(),
+		"bob": _bob(),
+		"spiky": _strands("m", func(_box: AABB) -> bool: return true),
+		"crop": _crop(),
+		"straight": _long(),
 		"twin": _crown() + _tails(false),
 		"pony": _crown() + _tails(true),
 	}
@@ -74,7 +77,7 @@ func _open(path: String) -> Dictionary:
 
 ## 網格的座標 → 頭的座標。
 func _to_head(k: String, m: MeshInstance3D) -> Transform3D:
-	var turn := Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * SCALE), Vector3(0, LIFT[k], 0))
+	var turn := Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * (SCALE[k] as float)), Vector3(0, LIFT[k], 0))
 	return turn * Transform3D(Basis(), -(_models[k]["head"] as Vector3)) * (_models[k]["place"] as Transform3D) * m.transform
 
 
@@ -94,7 +97,7 @@ func _image(mat: Material) -> Image:
 
 # ---------------------------------------------------------------- 臉
 
-func _bake_face(k: String) -> void:
+func _bake_face(k: String, name_out: String) -> void:
 	var m := _mesh(k, "Face")
 	var to := _to_head(k, m)
 	var nb := to.basis.inverse().transposed()
@@ -158,9 +161,9 @@ func _bake_face(k: String) -> void:
 		full.append(a)
 	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, out, full)
 	im.generate_lods(60.0, 0.0, [])
-	_report("face_" + k, im)
-	ResourceSaver.save(im.get_mesh(), OUT + "face_%s.res" % k, ResourceSaver.FLAG_COMPRESS)
-	atlas.save_png(OUT + "face_%s.png" % k)
+	_report("face_" + name_out, im)
+	ResourceSaver.save(im.get_mesh(), OUT + "face_%s.res" % name_out, ResourceSaver.FLAG_COMPRESS)
+	atlas.save_png(OUT + "face_%s.png" % name_out)
 
 
 ## 下巴底下接一小段脖子，轉頭時才不會看到身體的脖子開口。
@@ -172,7 +175,7 @@ func _neck(out: Array, blend: Array[Array]) -> void:
 		for c in cols + 1:
 			var a := TAU * c / cols
 			var d := Vector3(sin(a), 0, -cos(a))
-			var p := Vector3(0, lerpf(-0.03, -0.125, v), lerpf(0.018, 0.022, v)) + d * lerpf(0.040, 0.036, v)
+			var p := Vector3(0, lerpf(-0.03, -0.125, v), lerpf(0.018, 0.022, v)) + d * lerpf(0.045, 0.037, v)
 			out[Mesh.ARRAY_VERTEX].append(p)
 			out[Mesh.ARRAY_NORMAL].append(d)
 			out[Mesh.ARRAY_TEX_UV].append(Vector2(0.5, 0.72) * 704.0 / FACE_SIZE)
@@ -267,17 +270,19 @@ func _bake_hair_textures() -> void:
 	strip.save_png(OUT + "hair.png")
 
 
-## VRoid 的頭髮一束就是一個表面。keep(編號, 範圍, 材質) 決定要不要。回傳 [{points, normals, uvs, index, layer}]。
+## VRoid 的頭髮一束就是一個表面。keep(範圍) 決定要不要，不是頭髮貼圖的（髮夾、耳朵內側）一律不要。回傳 [{points, normals, uvs, index, layer}]。
 func _strands(k: String, keep: Callable) -> Array:
 	var m := _mesh(k, "Hair")
 	var to := _to_head(k, m)
 	var nb := to.basis.inverse().transposed()
+	var layer := "fmd".find(k)
 	var out := []
 	for s in m.mesh.get_surface_count():
-		var mat := m.mesh.surface_get_material(s).resource_name
+		if not m.mesh.surface_get_material(s).resource_name.ends_with(HAIR_LAYERS[layer][1]):
+			continue
 		var arr := m.mesh.surface_get_arrays(s)
 		var remap := {}
-		var one := {"points": PackedVector3Array(), "normals": PackedVector3Array(), "uvs": PackedVector2Array(), "index": PackedInt32Array(), "layer": 0}
+		var one := {"points": PackedVector3Array(), "normals": PackedVector3Array(), "uvs": PackedVector2Array(), "index": PackedInt32Array(), "layer": layer}
 		var box := AABB()
 		for i: int in arr[Mesh.ARRAY_INDEX]:
 			if not remap.has(i):
@@ -288,53 +293,73 @@ func _strands(k: String, keep: Callable) -> Array:
 				one["normals"].append((nb * arr[Mesh.ARRAY_NORMAL][i]).normalized())
 				one["uvs"].append(arr[Mesh.ARRAY_TEX_UV][i])
 			one["index"].append(remap[i])
-		if not keep.call(s, box, mat):
+		if not keep.call(box):
 			continue
 		one["box"] = box
-		one["layer"] = {"a": 1 if mat.ends_with("_01") else 0, "c": 2, "b": 3 if mat.ends_with("_01") else 4}[k]
 		out.append(one)
 	return out
 
 
-## B 模型的瀏海、鬢角和頭頂。飾品（03–06）不要。
-func _crown() -> Array:
-	return _strands("b", func(_i: int, box: AABB, mat: String) -> bool:
-		return (mat.ends_with("_01") or mat.ends_with("_02")) and box.position.y > -0.16 and absf(box.get_center().x) + box.size.x * 0.5 < 0.13)
+## 齊瀏海的短髮，長度到下巴。
+func _bob() -> Array:
+	return _strands("d", func(_box: AABB) -> bool: return true)
 
 
-## 後面的長髮，縮短到背部中間。
+## 同一頂短髮，後面的髮尾拉長到背部中間。
 func _long() -> Array:
-	var out := _strands("b", func(_i: int, box: AABB, mat: String) -> bool: return mat.ends_with("_02") and box.size.y > 0.4)
+	var out := _bob()
 	for one: Dictionary in out:
 		var pts: PackedVector3Array = one["points"]
 		for i in pts.size():
 			var p := pts[i]
-			var down := maxf(0.0, -p.y)
-			p.y = minf(p.y, 0.0) * 0.52 + maxf(p.y, 0.0)
-			var pull := smoothstep(0.0, 0.3, down)
-			p.x *= lerpf(1.0, 0.55, pull)
-			p.z = lerpf(p.z, p.z * 0.6, pull)
+			var back := smoothstep(-0.02, 0.03, p.z)
+			var down := maxf(0.0, 0.03 - p.y) * back
+			var pull := smoothstep(0.0, 0.10, down)
+			p.y -= down * 2.6
+			p.x *= lerpf(1.0, 0.62, pull)
+			p.z = lerpf(p.z, p.z * 0.7 + 0.018, pull)
 			pts[i] = p
 		one["points"] = pts
 	return out
 
 
-## B 模型兩側的小馬尾：放大後移到帽子外面。behind = 兩束都接到後腦勺，變成單馬尾。
+## 刺蝟頭剪短：瀏海離開眼睛，兩側停在耳朵上緣。
+func _crop() -> Array:
+	var out := _strands("m", func(_box: AABB) -> bool: return true)
+	for one: Dictionary in out:
+		var pts: PackedVector3Array = one["points"]
+		for i in pts.size():
+			var p := pts[i]
+			var from := lerpf(0.045, 0.02, smoothstep(-0.03, 0.06, p.z))
+			p.y = maxf(p.y, from) + minf(p.y - from, 0.0) * 0.55
+			pts[i] = p
+		one["points"] = pts
+	return out
+
+
+## 雙馬尾模型的瀏海、鬢角和頭頂。貓耳朵最高、馬尾最寬，都不要。
+func _crown() -> Array:
+	return _strands("f", func(box: AABB) -> bool: return box.end.y < 0.24 + LIFT["f"] and _reach(box) < 0.125)
+
+
+static func _reach(box: AABB) -> float:
+	return maxf(absf(box.position.x), absf(box.end.x))
+
+
+## 兩側的馬尾，移到帽子外面。behind = 兩束都接到後腦勺，變成單馬尾。
 func _tails(behind: bool) -> Array:
-	var out := _strands("b", func(_i: int, box: AABB, mat: String) -> bool:
-		return mat.ends_with("_02") and box.size.y < 0.4 and absf(box.get_center().x) + box.size.x * 0.5 > 0.14)
+	var out := _strands("f", func(box: AABB) -> bool: return box.end.y < 0.24 + LIFT["f"] and _reach(box) >= 0.125)
 	for one: Dictionary in out:
 		var side := signf((one["box"] as AABB).get_center().x)
-		var root := Vector3(side * 0.068, 0.168 + LIFT["b"], 0.065)
-		var grow := Transform3D(Basis().scaled(Vector3(0.62, 1.5, 0.75)), Vector3.ZERO)
-		var to := Transform3D(Basis(), Vector3(side * 0.098, 0.012, 0.045)) * grow
+		var root := Vector3(side * 0.075, 0.175 + LIFT["f"], 0.03)
+		var to := Transform3D(Basis(), Vector3(side * 0.098, 0.03, 0.045))
 		if behind:
-			to = Transform3D(Basis(Vector3.UP, -side * PI * 0.40), Vector3(side * 0.006, 0.03, 0.108)) * grow
+			to = Transform3D(Basis(Vector3.UP, -side * PI * 0.40), Vector3(side * 0.006, 0.05, 0.108))
 		var pts: PackedVector3Array = one["points"]
 		var ns: PackedVector3Array = one["normals"]
 		for i in pts.size():
 			pts[i] = to * (pts[i] - root)
-			ns[i] = (to.basis.inverse().transposed() * ns[i]).normalized()
+			ns[i] = (to.basis * ns[i]).normalized()
 		one["points"] = pts
 		one["normals"] = ns
 		one["free"] = true
@@ -390,12 +415,16 @@ func _scalp(out: Array) -> void:
 	var cols := 20
 	for r in rows + 1:
 		for c in cols + 1:
-			var a := lerpf(1.35, TAU - 1.35, float(c) / cols)
-			var e := lerpf(-0.75, 0.5, float(r) / rows)
+			var v := float(r) / rows
+			var e := lerpf(-0.85, 0.5, v)
+			# 髮際線從太陽穴斜到耳後，往下收到脖子
+			var edge := lerpf(2.05, 1.35, smoothstep(0.0, 0.55, v))
+			var a := lerpf(edge, TAU - edge, float(c) / cols)
 			var d := Parts.Builder.direction(a, e)
-			out[Mesh.ARRAY_VERTEX].append(Vector3(0, 0.0, 0.0) + d * Vector3(0.086, 0.1, 0.095))
+			var slim := lerpf(0.84, 1.0, smoothstep(0.0, 0.5, v))
+			out[Mesh.ARRAY_VERTEX].append(d * Vector3(0.081 * slim, 0.098, 0.088 * slim))
 			out[Mesh.ARRAY_NORMAL].append(d)
-			out[Mesh.ARRAY_TEX_UV].append(Vector2(0.4, 0.2))
+			out[Mesh.ARRAY_TEX_UV].append(Vector2(fposmod(c * 0.5, 1.0) * 0.9 + 0.05, lerpf(0.75, 0.2, v)))
 			out[Mesh.ARRAY_TEX_UV2].append(Vector2(PART_HAIR, 0))
 	for r in rows:
 		for c in cols:
