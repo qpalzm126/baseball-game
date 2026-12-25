@@ -132,6 +132,11 @@ func refresh() -> void:
 		_rebuild()
 
 
+func show_tab(tab: String) -> void:
+	_tab = tab
+	_rebuild()
+
+
 func close() -> void:
 	visible = false
 	for c in _root.get_children():
@@ -343,7 +348,7 @@ func _build_team() -> Control:
 func _slot_view(slot: String, card_size: Vector2) -> CardView:
 	var v := CardView.new(CardRules.card(roster.slots[slot]), card_size)
 	v.slot = slot
-	v.level = roster.level(roster.slots[slot])
+	v.show_growth(roster)
 	v.name = "Slot" + slot
 	v.selected = _slot == slot
 	v.locked = roster.slots[slot] != "" and not roster.usable(roster.slots[slot])
@@ -539,7 +544,7 @@ func _build_pool() -> Control:
 		v.name = "Card_" + str(c["id"])
 		v.selected = c["id"] == _card
 		v.locked = not roster.usable(c["id"])
-		v.level = roster.level(c["id"])
+		v.show_growth(roster)
 		v.in_team = not roster.slots_of(c["id"]).is_empty()
 		v.pressed.connect(func() -> void:
 			_card = c["id"]

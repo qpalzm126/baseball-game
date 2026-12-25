@@ -15,8 +15,9 @@ const STEP_MORE := 10
 const DRILL_POINTS := 30
 
 ## 上場就會成長：每一筆紀錄給哪一項多少點。{紀錄: [[能力索引, 點數], …]}
-const BAT_EVENTS := {"game": [[3, 5], [4, 4]], "pa": [[1, 1]], "hits": [[1, 8]], "xbh": [[0, 8]], "hr": [[0, 14]], "bb": [[1, 4]], "sb": [[2, 16]], "runs": [[2, 4]]}
-const PIT_EVENTS := {"game": [[1, 6]], "pa": [[3, 3], [4, 2]], "k": [[0, 6], [2, 6]]}
+const BAT_EVENTS := {"game": [[3, 8], [4, 6]], "pa": [[1, 3]], "hits": [[1, 12]], "xbh": [[0, 12]], "hr": [[0, 20]], "bb": [[1, 6]], "sb": [[2, 24]]}
+const PIT_EVENTS := {"game": [[1, 10]], "pa": [[3, 3], [4, 2]], "k": [[0, 8], [2, 8]]}
+const WIN_BONUS := 1.5
 
 ## 調子：-2（絕不調）到 2（絕好調），能力全部加減這麼多。好的比壞的多，換人是加分而不是懲罰。
 const MOODS := ["絕不調", "不調", "普通", "好調", "絕好調"]
@@ -233,7 +234,7 @@ func bond_bonus(slots: Dictionary) -> Dictionary:
 # ---------------------------------------------------------------- 賽後
 
 ## 比賽結束：發修煉點、更新調子、加深羈絆。
-## bat／pit：id → 這場的紀錄（BAT_EVENTS／PIT_EVENTS 的 key → 次數），有上場的人才在裡面。bench：沒上場的收藏。
+## 贏球的修煉點是 WIN_BONUS 倍。bat／pit：id → 這場的紀錄（BAT_EVENTS／PIT_EVENTS 的 key → 次數），有上場的人才在裡面。bench：沒上場的收藏。
 ## full：完整的一場。false 只依紀錄給修煉點，沒有出賽獎勵，調子和羈絆也不變。
 ## 回傳報告：{"players": [{"id", "key", "ups": 五項升了幾點, "points": 五項給了幾點, "mood": [前, 後], "ready"（剛好可以覺醒）}], "bonds": [升級的羈絆 {"bond", "level"}]}。
 func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictionary, won: bool, rng: RandomNumberGenerator, full := true) -> Dictionary:
@@ -249,7 +250,7 @@ func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictiona
 			log["game"] = int(full)
 			for e: String in log:
 				for g: Array in side[2].get(e, []):
-					var got := practice(id, side[0], g[0], int(g[1]) * int(log[e]))
+					var got := practice(id, side[0], g[0], roundi(int(g[1]) * int(log[e]) * (WIN_BONUS if won else 1.0)))
 					line["ups"][g[0]] += got["ups"]
 					line["points"][g[0]] += got["gained"]
 			lines.append(line)

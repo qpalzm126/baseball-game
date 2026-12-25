@@ -12,6 +12,8 @@ signal setting_changed(key: String, value: Variant)
 const ACCENT := Color("f59e0b")
 const DIFFICULTY_NAMES := ["輕鬆", "標準", "職業"]
 const MODE_NAMES := ["比賽", "打擊練習", "投球練習", "全壘打大賽", "挑戰模式", "闖關模式", "球季模式"]
+const STYLE_NAMES := ["抓時機", "輔助瞄準", "手動"]
+const AID_NAMES := ["關", "時機圈", "進壘點", "都開"]
 const INNINGS := [3, 6, 9]
 ## 跟 main.gd 的 OPPONENTS 同順序。
 const OPPONENT_NAMES := ["赤狐 均衡", "黑熊 強打", "綠隼 速度", "紫龍 王牌"]
@@ -20,7 +22,7 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
-var settings := {"mode": 0, "innings": 3, "opponent": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "hint": false, "background_sound": true}
+var settings := {"mode": 0, "innings": 3, "opponent": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true}
 
 var _root: Control
 var _title_page: Control
@@ -49,13 +51,13 @@ var _hint_rows: Array[Control] = []
 var _portrait := false
 var _touch := false
 
-const HELP_BAT := "打擊模式\n\n滑鼠移動　瞄準擊球點\n左鍵／空白鍵　揮棒\nQ　強力揮棒開關（飛得遠、但難碰到）\nWASD／方向鍵　在打擊區內移動（兩球之間）\nX　回到預設站位\nM　背景音效開關\nEsc　暫停\n\n1 / 2 / 3　切換難度\nB　換左右打　P　換左右投\nH　進壘點提示　Z　好球帶\nR　重置統計\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n站近本壘板好打外角、內角容易被塞；\n站前面能在變化球還沒變完前打到，但反應時間變短。"
-const HELP_BAT_TOUCH := "打擊模式\n\n按住畫面拖曳　瞄準擊球點\n　（瞄準框在手指上方，不會被擋住）\n手指放開　揮棒（放開的那一刻就是揮棒時機）\n右上「暫停」　換難度、左右打、投手\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n橫拿手機畫面更寬，比較好瞄準。"
+const HELP_BAT := "打擊模式\n\n外圈縮到內圈的瞬間就是揮棒的時機。\n打擊方式（主選單或暫停可換）：\n　抓時機　準星自動跟球，只要按對時間\n　輔助瞄準　自己瞄準，準星會往球靠\n　手動　完全自己來\n\n滑鼠移動　瞄準擊球點\n左鍵／空白鍵　揮棒\nQ　強力揮棒開關（飛得遠、但難碰到）\nF　專注：選球和打到球會集氣，滿了讓下一球變慢\nV　猜球：猜中更好打、打得更遠，猜錯較難打\nWASD／方向鍵　在打擊區內移動（兩球之間）\nX　回到預設站位\nM　背景音效開關\nEsc　暫停\n\n1 / 2 / 3　切換難度\nB　換左右打　P　換左右投\nT　換打擊方式　H　換提示　Z　好球帶\nR　重置統計\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n站近本壘板好打外角、內角容易被塞；\n站前面能在變化球還沒變完前打到，但反應時間變短。"
+const HELP_BAT_TOUCH := "打擊模式\n\n外圈縮到內圈的瞬間就是揮棒的時機。\n打擊方式（主選單或暫停可換）：\n　抓時機　準星自動跟球，只要按對時間\n　輔助瞄準　自己瞄準，準星會往球靠\n　手動　完全自己來\n抓時機：點一下就揮棒\n其他兩種：按住拖曳瞄準，手指放開揮棒\n右上「暫停」　換難度、左右打、投手\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n橫拿手機畫面更寬，比較好瞄準。"
 const HELP_PITCH_TOUCH := "投球模式\n\n點左下的球種清單　選球種\n點畫面　瞄準進壘點並開始投球\n再點一下　在時機條的綠色區出手\n右上「暫停」　換設定\n\n出手越準，球越快、控球越精準。\n小技巧：速球之後接變速球、\n把變化球投到好球帶邊緣最容易騙到揮空。"
-const HELP_GAME := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：滑鼠瞄準、左鍵／空白鍵揮棒\n　　　有跑者時按 G 盜壘\n　　　球打到外野、出現「衝三壘／衝本壘」時按 G 多搶一個壘\n　　　Q 切換強力揮棒（飛得遠、但難碰到）\n　　　E 或右鍵擺出觸擊：準星上下對準球、左右決定點的方向\n投球：1–5 選球種、滑鼠瞄準、\n　　　點一下開始投球，時機條綠色區再點一下\n　　　有跑者時按 F 牽制，投手累了按 C 換投\n　　　三振、好球會累積氣勢，集滿後按 V 投必殺球\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n　　　（飛撲接球、驚險傳球、雙殺轉傳）\nM　背景音效開關\nEsc　暫停\n\n三出局換局，局數打完分數高的贏；\n平手就延長賽。\n守備動畫進行中點一下可以快轉。"
-const HELP_GAME_TOUCH := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：按住畫面拖曳瞄準，手指放開就揮棒，\n　　　有跑者時點「盜壘」\n　　　球打到外野、出現「衝三壘／衝本壘」按鈕時點它多搶一個壘\n　　　右邊「強打」切換強力揮棒\n投球：左下選球種、點畫面瞄準並開始投球，\n　　　時機條跑到綠色區再點一下，\n　　　氣勢集滿時點右邊的「必殺」\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n\n三出局換局，局數打完分數高的贏。"
+const HELP_GAME := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：滑鼠瞄準、左鍵／空白鍵揮棒\n　　　有跑者時按 G 盜壘\n　　　球打到外野、出現「衝三壘／衝本壘」時按 G 多搶一個壘\n　　　Q 強力揮棒　F 專注（集滿讓下一球變慢）　V 猜球\n　　　E 或右鍵擺出觸擊：準星上下對準球、左右決定點的方向\n投球：1–5 選球種、滑鼠瞄準、\n　　　點一下開始投球，時機條綠色區再點一下\n　　　有跑者時按 F 牽制，投手累了按 C 換投\n　　　三振、好球會累積氣勢，集滿後按 V 投必殺球\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n　　　（飛撲接球、驚險傳球、雙殺轉傳）\nM　背景音效開關\nEsc　暫停\n\n三出局換局，局數打完分數高的贏；\n平手就延長賽。\n守備動畫進行中點一下可以快轉。"
+const HELP_GAME_TOUCH := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：外圈縮到內圈的瞬間點一下揮棒\n　　　（「暫停」可換成自己拖曳瞄準、放開揮棒）\n　　　有跑者時點「盜壘」\n　　　球打到外野、出現「衝三壘／衝本壘」按鈕時點它多搶一個壘\n　　　「強打」飛得遠但難碰到，「專注」集滿讓下一球變慢，\n　　　「猜」中球路更好打、猜錯較難打\n投球：左下選球種、點畫面瞄準並開始投球，\n　　　時機條跑到綠色區再點一下，\n　　　氣勢集滿時點右邊的「必殺」\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n\n三出局換局，局數打完分數高的贏。"
 const HELP_DERBY := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能拿幾分？\n不揮棒不算出局，挑好球再打！\n\n全壘打 1 分，連續三支以上每支再加 1 分\n黃金球（每五球一顆）轟出去算 3 分\n打中熱氣球 +2，打下飛碟 +4\n\n滑鼠　瞄準擊球點\n左鍵／空白鍵　揮棒\nWASD／方向鍵　移動站位\nM　背景音效開關\nEsc　暫停\n\n小技巧：稍微提早出棒拉打，\n打到球心略下的位置最容易飛出去。"
-const HELP_DERBY_TOUCH := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能拿幾分？\n不揮棒不算出局，挑好球再打！\n\n全壘打 1 分，連續三支以上每支再加 1 分\n黃金球（每五球一顆）轟出去算 3 分\n打中熱氣球 +2，打下飛碟 +4\n\n按住畫面拖曳　瞄準\n手指放開　揮棒"
+const HELP_DERBY_TOUCH := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能拿幾分？\n不揮棒不算出局，挑好球再打！\n\n全壘打 1 分，連續三支以上每支再加 1 分\n黃金球（每五球一顆）轟出去算 3 分\n打中熱氣球 +2，打下飛碟 +4\n\n外圈縮到內圈的瞬間點一下　揮棒\n「暫停」可換成自己拖曳瞄準"
 const HELP_SEASON := "球季模式\n\n五隊爭冠，自己打 8 場三局的例行賽，前兩名進總冠軍賽（三戰兩勝）。\n後半季到對手的主場比賽，每隊還會補一位明星。\n奪冠送一張球員卡，球季 MVP 免費特訓一級，下一季對手更強。\n中途離開可以之後接著打，落後時離開算輸。\n\n"
 const HELP_TOUR := "闖關模式\n\n六關短比賽、兩條命，球場和對手的花招每次都不一樣。\n每贏一關挑一個強化，會一直疊到這趟結束。\n贏了第三關和魔王各送一張球員卡，通關後開放更高難度。\n平手重打、不扣命。中途離開可以之後接著打。\n\n"
 const HELP_CHALLENGE := "挑戰模式\n\n每一關是一個關鍵時刻，達成目標就過關，\n再完成兩個額外條件可以拿滿三顆星（可以分次拿）。\n星星累積到一定數量，就能挑一張新的球員卡。\n\n"
@@ -216,6 +218,27 @@ func _selector(label: String, key: String) -> HBoxContainer:
 	return row
 
 
+## 難度、打擊方式、提示、左右打與左右投。wide：橫式主選單高度有限，兩個一列。
+func _add_batting_rows(col: VBoxContainer, wide: bool, title: bool) -> void:
+	var rows := {}
+	for item: Array in [["難度", "difficulty"], ["打擊方式", "bat_style"], ["打擊提示", "aids"], ["打者", "batter_side"], ["投手", "pitcher_hand"]]:
+		if _portrait and title and item[1] in ["aids", "batter_side", "pitcher_hand"]:
+			continue    # 直式主選單放不下，這幾項在暫停選單裡
+		rows[item[1]] = _selector(item[0], item[1])
+		if item[1] in ["bat_style", "aids"]:
+			_hint_rows.append(rows[item[1]])
+	if not wide:
+		for key: String in rows:
+			col.add_child(rows[key])
+		return
+	for pair: Array in [["difficulty"], ["bat_style", "aids"], ["batter_side", "pitcher_hand"]]:
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 40)
+		for key: String in pair:
+			line.add_child(rows[key])
+		col.add_child(line)
+
+
 func _build_title_page() -> Control:
 	var page := Control.new()
 	page.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -316,12 +339,7 @@ func _build_title_page() -> Control:
 	var park_row := _selector("球場", "park")
 	_innings_rows.append(park_row)
 	col.add_child(park_row)
-	col.add_child(_selector("難度", "difficulty"))
-	col.add_child(_selector("打者", "batter_side"))
-	col.add_child(_selector("投手", "pitcher_hand"))
-	var hint_row := _selector("進壘點提示", "hint")
-	_hint_rows.append(hint_row)
-	col.add_child(hint_row)
+	_add_batting_rows(col, not _portrait, true)
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 12)
 	bottom.add_child(_button("操作說明", func() -> void: _help_panel.visible = not _help_panel.visible))
@@ -461,12 +479,7 @@ func _build_pause_page() -> Control:
 	resume.name = "Resume"
 	col.add_child(resume)
 	# 手機沒有鍵盤快捷鍵，常用設定也放在暫停選單
-	col.add_child(_selector("難度", "difficulty"))
-	col.add_child(_selector("打者", "batter_side"))
-	col.add_child(_selector("投手", "pitcher_hand"))
-	var hint_row := _selector("進壘點提示", "hint")
-	_hint_rows.append(hint_row)
-	col.add_child(hint_row)
+	_add_batting_rows(col, false, false)
 	col.add_child(_sound_button())
 	var restart := _button("重新開始（清除統計）", func() -> void: restart_requested.emit())
 	restart.name = "Restart"
@@ -567,7 +580,12 @@ func _cycle(key: String, dir: int) -> void:
 				settings[key] = wrapi(int(settings[key]) + dir + 1, 0, 3) - 1
 			else:
 				settings[key] = 1 if int(settings[key]) < 0 else -1    # 練習模式沒有球員卡，只有左右兩種
-		"hint", "background_sound":
+		"bat_style":
+			settings[key] = wrapi(int(settings[key]) + dir, 0, STYLE_NAMES.size())
+		"aids":
+			if int(settings["difficulty"]) < 2:
+				settings[key] = wrapi(int(settings[key]) + dir, 0, AID_NAMES.size())
+		"background_sound":
 			settings[key] = not bool(settings[key])
 	_refresh_values()
 	setting_changed.emit(key, settings[key])
@@ -594,7 +612,7 @@ func _refresh_values() -> void:
 	_kicker.text = ["BASEBALL  ·  一場比賽", "BASEBALL  ·  打擊練習", "BASEBALL  ·  投球對決", "BASEBALL  ·  全壘打大賽", "BASEBALL  ·  挑戰模式", "BASEBALL  ·  闖關模式", "BASEBALL  ·  球季模式"][m]
 	_sub.text = [
 		"用球員卡組你的藍鯨隊：上半局投球、下半局打擊！",
-		"真實物理的打擊手感：抓準時機，把球轟出全壘打牆！",
+		"從慢球開始練：打得好球速就加快，揮空會告訴你怎麼改！",
 		"換你站上投手丘：配好球種、投準位置，三振 AI 打者！",
 		"10 個出局之前，能把幾顆球轟出全壘打牆？",
 		"一分鐘一關：再見打點、滿壘危機、三振秀，收集星星換球員卡！",
@@ -608,15 +626,13 @@ func _refresh_values() -> void:
 	for b in _sound_buttons:
 		b.text = "背景音效：%s" % ("開" if bool(settings["background_sound"]) else "關")
 	for row in _hint_rows:
-		row.visible = not pitching   # 進壘點提示只用在打擊
+		row.visible = not pitching   # 打擊方式和提示只用在打擊
 	for row in _innings_rows:
 		row.visible = m == 0 or (m >= 4 and row == _team_button)
 	_set_value("batter_side", ["左打", "依球員" if m in [0, 4, 5, 6] else "右打", "右打"][int(settings["batter_side"]) + 1])
 	_set_value("pitcher_hand", ["左投", "依球員" if m in [0, 4, 5, 6] else "右投", "右投"][int(settings["pitcher_hand"]) + 1])
-	if int(settings["difficulty"]) >= 2:
-		_set_value("hint", "職業難度不提供")
-	else:
-		_set_value("hint", "開" if bool(settings["hint"]) else "關")
+	_set_value("bat_style", STYLE_NAMES[int(settings["bat_style"])])
+	_set_value("aids", "職業不提供" if int(settings["difficulty"]) >= 2 else AID_NAMES[int(settings["aids"])])
 
 
 ## beaten：依 OPPONENT_NAMES 順序，擊敗過的對手在選單上打勾。

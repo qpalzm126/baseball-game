@@ -12,6 +12,7 @@ const GOOD := Color("4ade80")
 
 var _portrait := false
 var _root: Control
+var _cover := 0.95          # 底色多不透明
 
 
 func _ready() -> void:
@@ -71,7 +72,7 @@ func rebuild() -> void:
 		_root.remove_child(c)
 		c.queue_free()
 	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.06, 0.11, 0.95)
+	bg.color = Color(0.03, 0.06, 0.11, _cover)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(bg)
 	var margin := MarginContainer.new()

@@ -46,6 +46,7 @@ func setup(p_roster: Roster, p_career: Career) -> void:
 
 func _ready() -> void:
 	super()
+	_cover = 0.985
 	layer = 12                  # 蓋在組隊畫面和各模式的結果畫面上
 
 
@@ -137,7 +138,7 @@ func _build_profile(c: Dictionary) -> Control:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var w := 170.0 if _portrait else 210.0
 	var card := CardView.new(c, Vector2(w, w * CardView.BASE.y / CardView.BASE.x))
-	card.level = roster.level(_id)
+	card.show_growth(roster)
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for dir: int in [-1, 1]:
 		var b := button("◀" if dir < 0 else "▶", _step.bind(dir))
@@ -233,10 +234,7 @@ func _build_awake_panel(c: Dictionary) -> Control:
 	if not on:
 		var p := g.awake_progress(_id)
 		if g.can_awake(_id):
-			var b := button("覺醒！　挑一個新的特殊能力（%d 幣）" % Growth.AWAKE_COST, func() -> void:
-				_awaking = true
-				_message = ""
-				rebuild(), career.coins() >= Growth.AWAKE_COST, 18)
+			var b := button("覺醒！　挑一個新的特殊能力（%d 幣）" % Growth.AWAKE_COST, show_awaken, career.coins() >= Growth.AWAKE_COST, 18)
 			b.name = "Awaken"
 			b.disabled = career.coins() < Growth.AWAKE_COST
 			col.add_child(b)
@@ -269,6 +267,12 @@ func _build_bond_panel() -> Control:
 
 
 # ---------------------------------------------------------------- 覺醒
+
+func show_awaken() -> void:
+	_awaking = true
+	_message = ""
+	rebuild()
+
 
 func _build_awaken(page: VBoxContainer) -> void:
 	var c := CardRules.card(_id)
