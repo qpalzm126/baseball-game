@@ -60,6 +60,7 @@ func _step(dt: float) -> void:
 			if not d.has("gone"):
 				d["gone"] = true
 				combo = 0
+				slip()
 				points = maxf(0.0, points - WASTE)
 				pop("射空 -%d" % WASTE, Vector2(d["at"].x, maxf(d["at"].y, TOP + 20.0)), BAD, 20)
 	darts = darts.filter(func(d: Dictionary) -> bool: return not d.has("gone"))

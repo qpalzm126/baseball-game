@@ -22,6 +22,7 @@ func _init() -> void:
 	_test_sounds()
 	for portrait: bool in [true, false]:
 		_test_drills(Vector2(540, 960) if portrait else Vector2(1600, 900))
+	_test_twists()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -35,9 +36,9 @@ func expect(cond: bool, msg: String) -> void:
 func _test_data() -> void:
 	print("data")
 	for key: String in ["bat", "pit"]:
-		var got := Dojo.DRILLS.map(func(d: Dictionary) -> int: return d[key])
+		var got := Dojo.DRILLS.map(func(d: Dictionary) -> int: return d[key]).filter(func(i: int) -> bool: return i >= 0)
 		got.sort()
-		expect(got == [0, 1, 2, 3, 4], "五個小遊戲剛好各練一項 %s 能力" % key)
+		expect(got == [0, 1, 2, 3, 4], "每一項 %s 能力都剛好有一個專門的小遊戲" % key)
 	for d: Dictionary in Dojo.DRILLS + [Dojo.TRIBULATION]:
 		expect(load(d["script"]) != null and Dojo.find(d["id"]) == d, "%s 載得到" % d["name"])
 
@@ -80,6 +81,19 @@ func _test_rules() -> void:
 	for _i in 60:
 		o = dojo.finish(chop, 0, "peng", "bat", 1.0, "d1")
 	expect(o["growth"]["max"] and o["coins"] == 22, "練到潛力上限後多給球探幣")
+	var dummy := Dojo.find("dummy")
+	expect(dojo.stat_for(dummy, "peng", "bat") == 2, "木人樁練最弱的一項（彭正悶是腳程）")
+	expect(dojo.stat_for(dummy, "gallo", "bat") == 1 and dojo.stat_for(chop, "gallo", "bat") == 0, "其他小遊戲練固定的一項")
+	expect(dojo.trial("d1") == dojo.trial("d1"), "同一天的考驗固定")
+	var seen := {}
+	for i in 40:
+		seen[str(dojo.trial("d%d" % i)["drill"]["id"])] = true
+	expect(seen.size() == Dojo.DRILLS.size(), "每個小遊戲都會輪到")
+	coins = career.coins()
+	expect(dojo.finish_trial(0.3, "d1")["coins"] == 0 and not dojo.trial_done("d1"), "沒過沒有獎勵")
+	expect(dojo.finish_trial(0.5, "d1")["coins"] == Dojo.TRIAL_COINS and dojo.trial_done("d1"), "過關拿獎勵")
+	expect(dojo.finish_trial(0.9, "d1")["coins"] == 0 and career.coins() == coins + Dojo.TRIAL_COINS, "一天只領一次")
+	expect(not dojo.trial_done("d2"), "隔天有新的考驗")
 	p.file.set_value("dojo", "realm", Dojo.REALMS.size() - 1)
 	o = dojo.finish(chop, 2, "peng", "bat", 1.0, "d1")
 	expect(o["power"] == 0 and not dojo.ready_to_break(), "最高境界不再累積修為")
@@ -129,9 +143,23 @@ func _test_drills(view: Vector2) -> void:
 				expect(got["idle"][0] < 0.35 and got["mash"][0] < 0.5 and got["ok"][0] > got["mash"][0] and got["good"][0] >= 0.75, line)
 
 
-func _run(d: Dictionary, level: int, view: Vector2, skill: String, p_seed: int) -> Dictionary:
+## 每個小遊戲配每條特殊規則都要過得了，亂按過不了。
+func _test_twists() -> void:
+	print("twists")
+	for d: Dictionary in Dojo.DRILLS:
+		for tw: Dictionary in Dojo.TWISTS:
+			var good := 0
+			var mash := 0
+			for s in 3:
+				good += int(_run(d, 0, Vector2(540, 960), "good", s + 1, tw["id"])["score"] >= Dojo.TRIAL_PASS)
+				mash += int(_run(d, 0, Vector2(540, 960), "mash", s + 1, tw["id"])["score"] >= Dojo.TRIAL_PASS)
+			expect(good == 3 and mash <= 1, "%s＋%s：玩得好過 %d/3，亂按過 %d/3" % [d["name"], tw["name"], good, mash])
+
+
+func _run(d: Dictionary, level: int, view: Vector2, skill: String, p_seed: int, twist := "") -> Dictionary:
 	var g: Drill = (load(d["script"]) as GDScript).new()
 	g.level = level
+	g.twist = twist
 	g.rng.seed = p_seed
 	get_root().add_child(g)
 	g.set_process(false)
@@ -174,6 +202,16 @@ func _bot_chop(g: Drill, bot: RandomNumberGenerator, mem: Dictionary, skill: flo
 		mem["wait"] = 0.3
 		g.touch(Vector2.ZERO, true)
 		g.touch(Vector2.ZERO, false)
+
+
+func _bot_dummy(g: Drill, bot: RandomNumberGenerator, _mem: Dictionary, skill: float) -> void:
+	for n: Dictionary in g.notes:
+		if not n.has("aim"):
+			n["aim"] = bot.randfn(0.0, lerpf(0.13, 0.035, skill))
+		if g.t >= n["at"] + n["aim"]:
+			g.touch(g.pad(n["pad"]), true)
+			g.touch(g.pad(n["pad"]), false)
+			return
 
 
 func _bot_breath(g: Drill, _bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:

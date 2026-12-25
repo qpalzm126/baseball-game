@@ -70,6 +70,7 @@ func _step(dt: float) -> void:
 		if calm > 2.0:
 			pop("分心了", _orb() + Vector2(0, -40), BAD)
 			cue.emit("thud", 1.2)
+			slip()
 		calm = 0.0
 		combo = 0
 

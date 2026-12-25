@@ -13,6 +13,8 @@ const OUTRO := 1.1               # 時間到之後停一下再結算
 const GOLD := Color("fbbf24")
 const GOOD := Color("4ade80")
 const BAD := Color("f87171")
+const MAX_SLIPS := 5             # 「五條命」
+const RUSH := 20.0               # 「一炷香」只有幾秒
 const TOP := 74.0                # 上方計時與分數佔的高度
 
 var level := 0                   # 難度 0–2（渡劫是境界）
@@ -20,6 +22,9 @@ var rng := RandomNumberGenerator.new()
 var duration := 35.0
 var par := 100.0                 # 拿滿分（評價 1.0）需要的分數
 var hint := ""                   # 倒數時顯示的一句操作說明
+
+var twist := ""                  # 師父的考驗的特殊規則，見 dojo.gd 的 TWISTS
+var slips := 0                   # 斷連擊的次數
 
 var t := -READY                  # 遊戲時間，倒數時是負的
 var points := 0.0
@@ -74,6 +79,9 @@ func advance(dt: float) -> void:
 	if not _begun:
 		_begun = true
 		_begin()
+		if twist == "rush":
+			par *= RUSH / duration
+			duration = RUSH
 		_layout()
 	_shake = maxf(0.0, _shake - dt * 30.0)
 	for p in _pops:
@@ -93,6 +101,8 @@ func advance(dt: float) -> void:
 		return
 	if _outro > 0.0:
 		return
+	if twist == "fast" and t >= 0.0:
+		dt *= 1.35
 	var before := t
 	t += dt
 	if t < 0.0:
@@ -175,8 +185,16 @@ func hit(base: float, at: Vector2, text := "", color := GOLD) -> void:
 func miss(at: Vector2, text := "", shake := 6.0) -> void:
 	combo = 0
 	_shake = shake
+	slip()
 	if text != "":
 		pop(text, at, BAD)
+
+
+## 記一次失誤，「五條命」的考驗用完就結束。
+func slip() -> void:
+	slips += 1
+	if twist == "lives" and slips >= MAX_SLIPS:
+		end()
 
 
 func pop(text: String, at: Vector2, color := Color.WHITE, font_size := 26.0) -> void:
@@ -248,6 +266,8 @@ func _draw() -> void:
 	_base()
 	_paint()
 	_base()
+	if twist == "fog":
+		_paint_fog()
 	for b in _bits:
 		var f: float = 1.0 - b["age"] / b["life"]
 		draw_circle(b["at"], b["dot"] * f, Color(b["color"], f))
@@ -260,12 +280,23 @@ func _draw() -> void:
 	_paint_hud()
 
 
+## 濃霧：幾團霧慢慢飄過畫面。
+func _paint_fog() -> void:
+	for i in 5:
+		var span := w + 320.0
+		var at := Vector2(fposmod(i * span * 0.37 + maxf(t, 0.0) * (34.0 + i * 9.0), span) - 160.0, lerpf(TOP + 60, h * 0.74, i / 4.0))
+		for r: Array in [[112.0, 0.28], [84.0, 0.42], [56.0, 0.5]]:
+			Art.ellipse(self, at, Vector2(r[0] * 1.35, r[0] * 0.62), Color(0.86, 0.9, 0.94, r[1]))
+
+
 func _paint_hud() -> void:
 	var left := clampf(1.0 - t / duration, 0.0, 1.0)
 	var bar := Rect2(76, 20, w - 76 - 16, 12)
 	draw_rect(bar, Color(0, 0, 0, 0.4))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * left, bar.size.y)), BAD if left < 0.2 else GOLD)
 	write("%d" % roundi(points), Vector2(76, 62), 28, Color.WHITE, -1)
+	if twist == "lives":
+		write("剩 %d 條命" % (MAX_SLIPS - slips), Vector2(w * 0.5, 62), 24, BAD)
 	if combo >= 2:
 		write("連擊 %d" % combo, Vector2(w - 16, 62), 24, GOLD, 1)
 	if t < 0.0:

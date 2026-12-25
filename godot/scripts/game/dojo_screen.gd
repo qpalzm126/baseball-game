@@ -16,6 +16,7 @@ var _page := Page.HOME
 var _game := {}                # 正在看的小遊戲（Dojo.DRILLS 其中一個或 TRIBULATION）
 var _who := []                 # [卡片 id, "bat" / "pit"]
 var _level := 0
+var _trial := false            # 正在玩師父的考驗
 var _last := {}                # 上一次的結算
 var _strip_x := 0
 var _strip: ScrollContainer
@@ -119,16 +120,21 @@ func _build_home(page: VBoxContainer) -> void:
 	page.add_child(_realm_panel())
 	var scroll := scroller()
 	page.add_child(scroll)
+	var list := vbox(12)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	list.add_child(_trial_tile())
 	var grid := GridContainer.new()
 	grid.columns = 1 if _portrait else 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
-	scroll.add_child(grid)
+	list.add_child(grid)
 	for d: Dictionary in Dojo.DRILLS:
 		var color: Color = d["color"]
 		var t := tile(func() -> void:
 			_game = d
+			_trial = false
 			while not dojo.level_open(_level):
 				_level -= 1
 			_strip_x = 0
@@ -145,9 +151,26 @@ func _build_home(page: VBoxContainer) -> void:
 		if dojo.best(d["id"]) > 0.0:
 			top.add_child(label("最佳 %s" % Dojo.grade(dojo.best(d["id"])), 19, ACCENT.lightened(0.3)))
 		t[1].add_child(top)
-		t[1].add_child(label("打者練%s　投手練%s" % [Rules.Data.BAT_STATS[d["bat"]], Rules.Data.PIT_STATS[d["pit"]]], 17, GOOD))
+		t[1].add_child(label("練最弱的一項" if d["bat"] < 0 else "打者練%s　投手練%s" % [Rules.Data.BAT_STATS[d["bat"]], Rules.Data.PIT_STATS[d["pit"]]], 17, GOOD))
 		t[1].add_child(label(d["text"], 16, Color(1, 1, 1, 0.8), true))
 		grid.add_child(t[0])
+
+
+## 師父的考驗：今天的小遊戲和特殊規則。
+func _trial_tile() -> Control:
+	var today := dojo.trial()
+	var done := dojo.trial_done()
+	var t := tile(func() -> void:
+		_game = today["drill"]
+		_trial = true
+		_level = 0
+		_strip_x = 0
+		_go(Page.PICK), Color("1e3a5f") if not done else Color("1f2937"), Color("fde047") if not done else Color.TRANSPARENT)
+	(t[0] as Button).name = "Trial"
+	t[1].add_child(label("師父的考驗：%s・%s" % [today["drill"]["name"], today["twist"]["name"]], 23, Color("fde047") if not done else DIM))
+	t[1].add_child(label("%s。拿到 B 就過關。" % today["twist"]["text"], 16, Color(1, 1, 1, 0.8), true))
+	t[1].add_child(label("✓ 今天已經通過，明天再來" if done else "獎勵：球探幣 %d、修為 %d" % [Dojo.TRIAL_COINS, Dojo.TRIAL_POWER], 17, GOOD))
+	return t[0]
 
 
 func _realm_panel() -> Control:
@@ -179,6 +202,8 @@ func _realm_panel() -> Control:
 func _build_pick(page: VBoxContainer) -> void:
 	_header(page, _game["name"], "修煉場")
 	page.add_child(label(_game["text"], 18, DIM, true))
+	if _trial:
+		page.add_child(label("考驗「%s」：%s" % [dojo.trial()["twist"]["name"], dojo.trial()["twist"]["text"]], 18, Color("fde047"), true))
 	page.add_child(label("誰要修煉？", 22, ACCENT))
 	_strip = ScrollContainer.new()
 	_strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -199,6 +224,7 @@ func _build_pick(page: VBoxContainer) -> void:
 		cards.add_child(c)
 	page.add_child(_stat_panel())
 	var row := hbox(10)
+	row.visible = not _trial      # 考驗固定用入門難度
 	for i in Dojo.LEVELS.size():
 		var lv: Dictionary = Dojo.LEVELS[i]
 		var open_now := dojo.level_open(i)
@@ -228,7 +254,7 @@ func _stat_panel() -> Control:
 	var id: String = _who[0]
 	var key: String = _who[1]
 	var c := Rules.card(id)
-	var i: int = _game[key]
+	var i := dojo.stat_for(_game, id, key)
 	var names: Array = Rules.Data.PIT_STATS if key == "pit" else Rules.Data.BAT_STATS
 	var s: Dictionary = dojo.roster.growth.stat(id, key, i)
 	var v := vbox(8)
@@ -257,6 +283,7 @@ func _play(game: Dictionary) -> void:
 		c.queue_free()
 	drill = (load(game["script"]) as GDScript).new()
 	drill.level = dojo.realm() if game["id"] == "tribulation" else _level
+	drill.twist = dojo.trial()["twist"]["id"] if _trial and game["id"] != "tribulation" else ""
 	drill.rng.randomize()
 	drill.cue.connect(sound.play)
 	drill.finished.connect(_finish)
@@ -277,6 +304,8 @@ func _finish(r: Dictionary) -> void:
 		sound.play("gong", 1.2 if r["passed"] else 0.6)
 	else:
 		_last["outcome"] = dojo.finish(_game, _level, _who[0], _who[1], r["score"])
+		if _trial:
+			_last["trial"] = dojo.finish_trial(r["score"])
 		if _last["outcome"]["growth"]["ups"] > 0:
 			sound.play("gong", 1.5)
 	_go(Page.RESULT)
@@ -299,7 +328,7 @@ func _build_result(page: VBoxContainer) -> void:
 	var growth: Dictionary = o["growth"]
 	var c := Rules.card(_who[0])
 	var pit: bool = _who[1] == "pit"
-	var stat: String = (Rules.Data.PIT_STATS if pit else Rules.Data.BAT_STATS)[_game[_who[1]]]
+	var stat: String = (Rules.Data.PIT_STATS if pit else Rules.Data.BAT_STATS)[o["stat"]]
 	var v := vbox(8)
 	if growth["ups"] > 0:
 		var up := label("%s 的%s +%d！" % [c["name"], stat, growth["ups"]], 28, GOOD, true, true)
@@ -312,6 +341,14 @@ func _build_result(page: VBoxContainer) -> void:
 		v.add_child(label("%d / %d" % [growth["have"], growth["need"]], 16, DIM, false, true))
 	v.add_child(label("修為 +%d　球探幣 +%d" % [o["power"], o["coins"]], 19, ACCENT.lightened(0.25), true, true))
 	col.add_child(panel(v))
+	if _last.has("trial"):
+		var tr: Dictionary = _last["trial"]
+		var text := "還差一點，拿到 B 才算通過考驗"
+		if tr["coins"] > 0:
+			text = "通過師父的考驗！球探幣 +%d　修為 +%d" % [tr["coins"], tr["power"]]
+		elif tr["passed"]:
+			text = "又通過了一次，今天的獎勵已經領過"
+		col.add_child(label(text, 20, GOOD if tr["passed"] else BAD, true, true))
 	if dojo.ready_to_break():
 		col.add_child(button("修為滿了，去渡劫！", func() -> void: _play(Dojo.TRIBULATION), true, 22))
 	var again := button("▶  再練一次", func() -> void: _play(_game), not dojo.ready_to_break(), 22)

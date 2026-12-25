@@ -1,11 +1,11 @@
 extends RefCounted
-## 修煉場的規則：六個小遊戲的資料、難度、境界與修為、每日加倍、最佳評價。存在 Progress 的同一個檔案裡，不碰場景。
+## 修煉場的規則：小遊戲的資料、難度、境界與修為、每日加倍、最佳評價。存在 Progress 的同一個檔案裡，不碰場景。
 
 const Progress := preload("res://scripts/modes/progress.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
-## bat／pit：練到的能力索引（BAT_STATS／PIT_STATS）。
+## bat／pit：練到的能力索引（BAT_STATS／PIT_STATS），-1 是這位球員目前最弱、還沒到上限的一項。
 const DRILLS := [
 	{"id": "chop", "name": "劈柴", "bat": 0, "pit": 0, "color": Color("b45309"), "script": "res://scripts/dojo/drill_chop.gd",
 		"text": "指針停在綠色區就劈開，正中金色區最多分。貓坐上來時等牠走。"},
@@ -17,6 +17,8 @@ const DRILLS := [
 		"text": "點蒼蠅夾住牠，金蒼蠅分數高。夾到蜜蜂會痛很久。"},
 	{"id": "shuriken", "name": "手裏劍", "bat": 4, "pit": 4, "color": Color("6d28d9"), "script": "res://scripts/dojo/drill_shuriken.gd",
 		"text": "按住瞄準、放開射出，移動的靶要抓提前量。別射到散步的師父。"},
+	{"id": "dummy", "name": "木人樁", "bat": -1, "pit": -1, "color": Color("9f1239"), "script": "res://scripts/dojo/drill_dummy.gd",
+		"text": "跟著節奏，圈圈縮到木手上時點那一邊。專練這位球員最弱的一項。"},
 ]
 const TRIBULATION := {"id": "tribulation", "name": "渡劫", "color": Color("be123c"), "script": "res://scripts/dojo/drill_tribulation.gd",
 	"text": "左右拖動躲開天雷，撐到最後就突破境界。撿三團靈氣補一格護體真氣。"}
@@ -42,6 +44,17 @@ const REALMS := [
 const REALM_BONUS := 0.05        # 每個境界修煉點多 5%
 const DAILY_BONUS := 2.0         # 每個小遊戲每天第一次加倍
 const FAIL_LOSS := 0.1           # 渡劫失敗掉一成修為
+
+## 師父的考驗：每天一個小遊戲加一條特殊規則，評價到 TRIAL_PASS 就過關，一天領一次獎。
+const TWISTS := [
+	{"id": "fast", "name": "快轉", "text": "所有東西都變快三成五"},
+	{"id": "fog", "name": "濃霧", "text": "霧會飄過來擋住視線"},
+	{"id": "lives", "name": "五條命", "text": "失誤五次就結束"},
+	{"id": "rush", "name": "一炷香", "text": "只有 20 秒，目標也跟著縮短"},
+]
+const TRIAL_PASS := 0.45         # 跟 GRADES 的 B 一致
+const TRIAL_COINS := 70
+const TRIAL_POWER := 30
 const GRADES := [[0.9, "S"], [0.7, "A"], [0.45, "B"], [0.0, "C"]]
 
 var progress: Progress
@@ -91,6 +104,15 @@ func ready_to_break() -> bool:
 	return not top_realm() and power() >= int(REALMS[realm()]["need"])
 
 
+## 加修為，最多到這個境界的上限。回傳真的加了多少。
+func _gain_power(n: int) -> int:
+	if top_realm():
+		return 0
+	var gain := mini(n, int(REALMS[realm()]["need"]) - power())
+	progress.file.set_value("dojo", "power", power() + gain)
+	return gain
+
+
 # ---------------------------------------------------------------- 修煉
 
 func level_open(level: int) -> bool:
@@ -110,21 +132,21 @@ func bonus(id: String, level: int, date := Career.today()) -> float:
 
 
 ## 結算一次小遊戲：發修煉點、修為和一點球探幣，並存檔。
-## 回傳 {"grade", "record"（新紀錄）, "daily"（有加倍）, "coins", "power"（加了多少修為）, "growth"（roster.drill 的回傳）}。
+## 回傳 {"grade", "record"（新紀錄）, "daily"（有加倍）, "coins", "power"（加了多少修為）, "growth"（roster.drill 的回傳）, "stat"（練到哪一項）}。
 func finish(drill: Dictionary, level: int, id: String, key: String, score: float, date := Career.today()) -> Dictionary:
 	var name: String = drill["id"]
 	var daily := fresh_today(name, date)
-	var growth := roster.drill(id, key, drill[key], score, bonus(name, level, date))
+	var stat := stat_for(drill, id, key)
+	var growth := roster.drill(id, key, stat, score, bonus(name, level, date))
 	var coins := roundi(12.0 * score) + (10 if growth["max"] else 0)
-	var gain := 0 if top_realm() else mini(5 + roundi(25.0 * score * float(LEVELS[level]["bonus"])), int(REALMS[realm()]["need"]) - power())
+	var gain := _gain_power(5 + roundi(25.0 * score * float(LEVELS[level]["bonus"])))
 	var record := score > best(name)
-	progress.file.set_value("dojo", "power", power() + gain)
 	progress.file.set_value("dojo_day", name, date)
 	if record:
 		progress.file.set_value("dojo_best", name, score)
 	career.earn(coins)       # 會一起存檔
 	roster.save()
-	return {"grade": grade(score), "record": record, "daily": daily, "coins": coins, "power": gain, "growth": growth}
+	return {"grade": grade(score), "record": record, "daily": daily, "coins": coins, "power": gain, "growth": growth, "stat": stat}
 
 
 ## 渡劫的結果。成功就升一個境界、修為歸零，失敗掉一點修為。回傳 {"passed", "realm", "coins", "lost"}。
@@ -143,7 +165,43 @@ func finish_tribulation(passed: bool) -> Dictionary:
 	return {"passed": false, "realm": realm(), "coins": 0, "lost": lost}
 
 
+# ---------------------------------------------------------------- 師父的考驗
+
+## 今天的考驗：{"drill", "twist"}。同一天每次打開都一樣。
+func trial(date := Career.today()) -> Dictionary:
+	var pick := RandomNumberGenerator.new()
+	pick.seed = hash("trial" + date)
+	return {"drill": DRILLS[pick.randi() % DRILLS.size()], "twist": TWISTS[pick.randi() % TWISTS.size()]}
+
+
+func trial_done(date := Career.today()) -> bool:
+	return str(progress.file.get_value("dojo", "trial", "")) == date
+
+
+## 考驗的額外獎勵。沒過或今天領過就是 0。
+func finish_trial(score: float, date := Career.today()) -> Dictionary:
+	var passed := score >= TRIAL_PASS
+	if not passed or trial_done(date):
+		return {"passed": passed, "coins": 0, "power": 0}
+	var gain := _gain_power(TRIAL_POWER)
+	progress.file.set_value("dojo", "trial", date)
+	career.earn(TRIAL_COINS)
+	return {"passed": true, "coins": TRIAL_COINS, "power": gain}
+
+
 # ---------------------------------------------------------------- 弟子
+
+## 這個小遊戲會練到這位弟子的哪一項能力（索引）。
+func stat_for(drill: Dictionary, id: String, key: String) -> int:
+	if int(drill[key]) >= 0:
+		return drill[key]
+	var now := roster.trained(Roster.Rules.card(id), key)
+	var best := -1
+	for i in 5:
+		if not roster.growth.stat(id, key, i)["max"] and (best < 0 or now[i] < now[best]):
+			best = i
+	return maxi(best, 0)
+
 
 ## 可以修煉的人：[[卡片 id, "bat" 或 "pit"], …]，陣容裡的排前面。二刀流兩邊都能練。
 func disciples() -> Array:

@@ -3,7 +3,7 @@ extends Node
 
 const Sfx := preload("res://scripts/game/sfx.gd")
 const RATE := 22050
-const VOLUME := {"pluck": -9.0, "tick": -14.0, "gong": -8.0, "chop": -5.0, "thud": -7.0, "thunder": -6.0, "splash": -10.0, "jump": -14.0, "meow": -8.0}
+const VOLUME := {"pluck": -9.0, "tick": -14.0, "gong": -8.0, "chop": -5.0, "thud": -7.0, "wood": -11.0, "thunder": -6.0, "splash": -10.0, "jump": -14.0, "meow": -8.0}
 
 var _streams := {}
 var _players: Array[AudioStreamPlayer] = []
@@ -50,6 +50,8 @@ static func make(sound: String) -> PackedFloat32Array:
 			return _noise(0.16, 34.0, 0.55, 180.0)
 		"thud":
 			return _noise(0.22, 20.0, 0.12, 95.0)
+		"wood":
+			return _tones([[520, 1.0], [1130, 0.5]], 0.1, 42.0)
 		"splash":
 			return _noise(0.5, 7.0, 0.35, 0.0)
 		"thunder":
