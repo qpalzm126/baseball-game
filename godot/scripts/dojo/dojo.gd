@@ -21,6 +21,8 @@ const DRILLS := [
 		"text": "按住瞄準、放開射出，移動的靶要抓提前量。別射到散步的師父。"},
 	{"id": "dummy", "name": "木人樁", "bat": -1, "pit": -1, "color": Color("9f1239"), "script": "res://scripts/dojo/drill_dummy.gd",
 		"text": "跟著節奏，圈圈縮到木手上時點那一邊。專練這位球員最弱的一項。"},
+	{"id": "signs", "name": "師父的暗號", "bat": -1, "pit": -1, "color": Color("a21caf"), "script": "res://scripts/dojo/drill_signs.gd",
+		"text": "師父在身上比暗號，看完照順序點回去。紅色的是假動作。"},
 ]
 const TRIBULATION := {"id": "tribulation", "name": "渡劫", "color": Color("be123c"), "script": "res://scripts/dojo/drill_tribulation.gd",
 	"text": "左右拖動躲開天雷，撐到最後就突破境界。撿三團靈氣補一格護體真氣。"}

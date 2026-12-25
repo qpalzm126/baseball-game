@@ -8,6 +8,7 @@ const Career := preload("res://scripts/modes/career.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const Drill := preload("res://scripts/dojo/drill.gd")
 const Perks := preload("res://scripts/modes/perks.gd")
+const DojoMusic := preload("res://scripts/dojo/dojo_music.gd")
 const DojoSfx := preload("res://scripts/dojo/dojo_sfx.gd")
 
 const DT := 1.0 / 60.0
@@ -24,6 +25,7 @@ func _init() -> void:
 	_test_fishing()
 	_test_tourney()
 	_test_sounds()
+	_test_music()
 	for portrait: bool in [true, false]:
 		_test_drills(Vector2(540, 960) if portrait else Vector2(1600, 900))
 	_test_twists()
@@ -254,6 +256,28 @@ func _test_sounds() -> void:
 		expect(ok, "音效 %s" % n)
 
 
+func _test_music() -> void:
+	print("music")
+	var m := DojoMusic.new()
+	get_root().add_child(m)
+	for mood: String in DojoMusic.MOODS:
+		m.play(mood)
+		var sung := 0
+		var low := 99
+		var high := -99
+		for step in DojoMusic.STEPS * 8:
+			for n in m.notes(step):
+				if n.has("semi"):
+					sung += 1
+					low = mini(low, n["semi"])
+					high = maxi(high, n["semi"])
+		expect(sung > 24 and low >= -18 and high <= 30, "%s：%d 個音，%d 到 %d 半音" % [mood, sung, low, high])
+		expect(DojoMusic.MOODS[mood]["drum"].length() == DojoMusic.STEPS, "%s 的鼓點長度" % mood)
+	m.play("")
+	expect(not m.is_processing(), "離開修煉場音樂會停")
+	m.free()
+
+
 # ---------------------------------------------------------------- 機器人
 
 func _test_drills(view: Vector2) -> void:
@@ -349,6 +373,17 @@ func _bot_dummy(g: Drill, bot: RandomNumberGenerator, _mem: Dictionary, skill: f
 			g.touch(g.pad(n["pad"]), true)
 			g.touch(g.pad(n["pad"]), false)
 			return
+
+
+func _bot_signs(g: Drill, bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:
+	if g.phase != g.Phase.ANSWER or mem["wait"] > 0.0 or g.clock < 0.4:
+		return
+	mem["wait"] = lerpf(0.75, 0.42, skill)
+	# 越長越容易記錯
+	var slip: float = lerpf(0.1, 0.004, skill) * g.answer.size() * 0.5
+	var i: int = g.answer[g.at] if bot.randf() > slip else bot.randi_range(0, g.SPOTS.size() - 1)
+	g.touch(g.spot(i), true)
+	g.touch(g.spot(i), false)
 
 
 func _bot_breath(g: Drill, _bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:

@@ -57,6 +57,11 @@ func set_background_enabled(on: bool) -> void:
 	AudioServer.set_bus_mute(AudioServer.get_bus_index(BACKGROUND_BUS), not on)
 
 
+## 觀眾的背景聲。在修煉場裡沒有觀眾。
+func set_crowd_enabled(on: bool) -> void:
+	_crowd_player.stream_paused = not on
+
+
 func _play(stream: AudioStream, volume_db := 0.0, pitch := 1.0, bus := &"Master") -> void:
 	for p in _players:
 		if not p.playing:

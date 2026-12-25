@@ -3,6 +3,7 @@ extends "res://scripts/game/overlay_screen.gd"
 
 const Dojo := preload("res://scripts/dojo/dojo.gd")
 const DojoSfx := preload("res://scripts/dojo/dojo_sfx.gd")
+const DojoMusic := preload("res://scripts/dojo/dojo_music.gd")
 const Drill := preload("res://scripts/dojo/drill.gd")
 const Tourney := Dojo.Tourney
 const Fishing := preload("res://scripts/dojo/drill_fishing.gd")
@@ -13,6 +14,7 @@ enum Page { HOME, PICK, PLAY, RESULT, SKILLS, POND, TOURNEY, DUEL }
 
 var dojo: Dojo
 var sound: DojoSfx
+var music: DojoMusic
 var drill: Drill
 var _page := Page.HOME
 var _game := {}                # 正在看的小遊戲（Dojo.DRILLS 其中一個或 TRIBULATION）
@@ -36,6 +38,8 @@ func _ready() -> void:
 	super()
 	sound = DojoSfx.new()
 	add_child(sound)
+	music = DojoMusic.new()
+	add_child(music)
 
 
 func open() -> void:
@@ -45,11 +49,13 @@ func open() -> void:
 	_who = dojo.last_disciple()
 	get_viewport().disable_3d = true      # 後面的球場看不到，不用畫，手機比較順
 	open_page()
+	music.play("calm")
 	sound.prepare.call_deferred()
 
 
 func close() -> void:
 	_drop_drill()
+	music.play("")
 	get_viewport().disable_3d = false
 	super()
 
@@ -82,6 +88,7 @@ func _back() -> void:
 func _go(page: Page) -> void:
 	_drop_drill()
 	_page = page
+	music.play("pond" if page == Page.POND else "calm")
 	rebuild()
 
 
@@ -109,14 +116,31 @@ func _build(page: VBoxContainer) -> void:
 			_build_duel(page)
 
 
+## 橫拿時分成左右兩欄，直拿時兩邊都是同一欄。回傳 [左, 右]。
+func _columns(page: VBoxContainer, left := 1.0, right := 1.0) -> Array[VBoxContainer]:
+	if _portrait:
+		return [page, page]
+	var row := hbox(18)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(row)
+	var out: Array[VBoxContainer] = []
+	for ratio: float in [left, right]:
+		var col := vbox(12)
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.size_flags_stretch_ratio = ratio
+		row.add_child(col)
+		out.append(col)
+	return out
+
+
 func _header(page: VBoxContainer, title: String, back: String) -> void:
 	var head := hbox(14)
 	head.add_child(button("← " + back, _back))
-	head.add_child(label(title, 26 if _portrait else 34))
+	head.add_child(label(title, 26))
 	var gap := spacer()
 	gap.size_flags_vertical = Control.SIZE_FILL
 	head.add_child(gap)
-	head.add_child(label("球探幣 %d" % dojo.career.coins(), 20 if _portrait else 26, ACCENT.lightened(0.25)))
+	head.add_child(label("球探幣 %d" % dojo.career.coins(), 20, ACCENT.lightened(0.25)))
 	page.add_child(head)
 
 
@@ -140,17 +164,18 @@ static func _bar(value: float, color: Color, height := 12.0) -> ProgressBar:
 
 func _build_home(page: VBoxContainer) -> void:
 	_header(page, "修煉場", "主選單")
-	page.add_child(_realm_panel())
+	var cols := _columns(page, 1.0, 1.7)
+	cols[0].add_child(_realm_panel())
 	var scroll := scroller()
-	page.add_child(scroll)
+	cols[1].add_child(scroll)
 	var list := vbox(12)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
-	list.add_child(_trial_tile())
+	(list if _portrait else cols[0]).add_child(_trial_tile())
 	list.add_child(_pond_tile())
 	list.add_child(_tourney_tile())
 	var grid := GridContainer.new()
-	grid.columns = 1 if _portrait else 2
+	grid.columns = 1
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
@@ -248,18 +273,19 @@ func _build_pond(page: VBoxContainer) -> void:
 	_header(page, "靈池", "修煉場")
 	var go := button("▶  去釣魚（四竿）", func() -> void: _play(Dojo.FISHING), true, 24)
 	go.name = "Fish"
-	page.add_child(go)
+	var cols := _columns(page, 1.0, 1.25)
+	cols[0].add_child(go)
 	var growth := dojo.roster.growth
 	var mood: int = growth.mood(_who[0])
-	page.add_child(label("魚湯給誰喝？　%s：%s" % [Rules.card(_who[0])["name"], growth.MOODS[mood + 2]], 19, growth.MOOD_COLORS[mood + 2].lightened(0.2), true))
-	_add_strip(page)
+	cols[0].add_child(label("魚湯給誰喝？　%s：%s" % [Rules.card(_who[0])["name"], growth.MOODS[mood + 2]], 19, growth.MOOD_COLORS[mood + 2].lightened(0.2), true))
+	_add_strip(cols[0])
 	var next := Dojo.Pond.ALBUM.filter(func(a: Array) -> bool: return pond.kinds() < a[0])
 	var goal := "，集滿 %d 種送 %d 幣" % next[0] if not next.is_empty() else "，全部集滿！"
-	page.add_child(label(_message if _message != "" else "圖鑑 %d / %d%s" % [pond.kinds(), Dojo.Pond.FISH.size(), goal], 17, GOOD if _message != "" else DIM, true))
+	cols[0].add_child(label(_message if _message != "" else "圖鑑 %d / %d%s" % [pond.kinds(), Dojo.Pond.FISH.size(), goal], 17, GOOD if _message != "" else DIM, true))
 	var scroll := scroller()
-	page.add_child(scroll)
+	cols[1].add_child(scroll)
 	var grid := GridContainer.new()
-	grid.columns = 1 if _portrait else 2
+	grid.columns = 1
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 8)
@@ -452,13 +478,14 @@ func _build_skills(page: VBoxContainer) -> void:
 
 func _build_pick(page: VBoxContainer) -> void:
 	_header(page, _game["name"], "修煉場")
-	page.add_child(label(_game["text"], 18, DIM, true))
+	var cols := _columns(page, 1.0, 1.25)
+	cols[0].add_child(label(_game["text"], 18, DIM, true))
 	if _trial:
-		page.add_child(label("考驗「%s」：%s" % [dojo.trial()["twist"]["name"], dojo.trial()["twist"]["text"]], 18, Color("fde047"), true))
-	page.add_child(label("誰要修煉？", 22, ACCENT))
-	_add_strip(page)
-	page.add_child(_stat_panel())
-	_build_levels(page)
+		cols[0].add_child(label("考驗「%s」：%s" % [dojo.trial()["twist"]["name"], dojo.trial()["twist"]["text"]], 18, Color("fde047"), true))
+	cols[1].add_child(label("誰要修煉？", 22, ACCENT))
+	_add_strip(cols[1])
+	cols[0].add_child(_stat_panel())
+	_build_levels(cols[1])
 
 
 ## 橫向捲動的球員卡，點了就換人。
@@ -538,6 +565,7 @@ func _play(game: Dictionary) -> void:
 	_drop_drill()
 	_game = game
 	_page = Page.PLAY
+	music.play({"tribulation": "storm", "fishing": "pond", "breath": "calm"}.get(game["id"], "drill"))
 	for c in _root.get_children():
 		_root.remove_child(c)
 		c.queue_free()
@@ -556,7 +584,7 @@ func _play(game: Dictionary) -> void:
 	quit.name = "Quit"
 	quit.add_theme_stylebox_override("normal", flat(Color(0, 0, 0, 0.45)))
 	quit.position = Vector2(8, 8)
-	quit.scale = Vector2.ONE * (1.0 if _portrait else 1.55)
+	quit.scale = Vector2.ONE * (1.0 if _portrait else 1.1)
 	quit.custom_minimum_size = Vector2(56, 52)
 	_root.add_child(quit)
 
@@ -588,20 +616,26 @@ func _finish(r: Dictionary) -> void:
 # ---------------------------------------------------------------- 結果
 
 func _build_result(page: VBoxContainer) -> void:
-	var col := centered(page, 720.0)
 	var o: Dictionary = _last["outcome"]
+	var plain: bool = _game["id"] in ["tribulation", "fishing"]
+	var col := centered(page, 720.0 if plain else 940.0)
 	if _game["id"] == "tribulation":
 		_tribulation_result(col, o)
 		return
 	if _game["id"] == "fishing":
 		_fishing_result(col, o)
 		return
+	var cols := _columns(col, 1.0, 1.7)      # 橫拿高度不夠，評價放左邊、其他放右邊
+	for c in cols:
+		c.alignment = BoxContainer.ALIGNMENT_CENTER
+	var left := cols[0]
+	col = cols[1]
 	var grade: String = o["grade"]
-	col.add_child(label(_game["name"], 24, DIM, false, true))
+	left.add_child(label(_game["name"], 24, DIM, false, true))
 	var g := label(grade, 110, {"S": Color("fde047"), "A": Color("fb923c"), "B": Color("60a5fa")}.get(grade, DIM), false, true)
 	g.name = "Grade"
-	col.add_child(g)
-	col.add_child(label("%d 分　最高連擊 %d%s" % [_last["points"], _last["combo"], "　新紀錄！" if o["record"] else ""], 20, Color.WHITE, true, true))
+	left.add_child(g)
+	left.add_child(label("%d 分　最高連擊 %d%s" % [_last["points"], _last["combo"], "　新紀錄！" if o["record"] else ""], 20, Color.WHITE, true, true))
 	var growth: Dictionary = o["growth"]
 	var c := Rules.card(_who[0])
 	var pit: bool = _who[1] == "pit"

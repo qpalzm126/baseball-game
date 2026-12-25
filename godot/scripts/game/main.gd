@@ -121,6 +121,7 @@ const BAT_CAM_POS_PORTRAIT := Vector3(-0.1, 1.85, 5.5)
 const BAT_CAM_LOOK_PORTRAIT := Vector3(-0.1, -2.0, RUBBER_Z)
 const BAT_CAM_FOV_PORTRAIT := 46.0
 const LANDSCAPE_UI_SIZE := Vector2i(1600, 900)
+const DOJO_UI_SIZE := Vector2i(1080, 608)      # 修煉場橫拿時用比較小的基準，手機上的字才夠大
 const PORTRAIT_UI_SIZE := Vector2i(540, 960)
 const MPH := 2.23694
 const FT := 3.28084
@@ -608,6 +609,9 @@ func _ready() -> void:
 	menu.dojo_requested.connect(dojo_screen.open)
 	dojo_screen.opened.connect(menu.set_covered.bind(true))
 	dojo_screen.closed.connect(_open_main_menu)
+	dojo_screen.visibility_changed.connect(func() -> void:
+		sfx.set_crowd_enabled(not dojo_screen.visible)
+		_apply_layout())
 	career_screen.scout_requested.connect(func() -> void:
 		var ids := roster.offers("win", rng)
 		if ids.is_empty():
@@ -745,7 +749,7 @@ func _ready() -> void:
 func _apply_layout() -> void:
 	var sz := get_window().size
 	var p := sz.y > sz.x
-	var ui := PORTRAIT_UI_SIZE if p else LANDSCAPE_UI_SIZE
+	var ui := PORTRAIT_UI_SIZE if p else (DOJO_UI_SIZE if dojo_screen.visible else LANDSCAPE_UI_SIZE)
 	if get_window().content_scale_size != ui:
 		get_window().content_scale_size = ui
 	if p == portrait and _layout_ready:
