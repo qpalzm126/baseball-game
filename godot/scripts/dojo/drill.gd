@@ -15,6 +15,7 @@ const GOOD := Color("4ade80")
 const BAD := Color("f87171")
 const MAX_SLIPS := 5             # 「五條命」
 const RUSH := 20.0               # 「一炷香」只有幾秒
+const FONT_STEPS: Array[int] = [16, 20, 24, 28, 32, 40, 48, 64, 80, 112, 160]   # 畫字用的字級
 const TOP := 74.0                # 上方計時與分數佔的高度
 
 var level := 0                   # 難度 0–2（渡劫是境界）
@@ -273,15 +274,26 @@ func _at(at: Vector2, angle := 0.0, s := Vector2.ONE) -> void:
 
 
 ## 字用實際像素大小畫才會清楚。align：-1 靠左、0 置中、1 靠右，at 是那一側的基線位置。
+## 實際用來畫字的字級：不小於想要的大小，而且只有少數幾種。
+static func raster_size(want: float) -> int:
+	for step: int in FONT_STEPS:
+		if step >= want:
+			return step
+	return FONT_STEPS[-1]
+
+
 func write(text: String, at: Vector2, font_size: float, color := Color.WHITE, align := 0, outline := true) -> void:
 	var font := get_theme_default_font()
-	var fs := maxi(1, int(font_size * k))
-	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	# 每一種字級都會在記憶體裡多一份字圖，所以只用固定幾種字級，中間的大小用縮放補。
+	var want := maxf(1.0, font_size * k)
+	var fs := raster_size(want)
+	var zoom := want / fs
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x * zoom
 	var px := at * k - Vector2(width * (0.5 if align == 0 else (1.0 if align > 0 else 0.0)), 0)
-	draw_set_transform(Vector2.ZERO)
+	draw_set_transform(px, 0.0, Vector2(zoom, zoom))
 	if outline:
-		draw_string_outline(font, px, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(2, int(fs * 0.22)), Color(0.04, 0.05, 0.1, color.a * 0.75))
-	draw_string(font, px, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, color)
+		draw_string_outline(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(2, int(fs * 0.22)), Color(0.04, 0.05, 0.1, color.a * 0.75))
+	draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, color)
 	_base()
 
 

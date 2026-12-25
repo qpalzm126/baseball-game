@@ -10,6 +10,7 @@ const Drill := preload("res://scripts/dojo/drill.gd")
 const Perks := preload("res://scripts/modes/perks.gd")
 const DojoMusic := preload("res://scripts/dojo/dojo_music.gd")
 const RivalFace := preload("res://scripts/dojo/rival_face.gd")
+const Quality := preload("res://scripts/game/quality.gd")
 const DojoSfx := preload("res://scripts/dojo/dojo_sfx.gd")
 
 const DT := 1.0 / 60.0
@@ -29,6 +30,7 @@ func _init() -> void:
 	_test_music()
 	_test_retreat()
 	_test_guide()
+	_test_quality()
 	for portrait: bool in [true, false]:
 		_test_drills(Vector2(540, 960) if portrait else Vector2(1600, 900))
 	_test_twists()
@@ -40,6 +42,34 @@ func expect(cond: bool, msg: String) -> void:
 	print(("  ok   " if cond else "  FAIL ") + msg)
 	if not cond:
 		failures += 1
+
+
+func _test_quality() -> void:
+	print("quality")
+	var sizes := {}
+	for i in range(10, 1600):
+		sizes[Drill.raster_size(i * 0.1)] = true
+	expect(sizes.size() == Drill.FONT_STEPS.size(), "跳動的文字只會用到 %d 種字級" % sizes.size())
+	expect(is_equal_approx(Quality.scale_for(3e6, 0, false), 1.0), "電腦畫滿解析度")
+	expect(absf(3e6 * pow(Quality.scale_for(3e6, 0, true), 2.0) - Quality.TOUCH_PIXELS) < 100.0, "手機的球場像素有上限")
+	expect(is_equal_approx(Quality.scale_for(5e5, 0, true), 1.0), "低解析度的手機不會再縮")
+	var q := Quality.new()
+	q.setup(ConfigFile.new(), true, true)
+	var host := Node.new()
+	root.add_child(host)
+	host.add_child(q)
+	q.set_process(false)
+	for fps: float in [30.0, 30.0, 60.0, 30.0, 30.0]:
+		q._measure(fps)
+	expect(q.level == 0, "偶爾卡頓不會降畫質")
+	q.calm = func() -> bool: return false
+	q._measure(30.0)
+	expect(q.level == 0, "揮棒的時候先不換畫質")
+	q.calm = func() -> bool: return true
+	q._try_lower()
+	expect(q.level == 1, "一直跑不順，到了空檔就降一級")
+	host.free()
+	root.scaling_3d_scale = 1.0
 
 
 func _test_data() -> void:

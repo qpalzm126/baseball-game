@@ -42,6 +42,7 @@ const OverlayScreen := preload("res://scripts/game/overlay_screen.gd")
 const DojoScreen := preload("res://scripts/game/dojo_screen.gd")
 const LegendScreen := preload("res://scripts/game/legend_screen.gd")
 const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
+const Quality := preload("res://scripts/game/quality.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
 const SeasonScreen := preload("res://scripts/game/season_screen.gd")
@@ -263,6 +264,7 @@ var career: Career
 var career_screen: CareerScreen
 var dojo: Dojo
 var dojo_screen: DojoScreen
+var quality: Quality
 var skill := {}                  # 這場帶的功法（Dojo.SKILLS），沒有就是空的
 var tour: Tour
 var tour_screen: TourScreen
@@ -694,6 +696,13 @@ func _ready() -> void:
 	for c in get_children():
 		if c is OverlayScreen:
 			c.visibility_changed.connect(_apply_layout)
+		if c is OverlayScreen or c == team_screen:
+			c.visibility_changed.connect(_update_3d)
+	quality = Quality.new()
+	quality.setup(prefs, touch_ui, shot_path == "" and DisplayServer.get_name() != "headless")
+	quality.calm = func() -> bool: return mode != Mode.PLAY or state == State.WAIT
+	quality.changed.connect(func() -> void: prefs.save(SETTINGS_PATH))
+	add_child(quality)
 	_apply_layout()
 	_refresh_hud()
 	_enter(State.WAIT)
@@ -752,6 +761,11 @@ func _ready() -> void:
 ## 有沒有開著全螢幕頁面。電腦的螢幕夠大，只有修煉場需要放大。
 func _page_open() -> bool:
 	return dojo_screen.visible or touch_ui and get_children().any(func(c: Node) -> bool: return c is OverlayScreen and c.visible)
+
+
+## 全螢幕頁面不透明，後面的球場看不到，就不畫，頁面會順很多，也比較省電。
+func _update_3d() -> void:
+	get_viewport().disable_3d = get_children().any(func(c: Node) -> bool: return (c is OverlayScreen or c == team_screen) and c.visible)
 
 
 ## 視窗比寬還高（手機直拿）時改用直式介面：介面基準縮成 540×960 讓字變大，HUD 與選單重新排版。

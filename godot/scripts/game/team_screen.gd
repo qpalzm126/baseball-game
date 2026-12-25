@@ -244,7 +244,7 @@ func _rebuild() -> void:
 		_root.remove_child(c)
 		c.queue_free()
 	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.06, 0.11, 0.97 if _reward.is_empty() else 0.9)
+	bg.color = Color(0.03, 0.06, 0.11)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(bg)
 	var margin := MarginContainer.new()

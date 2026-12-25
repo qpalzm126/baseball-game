@@ -50,7 +50,6 @@ func open() -> void:
 	_rng.randomize()
 	_who = dojo.last_disciple()
 	dojo.tidy_caves()
-	get_viewport().disable_3d = true      # 後面的球場看不到，不用畫，手機比較順
 	open_page()
 	music.play("calm")
 	sound.prepare.call_deferred()
@@ -59,7 +58,6 @@ func open() -> void:
 func close() -> void:
 	_drop_drill()
 	music.play("")
-	get_viewport().disable_3d = false
 	super()
 
 
