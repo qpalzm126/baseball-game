@@ -5,6 +5,8 @@ extends SceneTree
 const Character := preload("res://scripts/game/skinned_character.gd")
 const Poses := preload("res://scripts/game/poses.gd")
 const BatMesh := preload("res://scripts/game/bat_mesh.gd")
+const BatterMotion := preload("res://scripts/game/batter_motion.gd")
+const BatModel := preload("res://scripts/physics/bat_model.gd")
 const COLORS := {
 	"jersey": Color.WHITE, "pants": Color.WHITE, "socks": Color.BLUE, "trim": Color.BLUE, "shoe": Color.BLACK, "hat": Color.BLUE,
 }
@@ -19,6 +21,7 @@ func _process(_delta: float) -> bool:
 	started = true
 	_pitcher_release()
 	_motions()
+	_batting()
 	_blending()
 	_looks()
 	_bat_turn()
@@ -118,3 +121,59 @@ func _bat_turn() -> void:
 			dir = BatMesh.turn(dir, goal, 0.11)
 			unit = unit and dir.is_normalized()
 		check(unit and dir.distance_to(goal) < 0.001, "轉到 %s 並停住" % goal)
+
+
+## 打者從預備、蓄力、揮棒到收棒：兩隻手都包住握把、手腕沒有折斷、球棒不穿過頭、擊球時跟物理模型一致。
+func _batting() -> void:
+	var off := 0.0       # 掌心離握把多遠
+	var bend := 0.0      # 手跟前臂的夾角
+	var head := 9.0      # 球棒離頭中心最近多少
+	var jump := 0.0      # 1/240 秒內手移動最多多少
+	var miss := 0.0      # 擊球前後畫面上的棒頭離物理位置多遠
+	var low := 9.0
+	for n in [1, 27, 44, 58]:
+		for side: float in [1.0, -1.0]:
+			for aim: Vector3 in [Vector3(0, 0.8, 0), Vector3(0.22, 0.5, 0), Vector3(-0.22, 1.05, 0), Vector3(0.22, 1.05, 0), Vector3(-0.22, 0.5, 0)]:
+				var c := _make("batter", n)
+				c.position = Vector3(BatModel.body_x_for(int(side), Vector2.ZERO), 0.0, 0.05)
+				c.rotation.y = -side * PI * 0.5
+				var to_local := c.global_transform.affine_inverse()
+				var bat := BatModel.new()
+				var after := 0.0
+				var last := Vector3.ZERO
+				for k in 400:
+					var load := minf(k / 100.0, 1.0)
+					var ph: Array[float] = [0.0, 0.0]
+					var hold := BatterMotion.ready(side, load, 0.0)
+					if k == 120:
+						bat.start(aim, int(side))
+					if k >= 120:
+						if bat.finished:
+							after += 1.0 / 240.0
+						bat.advance(1.0 / 240.0)
+						ph = BatterMotion.phase(bat, after)
+						hold = BatterMotion.swing(bat, after, hold, to_local)
+						if absf(bat.theta()) < 0.4:
+							var spot := bat.hands + bat.dir_at(bat.theta()) * BatModel.SWEET_SPOT
+							var knob := c.to_global(hold[0])
+							miss = maxf(miss, spot.distance_to(Geometry3D.get_closest_point_to_segment(spot, knob, knob + (c.global_basis * hold[1]).normalized() * 0.85)))
+					var pose := BatterMotion.pose(side, load, ph, hold, 0.0, c.style())
+					c.apply_pose(pose)
+					low = minf(low, minf(pose["foot_l"].y, pose["foot_r"].y))
+					for s: String in ["l", "r"]:
+						off = maxf(off, (c.hand_pos[s] as Vector3).distance_to(c.to_global(pose["hand_" + s])))
+						bend = maxf(bend, c.wrist_bend(s))
+					var skull := c.head_center()
+					var grip := c.to_global(hold[0])
+					var tip := grip + (c.global_basis * hold[1]).normalized() * 0.85
+					head = minf(head, Geometry3D.get_closest_point_to_segment(skull, grip, tip).distance_to(skull))
+					if k > 0:
+						jump = maxf(jump, hold[0].distance_to(last))
+					last = hold[0]
+				c.free()
+	check(off < 0.05, "打者雙手都握在握把上（最多差 %.1f 公分）" % (off * 100.0))
+	check(bend < 90.0, "打者手腕最多彎 %.0f 度" % bend)
+	check(head > 0.15, "球棒離頭中心至少 %.0f 公分" % (head * 100.0))
+	check(jump < 0.06, "揮棒時手沒有跳開（1/240 秒最多 %.1f 公分）" % (jump * 100.0))
+	check(miss < 0.10, "擊球前後畫面上的球棒跟物理模型最多差 %.1f 公分" % (miss * 100.0))
+	check(low > -0.001, "打者的腳沒有陷進地裡")
