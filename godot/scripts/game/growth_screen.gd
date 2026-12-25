@@ -10,6 +10,7 @@ const Growth := preload("res://scripts/cards/growth.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const TeamScreen := preload("res://scripts/game/team_screen.gd")
+const PlayerBadge := preload("res://scripts/game/player_badge.gd")
 
 const GROWN := Color("fbbf24")
 const REPORT_ROWS := 6          # 成長報告先列幾位，其餘只給人數
@@ -197,7 +198,7 @@ func _build_stats(c: Dictionary) -> Control:
 		flip.name = "Flip"
 		flip.custom_minimum_size.y = 38
 		head.add_child(flip)
-	head.add_child(label("修煉上限 +%d" % roster.growth.potential(_id), 17, DIM))
+	head.add_child(label("每項最多練到 +%d" % roster.growth.potential(_id), 17, DIM))
 	col.add_child(head)
 	var names: Array = CardRules.Data.BAT_STATS if _key == "bat" else CardRules.Data.PIT_STATS
 	var now := roster.trained(c, _key)
@@ -219,8 +220,8 @@ func _build_stats(c: Dictionary) -> Control:
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(bar)
-		var note := label("+%d 已到上限" % s["up"] if s["max"] else "+%d　%d / %d" % [s["up"], s["have"], s["need"]], 16, GROWN if int(s["up"]) > 0 else DIM)
-		note.custom_minimum_size = Vector2(112, 0)
+		var note := label("練滿了 +%d" % s["up"] if s["max"] else ("+%d　" % s["up"] if int(s["up"]) > 0 else "") + "再 %d 點 +1" % (int(s["need"]) - int(s["have"])), 16, GROWN if int(s["up"]) > 0 else DIM)
+		note.custom_minimum_size = Vector2(136, 0)
 		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(note)
 		col.add_child(row)
@@ -384,12 +385,14 @@ func _report_row(l: Dictionary) -> Control:
 	var names: Array = CardRules.Data.BAT_STATS if l["key"] == "bat" else CardRules.Data.PIT_STATS
 	var up := false
 	var row := hbox(12)
+	row.add_child(PlayerBadge.new(c, 46))
 	var who := vbox(0)
+	who.alignment = BoxContainer.ALIGNMENT_CENTER
 	who.custom_minimum_size = Vector2(118 if _portrait else 170, 0)
 	who.add_child(label(c["name"], 20))
 	var m: Array = l["mood"]
-	var arrow := "　↑" if int(m[1]) > int(m[0]) else ("　↓" if int(m[1]) < int(m[0]) else "")
-	who.add_child(label(Growth.MOODS[int(m[1]) + 2] + arrow, 15, Growth.MOOD_COLORS[int(m[1]) + 2]))
+	if int(m[1]) != int(m[0]):          # 調子有變才寫
+		who.add_child(label("%s　%s" % [Growth.MOODS[int(m[1]) + 2], "↑" if int(m[1]) > int(m[0]) else "↓"], 15, Growth.MOOD_COLORS[int(m[1]) + 2]))
 	row.add_child(who)
 	var chips := HFlowContainer.new()
 	chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -397,13 +400,17 @@ func _report_row(l: Dictionary) -> Control:
 	chips.add_theme_constant_override("h_separation", 14)
 	if l["ready"]:
 		chips.add_child(label("★ 可以覺醒了！", 20, GROWN))
+	var near := {}                      # 沒有升的人：只寫最接近升級的那一項
 	for i in 5:
 		if int(l["ups"][i]) > 0:
 			up = true
 			chips.add_child(label("%s +%d" % [names[i], l["ups"][i]], 20, GROWN))
-	for i in 5:
-		if int(l["ups"][i]) == 0 and int(l["points"][i]) > 0:
+		elif int(l["points"][i]) > 0:
 			var s := roster.growth.stat(l["id"], l["key"], i)
-			chips.add_child(label("%s %d/%d" % [names[i], s["have"], s["need"]], 15, DIM))
+			var left := int(s["need"]) - int(s["have"])
+			if near.is_empty() or left < int(near["left"]):
+				near = {"left": left, "name": names[i]}
+	if chips.get_child_count() == 0 and not near.is_empty():
+		chips.add_child(label("%s 再 %d 點就 +1" % [near["name"], near["left"]], 17, DIM))
 	row.add_child(chips)
 	return panel(row, Color(GROWN, 0.14) if up or l["ready"] else Color(1, 1, 1, 0.05), 12)
