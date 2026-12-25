@@ -5,6 +5,7 @@ const Rules := preload("res://scripts/cards/card_rules.gd")
 const Growth := preload("res://scripts/cards/growth.gd")
 const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
 const Album := preload("res://scripts/cards/album.gd")
+const Imports := preload("res://scripts/cards/imports.gd")
 const Staff := preload("res://scripts/cards/staff.gd")
 const Guide := preload("res://scripts/cards/guide.gd")
 
@@ -65,14 +66,14 @@ func collected() -> int:
 	return owned.keys().filter(func(id: String) -> bool: return not Rules.is_custom(id)).size()
 
 
-## 還在陣中的自創球員卡。
+## 還在陣中的自創球員卡（草根傳奇），不含匯入的人物。
 func my_cards() -> Array:
-	return custom.filter(func(c: Dictionary) -> bool: return not c.get("retired", false))
+	return custom.filter(func(c: Dictionary) -> bool: return not c.get("retired", false) and not Imports.is_import(c))
 
 
 ## 新的自創球員卡要用的 id。
 func next_custom_id() -> String:
-	var n := custom.size() + 1
+	var n := custom.filter(func(c: Dictionary) -> bool: return not Imports.is_import(c)).size() + 1
 	while custom.any(func(c: Dictionary) -> bool: return c["id"] == "my_%d" % n):     # 壞掉的卡讀檔時會被丟掉，號碼可能不連續
 		n += 1
 	return "my_%d" % n
@@ -82,6 +83,19 @@ func add_custom(c: Dictionary) -> void:
 	custom.append(c)
 	Rules.set_custom(custom)
 	owned[c["id"]] = true
+
+
+## 加入或更新一位匯入的人物。改了類型就不能守原本的位置，離開陣容。
+func put_import(c: Dictionary) -> void:
+	var at := custom.find_custom(func(o: Dictionary) -> bool: return o["id"] == c["id"])
+	if at < 0:
+		add_custom(c)
+		return
+	custom[at] = c
+	Rules.set_custom(custom)
+	for s: String in slots_of(c["id"]):
+		if not Rules.fits(c, s):
+			slots[s] = ""
 
 
 ## 自創球員退休：離開陣容，資料留著（球季紀錄還會查到他）。
@@ -491,6 +505,8 @@ func save(path := SAVE_PATH) -> void:
 ## 存檔裡的自創球員卡格式對不對。
 static func _valid_custom(c: Variant) -> bool:
 	if not c is Dictionary or not c.has_all(["id", "name", "no", "league", "note"]) or not Rules.Data.LEAGUES.has(c["league"]):
+		return false
+	if Imports.is_import(c) and not Imports.valid(c):
 		return false
 	if c.has("trait") and not Rules.Data.TRAITS.has(c["trait"]):
 		return false

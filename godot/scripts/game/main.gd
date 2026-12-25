@@ -52,6 +52,9 @@ const PactScreen := preload("res://scripts/game/pact_screen.gd")
 const GiftScreen := preload("res://scripts/game/gift_screen.gd")
 const GuideScreen := preload("res://scripts/game/guide_screen.gd")
 const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
+const ImportScreen := preload("res://scripts/game/import_screen.gd")
+const Device := preload("res://scripts/game/device.gd")
+const Look := preload("res://scripts/game/player_look.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
 const SeasonScreen := preload("res://scripts/game/season_screen.gd")
@@ -289,6 +292,7 @@ var roster := Roster.new()
 var team_screen: TeamScreen
 var growth_screen: GrowthScreen
 var clubhouse_screen: ClubhouseScreen
+var import_screen: ImportScreen
 var album_screen: AlbumScreen
 var staff_screen: StaffScreen
 var guide_screen: GuideScreen
@@ -704,6 +708,12 @@ func _ready() -> void:
 	album_screen.growth_requested.connect(growth_screen.open)
 	growth_screen.changed.connect(team_screen.refresh)
 	growth_screen.closed.connect(_show_story)
+	import_screen = ImportScreen.new()
+	import_screen.setup(roster)
+	add_child(import_screen)
+	team_screen.import_requested.connect(import_screen.open)
+	import_screen.closed.connect(team_screen.refresh)
+	Device.patch_font("".join(roster.custom.map(func(c: Dictionary) -> String: return c["name"])))
 	clubhouse_screen = ClubhouseScreen.new()
 	clubhouse_screen.setup(roster, career)
 	add_child(clubhouse_screen)
@@ -800,6 +810,11 @@ func _ready() -> void:
 		growth_screen.show_report(roster.growth.after_match(fake, {roster.slots["SP"]: {"pa": 13, "k": 7}}, [], roster.slots, true, rng))
 	if "--screen=album" in OS.get_cmdline_user_args():
 		album_screen.open()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--import="):    # 截圖和測試用：依序按按鈕，或給檔案：圖片:路徑、模型:路徑、名字:文字
+			import_screen.open()
+			for step in arg.trim_prefix("--import=").split(",", false):
+				import_screen.demo(step)
 	if "--screen=staff" in OS.get_cmdline_user_args():
 		staff_screen.open()
 	if "--screen=clubhouse" in OS.get_cmdline_user_args():
@@ -878,6 +893,7 @@ func _apply_layout() -> void:
 	dojo_screen.apply_layout(portrait)
 	growth_screen.apply_layout(portrait)
 	clubhouse_screen.apply_layout(portrait)
+	import_screen.apply_layout(portrait)
 	album_screen.apply_layout(portrait)
 	staff_screen.apply_layout(portrait)
 	guide_screen.apply_layout(portrait)
@@ -1274,6 +1290,10 @@ func _field_team() -> void:
 	var field := [my_pitchers[0]["card"]["no"]]
 	for s: String in CardRules.FIELD_SLOTS:
 		field.append(_player_at(s)["card"]["no"])
+	Look.cast = {}
+	for p: Dictionary in my_hitters + my_pitchers:
+		if p["card"].has("look"):
+			Look.cast[[HOME_TEAM["colors"]["word"], int(p["card"]["no"])]] = p["card"]
 	squad.set_numbers(GameState.HOME, home["numbers"], field)
 
 

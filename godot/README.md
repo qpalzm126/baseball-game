@@ -58,6 +58,19 @@
 
 要加卡或改能力只動 `scripts/cards/card_data.gd`，cost 和等級由能力自動算出來。
 
+## 捏角色
+
+「我的球隊」的球員清單上方按「＋捏角色」，做自己的球員卡（最多 12 位）：
+
+- **自己捏**：六種髮型（髮色、髮尾顏色）、兩種臉型，下巴、眼睛、眉毛、腮紅、記號、眼鏡、身高、體格、袖套和手套都能選，旁邊的人物馬上跟著變，左右拖曳可以轉身。也可以按「隨機捏一個」。
+- **圖片**（PNG、JPG、WebP）當卡面，可以拖曳和縮放，髮色和眼睛可以挑圖片裡的顏色。
+- **3D 模型**（VRM，或有人形骨架的 GLB，40 MB 以內）直接上場，打擊、投球、守備、跑壘都用同一套動作，VRM 的頭髮和裙子會跟著擺動。
+- 選類型（重砲手、安打王、火球投手⋯⋯）和強度，能力和 cost 照一般規則算，也能特訓、修煉、覺醒。
+
+動漫的臉和頭髮改自 VRoid 早期放出的 CC0 範例模型（來源和授權見 `assets/characters/anime/LICENSE.txt`），用 `tools/bake_anime.gd` 產生。
+
+檔案只存在玩家的裝置（`user://imports`，網頁版是瀏覽器的 IndexedDB），不會上傳。遊戲本身不附任何現成的動漫角色。
+
 ## 在 Mac 上執行
 
 1. 到 <https://godotengine.org/download/macos/> 下載 **Godot 4.8**（標準版，不是 .NET 版），解壓縮後把 Godot.app 拖進「應用程式」。
@@ -159,6 +172,7 @@ scripts/cards/     球員卡，不依賴場景
   card_rules.gd      cost、等級、能力換算成比賽倍率、球隊加成
   growth.gd          球員養成：修煉點與潛力、調子、覺醒的第二能力、羈絆的深度
   bond_data.gd       球員羈絆的資料
+  imports.gd         匯入的人物：能力、存檔檢查、圖片剪裁與取色
   roster.gd          玩家的收藏與陣容、自動編隊、賽後選卡、存檔
 scripts/modes/     特殊模式，不依賴場景
   session.gd         一場特殊比賽的介面：怎麼開局、加哪些倍率、什麼時候算結束（main.gd 只認這個）
@@ -217,6 +231,9 @@ scripts/game/      遊戲層
   sfx.gd             音效合成
   hud.gd             介面
   ball_trail.gd      球的軌跡
+  import_screen.gd   匯入人物的畫面
+  device.gd          選檔案、輸入文字、網頁版缺字時用瀏覽器補字
+  avatar.gd          讀 VRM／GLB，把骨頭對應到遊戲的骨架
   skinned_character.gd  有骨架的球員模型與 IK
   player_parts.gd    頭（臉、頭髮、球帽、頭盔、面罩）與手套的網格
   player_look.gd     每個背號的膚色、髮型、鬍子、體型
@@ -231,6 +248,7 @@ tests/test_growth.gd     球員養成測試
 tests/test_legend.gd     草根傳奇測試與平衡模擬
 tests/test_camera.gd     追球鏡頭測試
 tests/test_poses.gd      球員動作測試
+tests/test_imports.gd    匯入人物測試（make_vrm.gd 用內建的 CC0 人形產生測試用的 VRM）
 tests/test_modes.gd      特殊模式的規則測試
 tests/test_dojo.gd       修煉場的規則，並用機器人把每個小遊戲玩過一輪
 tests/monkey.gd          亂點測試：隨機點按鈕找錯誤和超出畫面的字，用法寫在檔案開頭
@@ -248,6 +266,7 @@ godot --headless --path godot -s res://tests/test_legend.gd
 godot --headless --path godot -s res://tests/test_camera.gd
 godot --headless --path godot -s res://tests/test_poses.gd
 godot --headless --path godot -s res://tests/test_modes.gd
+godot --headless --path godot -s res://tests/test_imports.gd
 godot --headless --path godot -s res://tests/test_batting.gd
 ```
 

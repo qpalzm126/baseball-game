@@ -9,6 +9,7 @@ signal album_requested                  # 打開球員圖鑑
 signal pact_requested                   # 打開結拜
 signal card_revealed(rarity: String)    # 獎勵卡翻開了一張，main.gd 配音效
 signal clubhouse_requested              # 打開休息室
+signal import_requested(id: String)     # 匯入人物；id 是要修改的那位，空字串是清單
 
 const Roster := preload("res://scripts/cards/roster.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
@@ -634,6 +635,10 @@ func _build_pool() -> Control:
 		filters.add_child(_button("只看%s（取消）" % CardRules.SLOT_NAMES[_slot], func() -> void:
 			_slot = ""
 			_rebuild(), true, 17))
+	if _slot == "":
+		var add := _button("＋捏角色", func() -> void: import_requested.emit(""), false, 17)
+		add.name = "Import"
+		filters.add_child(add)
 	col.add_child(filters)
 	_scroll = _scroller("Pool")
 	col.add_child(_scroll)

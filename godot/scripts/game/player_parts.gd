@@ -14,7 +14,7 @@ const PART_BARS := 6
 const PART_PAD := 7
 
 enum Hat { CAP, HELMET, CATCHER }
-enum Hair { NONE, SHORT, MEDIUM, LONG, CURLY }
+enum Hair { NONE, SHORT, MEDIUM, LONG, CURLY, BOB, SPIKY, STRAIGHT, TWIN, PONY, CROP }    # BOB 以後是匯入人物用的動漫髮型
 
 static var _heads := {}
 static var _gloves := {}
@@ -72,14 +72,15 @@ class Builder:
 		grid(points.size() - 1, cols)
 
 
-## flap：頭盔護耳在哪一側，-1 = 角色左邊、1 = 右邊。
-static func head(hat: int, hair: int, flap := -1) -> ArrayMesh:
-	var key := [hat, hair, flap if hat == Hat.HELMET else 0]
+## flap：頭盔護耳在哪一側，-1 = 角色左邊、1 = 右邊。anime：只要帽子，臉和頭髮用 assets/characters/anime 的。
+static func head(hat: int, hair: int, flap := -1, anime := false) -> ArrayMesh:
+	var key := [hat, -1 if anime else hair, flap if hat == Hat.HELMET else 0, anime]
 	if _heads.has(key):
 		return _heads[key]
 	var b := Builder.new()
-	_skull(b)
-	_hair(b, hair)
+	if not anime:
+		_skull(b)
+		_hair(b, hair)
 	match hat:
 		Hat.CAP:
 			_shell(b, Vector3(0.106, 0.106, 0.113), Vector3(0, 0.026, 0.002), _cap_edge)
