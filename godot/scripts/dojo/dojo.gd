@@ -4,6 +4,7 @@ extends RefCounted
 const Progress := preload("res://scripts/modes/progress.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const Pond := preload("res://scripts/dojo/pond.gd")
+const Tourney := preload("res://scripts/dojo/tourney.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
 ## bat／pit：練到的能力索引（BAT_STATS／PIT_STATS），-1 是這位球員目前最弱、還沒到上限的一項。
@@ -76,6 +77,7 @@ var progress: Progress
 var career: Career
 var roster: Roster
 var pond: Pond
+var tourney: Tourney
 
 
 func _init(p_progress: Progress, p_career: Career, p_roster: Roster) -> void:
@@ -83,6 +85,7 @@ func _init(p_progress: Progress, p_career: Career, p_roster: Roster) -> void:
 	career = p_career
 	roster = p_roster
 	pond = Pond.new(progress, career, roster)
+	tourney = Tourney.new(progress, career)
 
 
 static func find(id: String) -> Dictionary:

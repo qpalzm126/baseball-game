@@ -22,6 +22,7 @@ func _init() -> void:
 	_test_rules()
 	_test_pond()
 	_test_fishing()
+	_test_tourney()
 	_test_sounds()
 	for portrait: bool in [true, false]:
 		_test_drills(Vector2(540, 960) if portrait else Vector2(1600, 900))
@@ -124,6 +125,48 @@ func _test_rules() -> void:
 		FileAccess.open(TEAM_PATH, FileAccess.WRITE).store_buffer(backup)
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEAM_PATH))
+
+
+func _test_tourney() -> void:
+	print("tourney")
+	var p := Progress.new()
+	p.path = "user://test_tourney.cfg"
+	var career := Career.new(p)
+	var tn := Dojo.Tourney.new(p, career)
+	var ids := Dojo.DRILLS.map(func(d: Dictionary) -> String: return d["id"])
+	var rng := RandomNumberGenerator.new()
+	var fine := true
+	for i in tn.RIVALS.size():
+		fine = fine and tn.RIVALS[i]["best"] in ids and (i == 0 or tn.RIVALS[i]["target"] > tn.RIVALS[i - 1]["target"])
+		var run := Dojo.Tourney.start(i, ids, rng)
+		fine = fine and run["drills"].size() == 3 and run["drills"][1] == tn.RIVALS[i]["best"] and run["drills"][0] != run["drills"][2] and run["drills"].count(run["drills"][1]) == 1
+		run["round"] = 1
+		fine = fine and Dojo.Tourney.target(run) < 1.0
+	expect(fine, "對手越來越強、擅長的一定比到、三個小遊戲不重複、滿分一定贏得了")
+	expect(tn.can_face(0) and not tn.can_face(1), "要一位一位打")
+	var run := Dojo.Tourney.start(0, ids, rng)
+	expect(Dojo.Tourney.record(run, 1.0) and not Dojo.Tourney.over(run) and not Dojo.Tourney.record(run, 0.0) and not Dojo.Tourney.over(run), "一比一還沒結束")
+	expect(Dojo.Tourney.record(run, 0.22) and Dojo.Tourney.over(run), "同分算贏，兩勝結束")
+	var o := tn.finish(run)
+	expect(o["won"] and o["first"] and o["coins"] == 30 and tn.beaten() == 1 and tn.can_face(1), "第一次打贏拿獎金、開放下一位")
+	o = tn.finish(run)
+	expect(not o["first"] and o["coins"] == tn.REMATCH and tn.beaten() == 1, "再贏一次只有小獎")
+	run["score"] = [0, 2]
+	o = tn.finish(run)
+	expect(not o["won"] and o["coins"] == 0 and career.coins() == 45, "輸了沒有損失")
+	var g: Drill = (load(Dojo.DRILLS[0]["script"]) as GDScript).new()
+	g.rival = {"name": "x", "target": 0.5, "color": Color.RED}
+	g.par = 200.0
+	g.t = 0.0
+	var steady := is_zero_approx(g.rival_points())
+	var last := 0.0
+	for i in 101:
+		g.t = g.duration * i / 100.0
+		steady = steady and g.rival_points() >= last
+		last = g.rival_points()
+	expect(steady and is_equal_approx(last, 100.0), "對手分數一路往上，時間到剛好是目標")
+	g.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p.path))
 
 
 func _test_pond() -> void:

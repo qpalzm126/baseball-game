@@ -24,6 +24,7 @@ var par := 100.0                 # 拿滿分（評價 1.0）需要的分數
 var hint := ""                   # 倒數時顯示的一句操作說明
 
 var twist := ""                  # 師父的考驗的特殊規則，見 dojo.gd 的 TWISTS
+var rival := {}                  # 武林大會的對手：{"name", "target", "color"}，沒有就是空的
 var slips := 0                   # 斷連擊的次數
 
 var t := -READY                  # 遊戲時間，倒數時是負的
@@ -129,6 +130,12 @@ func end() -> void:
 
 func rating() -> float:
 	return clampf(points / par, 0.0, 1.0)
+
+
+## 對手現在的分數：大致照時間往上，中間有快有慢，時間到剛好是 target。
+func rival_points() -> float:
+	var f := clampf(t / duration, 0.0, 1.0)
+	return float(rival["target"]) * par * clampf(f + sin(f * PI * 5.0) * 0.035, 0.0, 1.0)
 
 
 func result() -> Dictionary:
@@ -295,6 +302,10 @@ func _paint_hud() -> void:
 	draw_rect(bar, Color(0, 0, 0, 0.4))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * left, bar.size.y)), BAD if left < 0.2 else GOLD)
 	write("%d" % roundi(points), Vector2(76, 62), 28, Color.WHITE, -1)
+	if not rival.is_empty():
+		var them := rival_points()
+		draw_rect(Rect2(bar.position + Vector2(0, 13), Vector2(bar.size.x * minf(1.0, them / par), 4)), rival["color"])
+		write("%s %d" % [rival["name"], roundi(them)], Vector2(w * 0.5, 66), 22, GOOD if points >= them else BAD)
 	if twist == "lives":
 		write("剩 %d 條命" % (MAX_SLIPS - slips), Vector2(w * 0.5, 62), 24, BAD)
 	if combo >= 2:

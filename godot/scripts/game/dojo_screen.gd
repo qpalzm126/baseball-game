@@ -4,11 +4,12 @@ extends "res://scripts/game/overlay_screen.gd"
 const Dojo := preload("res://scripts/dojo/dojo.gd")
 const DojoSfx := preload("res://scripts/dojo/dojo_sfx.gd")
 const Drill := preload("res://scripts/dojo/drill.gd")
+const Tourney := Dojo.Tourney
 const Fishing := preload("res://scripts/dojo/drill_fishing.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const Rules := Dojo.Roster.Rules
 
-enum Page { HOME, PICK, PLAY, RESULT, SKILLS, POND }
+enum Page { HOME, PICK, PLAY, RESULT, SKILLS, POND, TOURNEY, DUEL }
 
 var dojo: Dojo
 var sound: DojoSfx
@@ -18,6 +19,8 @@ var _game := {}                # 正在看的小遊戲（Dojo.DRILLS 其中一�
 var _who := []                 # [卡片 id, "bat" / "pit"]
 var _level := 0
 var _trial := false            # 正在玩師父的考驗
+var _duel := {}                # 進行中的武林大會對戰，見 Tourney.start()
+var _rng := RandomNumberGenerator.new()
 var _last := {}                # 上一次的結算
 var _strip_x := 0
 var _fish_y := 0
@@ -37,6 +40,8 @@ func _ready() -> void:
 
 func open() -> void:
 	_page = Page.HOME
+	_duel = {}
+	_rng.randomize()
 	_who = dojo.last_disciple()
 	get_viewport().disable_3d = true      # 後面的球場看不到，不用畫，手機比較順
 	open_page()
@@ -61,7 +66,14 @@ func _back() -> void:
 	match _page:
 		Page.HOME:
 			close()
+		Page.DUEL:
+			_duel = {}
+			_go(Page.TOURNEY)
 		Page.PLAY:
+			if not _duel.is_empty():      # 比到一半離開算認輸，沒有損失
+				_duel = {}
+				_go(Page.TOURNEY)
+				return
 			_go({"tribulation": Page.HOME, "fishing": Page.POND}.get(_game["id"], Page.PICK))
 		_:
 			_go(Page.HOME)
@@ -91,6 +103,10 @@ func _build(page: VBoxContainer) -> void:
 			_build_skills(page)
 		Page.POND:
 			_build_pond(page)
+		Page.TOURNEY:
+			_build_tourney(page)
+		Page.DUEL:
+			_build_duel(page)
 
 
 func _header(page: VBoxContainer, title: String, back: String) -> void:
@@ -132,6 +148,7 @@ func _build_home(page: VBoxContainer) -> void:
 	scroll.add_child(list)
 	list.add_child(_trial_tile())
 	list.add_child(_pond_tile())
+	list.add_child(_tourney_tile())
 	var grid := GridContainer.new()
 	grid.columns = 1 if _portrait else 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -327,6 +344,84 @@ func _fishing_result(col: VBoxContainer, o: Dictionary) -> void:
 		_go(Page.POND)))
 
 
+# ---------------------------------------------------------------- 武林大會
+
+func _tourney_tile() -> Control:
+	var n := dojo.tourney.beaten()
+	var t := tile(func() -> void: _go(Page.TOURNEY), Color("5b1a2a"), Color("e11d48"))
+	(t[0] as Button).name = "Tourney"
+	t[1].add_child(label("武林大會", 25))
+	t[1].add_child(label("你是武林盟主！" if n >= Tourney.RIVALS.size() else "下一位對手：%s（%d / %d）" % [Tourney.RIVALS[n]["name"], n, Tourney.RIVALS.size()], 17, GOOD))
+	t[1].add_child(label("跟對手比小遊戲，三戰兩勝，第一次打贏有獎金。", 16, Color(1, 1, 1, 0.8), true))
+	return t[0]
+
+
+func _build_tourney(page: VBoxContainer) -> void:
+	_header(page, "武林大會", "修煉場")
+	page.add_child(label("比三個小遊戲，先贏兩個的獲勝。打贏才能挑戰下一位，輸了沒有損失。", 18, DIM, true))
+	var scroll := scroller()
+	page.add_child(scroll)
+	var list := vbox(10)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var n := dojo.tourney.beaten()
+	for i in Tourney.RIVALS.size():
+		var r: Dictionary = Tourney.RIVALS[i]
+		var open_now := dojo.tourney.can_face(i)
+		var color: Color = r["color"]
+		var t := tile(func() -> void:
+			_duel = Tourney.start(i, Dojo.DRILLS.map(func(d: Dictionary) -> String: return d["id"]), _rng)
+			_last = {}
+			_go(Page.DUEL), Color(color.darkened(0.55), 0.9) if open_now else Color(1, 1, 1, 0.04), color if i == n else Color.TRANSPARENT)
+		(t[0] as Button).disabled = not open_now
+		(t[0] as Button).name = "Rival%d" % i
+		t[1].add_child(label(("%d. %s　%s" % [i + 1, r["name"], "✓" if i < n else ""]) if open_now else "%d. ？？？" % (i + 1), 22, Color.WHITE if open_now else DIM))
+		if open_now:
+			t[1].add_child(label("%s・擅長%s・%s" % [r["title"], Dojo.find(r["best"])["name"], "再比一次 %d 幣" % Tourney.REMATCH if i < n else "獎金 %d 幣" % r["reward"]], 16, GOOD if i == n else DIM, true))
+		list.add_child(t[0])
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(scroll) and n < list.get_child_count():
+		scroll.ensure_control_visible(list.get_child(n))
+
+
+## 對戰頁：開打前、每一局之間、整場結束都用這一頁。
+func _build_duel(page: VBoxContainer) -> void:
+	var col := centered(page, 720.0)
+	var r: Dictionary = Tourney.RIVALS[_duel["rival"]]
+	var over := Tourney.over(_duel)
+	var o: Dictionary = _last.get("outcome", {})
+	col.add_child(label("你　%d : %d　%s" % [_duel["score"][0], _duel["score"][1], r["name"]], 34, Color.WHITE, true, true))
+	if _last.has("won"):
+		col.add_child(label("這一局%s！　你 %d 分，對手 %d 分" % ["贏了" if _last["won"] else "輸了", _last["points"], _last["foe_points"]], 20, GOOD if _last["won"] else BAD, true, true))
+	var line: String = r["say"]
+	if over:
+		line = r["lose"] if o["won"] else "再練練吧，我等你。"
+	var talk := vbox(6)
+	talk.add_child(label(r["name"], 18, (r["color"] as Color).lightened(0.35)))
+	talk.add_child(label("「%s」" % line, 22, Color.WHITE, true))
+	col.add_child(panel(talk, Color((r["color"] as Color).darkened(0.6), 0.9), 18, r["color"]))
+	if over:
+		col.add_child(label("勝利！" if o["won"] else "落敗", 56, Color("fde047") if o["won"] else DIM, false, true))
+		if o["coins"] > 0:
+			col.add_child(label("%s球探幣 +%d" % ["獎金：" if o["first"] else "", o["coins"]], 21, ACCENT.lightened(0.25), true, true))
+		if o["first"] and dojo.tourney.beaten() >= Tourney.RIVALS.size():
+			col.add_child(label("你成為武林盟主了！", 26, GOOD, true, true))
+		var back := button("回武林大會", _back, true, 22)
+		back.name = "Back"
+		col.add_child(back)
+		return
+	for i in 3:
+		var state := "　← 這一局" if i == _duel["round"] else ("　✓" if i < _duel["round"] else "")
+		col.add_child(label("第 %d 局　%s%s" % [i + 1, Dojo.find(_duel["drills"][i])["name"], state], 20, ACCENT.lightened(0.2) if i == _duel["round"] else DIM, true, true))
+	var d := Dojo.find(_duel["drills"][_duel["round"]])
+	col.add_child(label(d["text"], 17, DIM, true, true))
+	var go := button("▶  開始第 %d 局" % (_duel["round"] + 1), func() -> void: _play(d), true, 24)
+	go.name = "Go"
+	col.add_child(go)
+	col.add_child(button("認輸離開", _back))
+
+
 # ---------------------------------------------------------------- 功法
 
 func _build_skills(page: VBoxContainer) -> void:
@@ -448,6 +543,10 @@ func _play(game: Dictionary) -> void:
 		c.queue_free()
 	drill = (load(game["script"]) as GDScript).new()
 	drill.level = dojo.realm() if game["id"] == "tribulation" else _level
+	if not _duel.is_empty():
+		var foe: Dictionary = Tourney.RIVALS[_duel["rival"]]
+		drill.level = 0
+		drill.rival = {"name": foe["name"], "color": foe["color"], "target": Tourney.target(_duel)}
 	drill.twist = dojo.trial()["twist"]["id"] if _trial and game in Dojo.DRILLS else ""
 	drill.rng.randomize()
 	drill.cue.connect(sound.play)
@@ -464,6 +563,14 @@ func _play(game: Dictionary) -> void:
 
 func _finish(r: Dictionary) -> void:
 	_last = r
+	if not _duel.is_empty():
+		_last["foe_points"] = roundi(drill.par * Tourney.target(_duel))
+		_last["won"] = Tourney.record(_duel, r["score"])
+		sound.play("gong", 1.4 if _last["won"] else 0.7)
+		if Tourney.over(_duel):
+			_last["outcome"] = dojo.tourney.finish(_duel)
+		_go(Page.DUEL)
+		return
 	if _game["id"] == "tribulation":
 		_last["outcome"] = dojo.finish_tribulation(r["passed"])
 		sound.play("gong", 1.2 if r["passed"] else 0.6)

@@ -4,7 +4,7 @@ extends RefCounted
 const Progress := preload("res://scripts/modes/progress.gd")
 
 ## 任務和成就用到的統計：
-## hits、hr、xbh、perfect、sb、runs、walks（打擊）；k、dp、special（投球守備）；win、games、stars、tour、derby、title（模式）；drill、fish（修煉場）。
+## hits、hr、xbh、perfect、sb、runs、walks（打擊）；k、dp、special（投球守備）；win、games、stars、tour、derby、title（模式）；drill、fish、duel（修煉場）。
 const DAILY := [
 	{"stat": "hits", "need": 6, "text": "打出 6 支安打"},
 	{"stat": "hr", "need": 2, "text": "轟出 2 支全壘打"},
@@ -42,6 +42,7 @@ const ACHIEVEMENTS := [
 	{"id": "grand", "stat": "grand", "name": "滿貫砲", "text": "打出滿貫全壘打", "tiers": [1, 5]},
 	{"id": "drill", "stat": "drill", "name": "勤修苦練", "text": "累積修煉次數", "tiers": [10, 50, 200]},
 	{"id": "fish", "stat": "fish", "name": "垂釣宗師", "text": "累積釣到的魚", "tiers": [10, 60, 200]},
+	{"id": "duel", "stat": "duel", "name": "武林高手", "text": "武林大會打贏的對手", "tiers": [3, 10, 30]},
 	{"id": "far", "stat": "far", "name": "消失在夜空", "text": "最遠的全壘打（英尺）", "tiers": [420, 460, 500]},
 ]
 const TIER_REWARD := [60, 150, 300, 600]
