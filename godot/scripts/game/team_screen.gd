@@ -320,6 +320,24 @@ func _build_header(page: VBoxContainer) -> void:
 		page.add_child(_label(note, 18, BAD, true))
 	else:
 		page.add_child(_label(note, 18, ACCENT if _message != "" else DIM, true))
+	var tips := roster.tips(career.coins())
+	if problem == "" and not tips.is_empty() and not (_portrait and _picking):
+		var tip: Dictionary = tips[0]
+		var go := _button("下一步：%s　▶" % tip["text"], _follow.bind(tip), false, 17)
+		go.name = "Tip"
+		go.add_theme_color_override("font_color", ACCENT.lightened(0.25))
+		page.add_child(go)
+
+
+## 打開提示說的那一頁。
+func _follow(tip: Dictionary) -> void:
+	match tip["kind"]:
+		"story", "invite":
+			clubhouse_requested.emit()
+		"album":
+			album_requested.emit()
+		_:
+			growth_requested.emit(tip["id"])
 
 
 func _build_team() -> Control:

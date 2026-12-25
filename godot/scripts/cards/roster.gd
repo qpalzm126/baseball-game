@@ -205,6 +205,28 @@ func move_in_order(i: int, dir: int) -> void:
 	order[j] = tmp
 
 
+# ---------------------------------------------------------------- 下一步
+
+## 現在值得做的事，最重要的排前面：[{"kind"（story、awaken、album、invite、treat）, "id"（球員，可能是空的）, "text"}]。coins：手上的球探幣，付不起的不列。
+func tips(coins: int) -> Array:
+	var out := []
+	if not clubhouse.story.is_empty():
+		out.append({"kind": "story", "id": clubhouse.story["a"], "text": "%s在休息室等你" % Rules.card(clubhouse.story["a"])["name"]})
+	if coins >= Growth.AWAKE_COST:
+		for id: String in members():
+			if growth.can_awake(id):
+				out.append({"kind": "awaken", "id": id, "text": "%s可以覺醒，學會新的特殊能力" % Rules.card(id)["name"]})
+	if not Album.claimable(self).is_empty():
+		out.append({"kind": "album", "id": "", "text": "圖鑑有 %d 份獎金可以領" % Album.claimable(self).size()})
+	if clubhouse.invites > 0 and clubhouse.story.is_empty():
+		out.append({"kind": "invite", "id": "", "text": "可以約 %d 位球員出去聊聊" % clubhouse.invites})
+	if coins >= Growth.TREAT_COST:
+		for id: String in members():
+			if growth.mood(id) <= -2:
+				out.append({"kind": "treat", "id": id, "text": "%s絕不調，請他吃塊雞排吧" % Rules.card(id)["name"]})
+	return out
+
+
 # ---------------------------------------------------------------- 自動編隊
 
 ## 這張卡放在這個位置的價值。

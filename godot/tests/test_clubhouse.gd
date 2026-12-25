@@ -18,6 +18,7 @@ func _init() -> void:
 	_test_choose()
 	_test_loyal()
 	_test_flow()
+	_test_tips()
 	_test_save()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
@@ -157,6 +158,21 @@ func _test_flow() -> void:
 	expect(not c.invite(lead, r.members(), rng), "故事還沒說完不能再約")
 	c.after_match([], true, rng)
 	expect(true, "沒有陣容也不會壞")
+
+
+func _test_tips() -> void:
+	print("下一步提示")
+	var r := _team()
+	expect(r.tips(9999).is_empty(), "剛開始沒有提示")
+	r.clubhouse.invites = 2
+	r.growth.set_mood("peng", -2)
+	for i in 5:
+		r.growth.practice("kao", "bat", i, 99999)
+	var kinds := func(coins: int) -> Array: return r.tips(coins).map(func(t: Dictionary) -> String: return t["kind"])
+	expect(kinds.call(9999) == ["awaken", "invite", "treat"], "覺醒最重要，再來是邀約和雞排 %s" % [kinds.call(9999)])
+	expect(kinds.call(0) == ["invite"], "沒錢就不提要花錢的")
+	r.clubhouse.story = {"id": "cat", "a": "peng", "b": ""}
+	expect(kinds.call(0) == ["story"], "有故事在等時先聽故事")
 
 
 func _test_save() -> void:
