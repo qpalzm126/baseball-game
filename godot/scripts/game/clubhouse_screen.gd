@@ -6,7 +6,7 @@ const Roster := preload("res://scripts/cards/roster.gd")
 const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
 const Career := preload("res://scripts/modes/career.gd")
 
-const Avatar := preload("res://scripts/game/avatar.gd")
+const PlayerBadge := preload("res://scripts/game/player_badge.gd")
 const KeepsakeIcon := preload("res://scripts/game/keepsake_icon.gd")
 const Stage := preload("res://scripts/game/story_stage.gd")
 
@@ -120,7 +120,7 @@ func _person(id: String) -> Control:
 	var club := roster.clubhouse
 	var c := CardRules.card(id)
 	var row := hbox(12)
-	row.add_child(Avatar.new(c, 58))
+	row.add_child(PlayerBadge.new(c, 58))
 	var who := vbox(0)
 	who.alignment = BoxContainer.ALIGNMENT_CENTER
 	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -244,7 +244,7 @@ func _scene(col: VBoxContainer, ids: Array, title: String, color: Color) -> VBox
 func _name_tag(id: String) -> Control:
 	var row := hbox(7)
 	var c := CardRules.card(id)
-	row.add_child(Avatar.new(c, 30))
+	row.add_child(PlayerBadge.new(c, 30))
 	row.add_child(label(c["name"], 18))
 	row.add_child(_personality(id, 16))
 	var p := PanelContainer.new()

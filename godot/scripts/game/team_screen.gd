@@ -279,7 +279,7 @@ func _rebuild() -> void:
 	for c in _root.get_children():
 		_root.remove_child(c)
 		c.queue_free()
-	_root.add_child(Look.backdrop(1.0 if _reward.is_empty() else 0.93))
+	_root.add_child(Look.backdrop())
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side: String in ["left", "right", "top", "bottom"]:

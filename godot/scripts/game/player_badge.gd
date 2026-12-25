@@ -3,7 +3,7 @@ extends TextureRect
 
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Portraits := preload("res://scripts/game/portraits.gd")
-const SHADER := preload("res://shaders/avatar.gdshader")
+const SHADER := preload("res://shaders/player_badge.gdshader")
 
 static var _material: ShaderMaterial
 static var _blank: Texture2D
