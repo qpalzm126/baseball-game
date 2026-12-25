@@ -186,6 +186,8 @@ static func dejected(pose: Dictionary, side: float, w: float) -> void:
 	pose["chest_roll"] = lerpf(pose["chest_roll"], 0.0, w)
 	pose["head_yaw"] = lerpf(pose["head_yaw"], side * 0.25, w)
 	pose["head_pitch"] = lerpf(pose["head_pitch"], -0.62, w)
+	var lead := "l" if side > 0 else "r"
+	pose["elbow_" + lead] = (pose["elbow_" + lead] as Vector3).lerp(Vector3(-side * 0.75, 0.95, -0.85), w)     # 前肘在肚子前面，不穿進身體
 	for s: String in ["l", "r"]:
 		pose["heel_" + s] = float(pose.get("heel_" + s, 0.0)) * (1.0 - w)
 

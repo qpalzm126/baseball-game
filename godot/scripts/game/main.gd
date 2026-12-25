@@ -4071,7 +4071,7 @@ func _update_batter() -> void:
 		var k := 1.0 - exp(-(14.0 if bunt_pose else 9.0) * delta)
 		hold = [hold[0].lerp(goal[0], k), BatterMotion.turn(hold[1], goal[1], k)]
 	if gloom > 0.0:   # 三振之後把球棒垂下來
-		var low := Vector3(side * 0.16, 0.86, -0.24)
+		var low := Vector3(side * 0.10, 0.86, -0.34)
 		var low_dir := Vector3(side * 0.22, -0.95, -0.2).normalized()
 		hold = [hold[0].lerp(low, gloom), BatterMotion.turn(hold[1], low_dir, gloom)]
 	vis_hands = batter_char.to_global(hold[0])
