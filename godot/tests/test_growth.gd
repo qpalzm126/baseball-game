@@ -130,6 +130,8 @@ func _test_after_match() -> void:
 		by[l["id"]] = l
 	expect(by.size() == 2 and by["lin_rf"]["points"][0] == 36 and by["lin_rf"]["points"][1] == 20, "打什麼就長什麼 %s" % [by["lin_rf"]["points"]])
 	expect(by["pan"]["ups"][0] == 1 and by["pan"]["ups"][2] == 1, "七次三振，球速和變化各 +1")
+	var short := g.after_match({"gallo": {"hits": 1}}, {}, [], {"RF": "judge", "LF": "soto"}, true, rng, false)
+	expect(short["players"][0]["points"] == [0, 8, 0, 0, 0] and g.mood("gallo") == 0 and g.bonds.is_empty(), "挑戰關卡只給表現的修煉點")
 	expect(g.traits("nobody").is_empty() and g.mood("nobody") == 0, "不認得的卡不會壞")
 
 

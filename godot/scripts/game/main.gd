@@ -34,6 +34,7 @@ const Tour := preload("res://scripts/modes/tour.gd")
 const TourSession := preload("res://scripts/modes/tour_session.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const CareerScreen := preload("res://scripts/game/career_screen.gd")
+const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
 const SeasonScreen := preload("res://scripts/game/season_screen.gd")
@@ -249,6 +250,7 @@ var pref_pitcher_hand := 0     # 自己的投手（打擊練習時是電腦投�
 ## 玩家的球隊。比賽開始時把陣容抄進 my_hitters（依打序）和 my_pitchers（先發加三位後援），見 Roster.hitters()。
 var roster := Roster.new()
 var team_screen: TeamScreen
+var growth_screen: GrowthScreen
 var _offers: Array = []          # 比賽結束後還沒挑的卡
 var _offers_title := ""
 var batter_override := 0         # 比賽中按 B 換左右打：只管這個打席，0 = 沒有換
@@ -375,6 +377,7 @@ var pickoffs_pa := 0     # 這個打席牽制過幾次：電腦跑者會變保�
 var pa_new := false   # 下一球是新打席：進 WAIT 時清空配球圖
 ## 投手用球數（依球隊），換投就歸零。體力用到六成以後球速和控球開始變差。
 var pitch_count: Array[int] = [0, 0]
+var pitch_lines := {}            # 本場自己每位投手的紀錄：my_pitchers 的索引 → {pa, k, …}
 var pitchers_used: Array[int] = [1, 1]
 const BULLPEN := 3
 ## 強力揮棒：球棒速度快一成，但碰得到球的範圍小很多。
@@ -603,6 +606,11 @@ func _ready() -> void:
 		_after_card = season_screen.resume
 		season_screen.visible = false
 		team_screen.show_reward(ids, "冠軍獎勵：挑一張球員卡"))
+	growth_screen = GrowthScreen.new()
+	growth_screen.setup(roster, career)
+	add_child(growth_screen)          # 最後加：Esc 先由最上層的畫面處理
+	team_screen.growth_requested.connect(growth_screen.open)
+	growth_screen.changed.connect(team_screen.refresh)
 	menu.set_team(roster)
 	hud.reliever_chosen.connect(_bring_in)
 	hud.pause_pressed.connect(func() -> void:
@@ -628,6 +636,14 @@ func _ready() -> void:
 	if "--screen=team" in OS.get_cmdline_user_args():
 		team_screen.open()
 		team_screen.show_card(roster.hitters()[0]["card"]["id"])
+	if "--screen=growth" in OS.get_cmdline_user_args():
+		team_screen.open()
+		growth_screen.open(roster.hitters()[2]["card"]["id"])
+	if "--screen=report" in OS.get_cmdline_user_args():   # 截圖用：假裝剛打完一場
+		var fake := {}
+		for h: Dictionary in roster.hitters():
+			fake[h["card"]["id"]] = {"pa": 4, "hits": rng.randi() % 4, "hr": int(rng.randf() < 0.3), "xbh": rng.randi() % 2, "sb": int(rng.randf() < 0.2)}
+		growth_screen.show_report(roster.growth.after_match(fake, {roster.slots["SP"]: {"pa": 13, "k": 7}}, [], roster.slots, true, rng))
 	if "--screen=career" in OS.get_cmdline_user_args():
 		career_screen.open()
 	if "--screen=tour" in OS.get_cmdline_user_args():
@@ -669,6 +685,7 @@ func _apply_layout() -> void:
 	tour_screen.apply_layout(portrait)
 	season_screen.apply_layout(portrait)
 	career_screen.apply_layout(portrait)
+	growth_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
 		hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
@@ -803,6 +820,7 @@ func _session_over() -> void:
 		tour_screen.show_result(done.result, tour.report(done.result, rng), before)
 	elif done is SeasonSession:
 		_season_over(done)
+	_grow(done.success, not done is Challenge)
 
 
 ## 記一筆生涯統計，剛好完成每日任務就跳提示。
@@ -915,6 +933,7 @@ func _new_game() -> void:
 	special_type = ""
 	box = {"bat": {}, "pitch": {}}
 	today = {}
+	pitch_lines = {}
 	steal_from = -1
 	pa_new = true
 	recent_pitches.clear()
@@ -985,9 +1004,9 @@ func _field_team() -> void:
 		for k: Variant in guests:
 			var c := CardRules.card(guests[k])
 			if k is String:
-				my_pitchers[0] = {"card": c, "slot": "SP", "stats": CardRules.stats_with(c["pit"], [0, 0, 0, 0, 0])}
+				my_pitchers[0] = {"card": c, "slot": "SP", "stats": CardRules.stats_with(c["pit"], [0, 0, 0, 0, 0]), "traits": _own_traits(c), "guest": true}
 			else:
-				my_hitters[k] = {"card": c, "slot": my_hitters[k]["slot"], "stats": CardRules.stats_with(c["bat"], [0, 0, 0, 0, 0])}
+				my_hitters[k] = {"card": c, "slot": my_hitters[k]["slot"], "stats": CardRules.stats_with(c["bat"], [0, 0, 0, 0, 0]), "traits": _own_traits(c), "guest": true}
 	my_arm = 0
 	arms_used = [0]
 	sel_pitch = 0
@@ -999,6 +1018,11 @@ func _field_team() -> void:
 	for s: String in CardRules.FIELD_SLOTS:
 		field.append(_player_at(s)["card"]["no"])
 	squad.set_numbers(GameState.HOME, home["numbers"], field)
+
+
+## 客串球員只帶天生的能力，不含玩家養成的部分。
+static func _own_traits(c: Dictionary) -> Array:
+	return [c["trait"]] if c.has("trait") else []
 
 
 ## 守 slot 這個位置的玩家球員（my_hitters 的一項）。
@@ -1925,7 +1949,7 @@ func _on_contact(c: Dictionary) -> void:
 			_career("perfect")
 			if session:
 				session.tally("perfect")
-		var boost := PERFECT_BOOST_TRAIT if _my_trait() == "perfect" else PERFECT_BOOST
+		var boost := PERFECT_BOOST_TRAIT if "perfect" in _my_traits() else PERFECT_BOOST
 		res["vel"] = (res["vel"] as Vector3) * float(_my_hitter()["power"]) * (boost if perfect else 1.0)
 		if rng.randf() < _rule("crit", 0.0):
 			res["vel"] = (res["vel"] as Vector3) * 1.1
@@ -2268,6 +2292,8 @@ func _finish_play() -> void:
 			game.apply_play(play["outs"], runs, play["bases_after"], is_hit, play["error"])
 			if role == Role.BAT:
 				_career("xbh", int(r in ["double", "triple", "hr"]))
+				if r in ["double", "triple", "hr"]:
+					_note(game.current_batter(), "xbh")
 				if r == "hr":
 					_career("far", roundi(float(hit["carry"]) * FT))
 					_career("grand", int(int(play["runs"]) == 4))
@@ -2583,7 +2609,7 @@ func _on_bunt(c: Dictionary) -> void:
 	var speed := speed_in * dead * (1.0 + 0.9 * absf(rho)) * randf_range(0.9, 1.1)
 	var la := -6.0 + rho * 42.0 + randfn(0.0, 4.0)
 	var sp := _bunt_target().x + randfn(0.0, 5.0 + 14.0 * absf(rho))
-	if randf() < (0.08 + 0.6 * absf(rho)) * (BUNT_TRAIT_FOUL if role == Role.BAT and _my_trait() == "bunt" else 1.0):
+	if randf() < (0.08 + 0.6 * absf(rho)) * (BUNT_TRAIT_FOUL if role == Role.BAT and "bunt" in _my_traits() else 1.0):
 		sp = signf(sp if sp != 0.0 else 1.0) * randf_range(48.0, 110.0)   # 沒點正：彈向界外
 	if rho > 0.8:
 		la = randf_range(50.0, 75.0)    # 擦到球底：小飛球
@@ -2611,7 +2637,7 @@ func _call_steal() -> void:
 		return
 	steal_from = _steal_candidate()
 	steal_jump = PlaySim.steal_jump(rng)
-	if my_hitters[game.bases[steal_from - 1]]["card"].get("trait", "") == "steal":
+	if "steal" in my_hitters[game.bases[steal_from - 1]]["traits"]:
 		steal_jump -= STEAL_TRAIT_JUMP
 	hud.popup("盜%s！" % ("二壘" if steal_from == 1 else "三壘"), Color("fbbf24"))
 	_refresh_hud()
@@ -2623,7 +2649,7 @@ func _cpu_steal() -> void:
 	if b < 0 or game.outs >= 2 or (balls == 3 and strikes == 2):
 		return
 	var legs := pow(float(_hitter(GameState.AWAY, game.bases[b - 1])["speed"]), CPU_STEAL_SPEED_POWER)
-	if _player_at("C")["card"].get("trait", "") == "catcher":
+	if "catcher" in _player_at("C")["traits"]:
 		legs *= CATCHER_TRAIT_STEAL
 	if rng.randf() < (0.11 if b == 1 else 0.035) * float(teams_def[0]["mods"]["steal"]) * legs * pow(0.5, pickoffs_pa):
 		steal_from = b
@@ -2688,6 +2714,7 @@ func _pickoff(base: int, lean_chance: float) -> void:
 ## 球進到捕手手套時處理盜壘，回傳要加在結果下面的說明。t 是出手到接球經過的時間。
 func _resolve_steal(t: float) -> String:
 	var wild := crossing.y < 0.3 or absf(crossing.x) > 0.5
+	var runner: int = game.bases[steal_from - 1]
 	var p := PlaySim.steal_play(game.bases, steal_from, steal_jump - t, batter_side, ball.pos, wild, rng)
 	game.apply_play(p["outs"], 0, p["bases_after"], false, false)
 	play = p
@@ -2699,6 +2726,7 @@ func _resolve_steal(t: float) -> String:
 	if p["result"] == "sb":
 		if role == Role.BAT:
 			_career("sb")
+			_note(runner, "sb")
 		if session:
 			session.tally("sb")
 		if role == Role.BAT:
@@ -2827,6 +2855,7 @@ func _game_over(walkoff: bool) -> void:
 			_offers.resize(mini(_offers.size(), Roster.OFFERS_WIN))
 		_offers_title = "挖角成功！%s願意加入，挑一張" % CardRules.card(star)["name"] if recruit else "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
 		menu.set_reward_pending(not _offers.is_empty())
+	_grow(res > 0, true)
 
 
 ## 還有賽後的卡沒挑就先去挑，回傳 true 代表已經打開挑卡畫面（挑完會回到比賽結束畫面）。
@@ -2855,8 +2884,40 @@ func _tally(key: String) -> void:
 		var line: Dictionary = today.get(who, {})
 		line[key] = int(line.get(key, 0)) + 1
 		today[who] = line
+		if role == Role.PITCH:
+			var arm: Dictionary = pitch_lines.get(my_arm, {})
+			arm[key] = int(arm.get(key, 0)) + 1
+			pitch_lines[my_arm] = arm
 		var side: Dictionary = box["pitch" if role == Role.PITCH else "bat"]
 		side[key] = int(side.get(key, 0)) + 1
+
+
+## 在自己第 slot 棒的本場紀錄多記一筆（賽後成長用）。
+func _note(slot: int, key: String) -> void:
+	var who := GameState.HOME * 9 + slot
+	var line: Dictionary = today.get(who, {})
+	line[key] = int(line.get(key, 0)) + 1
+	today[who] = line
+
+
+## 賽後成長：上場的人依表現拿修煉點，調子和羈絆也會變。full：完整的一場（挑戰關卡只給修煉點）。
+func _grow(won: bool, full: bool) -> void:
+	var bat := {}
+	var pit := {}
+	for s in 9:
+		var id: String = my_hitters[s]["card"]["id"]
+		if not my_hitters[s].get("guest", false) and (full or today.has(GameState.HOME * 9 + s)):
+			bat[id] = today.get(GameState.HOME * 9 + s, {})
+	for i: int in pitch_lines:
+		if not my_pitchers[i].get("guest", false):
+			pit[my_pitchers[i]["card"]["id"]] = pitch_lines[i]
+	var bench := roster.owned.keys().filter(func(id: String) -> bool: return not bat.has(id) and not pit.has(id))
+	var report := roster.growth.after_match(bat, pit, bench, roster.slots, won, rng, full)
+	_log("growth %s" % [report])
+	if autoplay:
+		return
+	roster.save()
+	growth_screen.show_report(report)
 
 
 func _today_text(team: int, slot: int) -> String:
@@ -3458,14 +3519,20 @@ func _my_hitter() -> Dictionary:
 	return m
 
 
-## 打席中的玩家打者的特殊能力，沒有就是空字串。
-func _my_trait() -> String:
-	return my_hitters[_batter_slot()]["card"].get("trait", "") if game else ""
+## 打席中的玩家打者的特殊能力（天生的和覺醒的）。
+func _my_traits() -> Array:
+	return my_hitters[_batter_slot()]["traits"] if game else []
 
 
 func _hitter_boost() -> Array:
-	return CardRules.hitter_boost(_my_trait(), {"risp": game.bases[1] >= 0 or game.bases[2] >= 0, "balls": balls, "strikes": strikes,
-		"behind": game.score[GameState.HOME] < game.score[GameState.AWAY]})
+	return CardRules.boosts("bat", _my_traits(), _hitter_ctx())
+
+
+## 打者特殊能力看的局面。
+func _hitter_ctx() -> Dictionary:
+	return {"risp": game.bases[1] >= 0 or game.bases[2] >= 0, "balls": balls, "strikes": strikes,
+		"behind": game.score[GameState.HOME] < game.score[GameState.AWAY], "loaded": game.runners_on() == 3,
+		"first_inning": game.inning == 1, "last": game.inning >= game.innings}
 
 
 ## 場上的玩家投手（my_pitchers 的一項）。
@@ -3474,8 +3541,14 @@ func _my_pitcher() -> Dictionary:
 
 
 func _pitcher_boost() -> Array:
-	return CardRules.pitcher_boost(_my_pitcher()["card"].get("trait", ""), {"on": game.runners_on() > 0, "strikes": strikes,
-		"last": game.inning >= game.innings, "pitches": pitch_count[GameState.HOME]})
+	return CardRules.boosts("pit", _my_pitcher()["traits"], _pitcher_ctx())
+
+
+## 投手特殊能力看的局面。
+func _pitcher_ctx() -> Dictionary:
+	return {"on": game.runners_on() > 0, "strikes": strikes,
+		"last": game.inning >= game.innings, "pitches": pitch_count[GameState.HOME],
+		"balls": balls, "risp": game.bases[1] >= 0 or game.bases[2] >= 0, "ahead": game.score[GameState.HOME] > game.score[GameState.AWAY]}
 
 
 func _my_pitcher_mults() -> Dictionary:
@@ -3525,21 +3598,27 @@ func _pitcher_text(team: int) -> String:
 	if team != GameState.HOME:
 		return "%s投手" % teams_def[team]["short"]
 	var c: Dictionary = _my_pitcher()["card"]
-	return "投手 #%d %s%s" % [c["no"], c["name"], _trait_text(c, _pitcher_boost())]
+	return "投手 #%d %s%s" % [c["no"], c["name"], _trait_text(_my_pitcher(), "pit")]
 
 
-## 特殊能力的名字；目前局面有觸發就加上記號。
-func _trait_text(c: Dictionary, boost: Array) -> String:
-	if not c.has("trait"):
-		return ""
-	return "　%s%s" % ["★" if boost.any(func(v: int) -> bool: return v > 0) else "", CardRules.Data.TRAITS[c["trait"]]["name"]]
+## 調子和特殊能力的名字；目前局面有觸發的能力加上記號。key：bat 或 pit。
+func _trait_text(who: Dictionary, key: String) -> String:
+	var text := ""
+	var mood := roster.growth.mood(who["card"]["id"])
+	if mood != 0 and not who.get("guest", false):
+		text += "　" + Roster.Growth.MOODS[mood + 2]
+	var ctx := _hitter_ctx() if key == "bat" else _pitcher_ctx()
+	for t: String in who["traits"]:
+		var on: bool = CardRules.boosts(key, [t], ctx).any(func(v: int) -> bool: return v > 0)
+		text += "　%s%s" % ["★" if on else "", CardRules.Data.TRAITS[t]["name"]]
+	return text
 
 
 func _ratings_text(team: int, slot: int) -> String:
 	if team == GameState.HOME:
 		var st: Array = my_hitters[slot]["stats"]
 		var text := "力量 %s　接觸 %s　腳程 %s" % [CardRules.grade(st[0]), CardRules.grade(st[1]), CardRules.grade(st[2])]
-		return text + _trait_text(my_hitters[slot]["card"], _hitter_boost())
+		return text + _trait_text(my_hitters[slot], "bat")
 	var h := _hitter(team, slot)
 	return "力量 %s　接觸 %s　腳程 %s" % [CardRules.grade(CardRules.rating_from_mult(h["power"])), CardRules.grade(CardRules.rating_from_mult(h["contact"])),
 		CardRules.grade(CardRules.rating_from_mult(h["speed"], CardRules.SPEED_PER_POINT))]
@@ -3600,7 +3679,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 	var guess := cross.lerp(looks_like, fool)
 	var noise := float(d["ai_aim"]) / float(rt["contact"]) * float(arm["fool"]) * float(magic["aim"])
 	var undercut := ai_undercut
-	if game and _my_pitcher()["card"].get("trait", "") == "sinker":
+	if game and "sinker" in _my_pitcher()["traits"]:
 		undercut -= SINKER_TRAIT_AIM
 	ai_plan = {
 		"swing": swing,

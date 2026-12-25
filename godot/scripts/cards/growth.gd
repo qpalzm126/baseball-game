@@ -234,8 +234,9 @@ func bond_bonus(slots: Dictionary) -> Dictionary:
 
 ## 比賽結束：發修煉點、更新調子、加深羈絆。
 ## bat／pit：id → 這場的紀錄（BAT_EVENTS／PIT_EVENTS 的 key → 次數），有上場的人才在裡面。bench：沒上場的收藏。
+## full：完整的一場。false 只依紀錄給修煉點，沒有出賽獎勵，調子和羈絆也不變。
 ## 回傳報告：{"players": [{"id", "key", "ups": 五項升了幾點, "points": 五項給了幾點, "mood": [前, 後], "ready"（剛好可以覺醒）}], "bonds": [升級的羈絆 {"bond", "level"}]}。
-func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictionary, won: bool, rng: RandomNumberGenerator) -> Dictionary:
+func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictionary, won: bool, rng: RandomNumberGenerator, full := true) -> Dictionary:
 	var out := {"players": [], "bonds": []}
 	var before := {}
 	for id: String in bat.keys() + pit.keys() + bench:
@@ -245,14 +246,14 @@ func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictiona
 		for id: String in side[1]:
 			var line := {"id": id, "key": side[0], "ups": [0, 0, 0, 0, 0], "points": [0, 0, 0, 0, 0]}
 			var log: Dictionary = side[1][id].duplicate()
-			log["game"] = 1
+			log["game"] = int(full)
 			for e: String in log:
 				for g: Array in side[2].get(e, []):
 					var got := practice(id, side[0], g[0], int(g[1]) * int(log[e]))
 					line["ups"][g[0]] += got["ups"]
 					line["points"][g[0]] += got["gained"]
 			lines.append(line)
-	for id: String in before:
+	for id: String in before if full else {}:
 		var b: Dictionary = bat.get(id, {})
 		var p: Dictionary = pit.get(id, {})
 		var good := int(b.get("hits", 0)) >= 2 or int(b.get("hr", 0)) > 0 or int(p.get("k", 0)) >= 3 or (won and int(b.get("hits", 0)) + int(p.get("k", 0)) > 0)
@@ -263,7 +264,7 @@ func after_match(bat: Dictionary, pit: Dictionary, bench: Array, slots: Dictiona
 		line["ready"] = can_awake(id) and not before[id]["ready"]
 	out["players"] = lines
 	for s: Dictionary in bond_list(slots):
-		if s["on"]:
+		if s["on"] and full:
 			bonds[s["bond"]["id"]] = int(s["games"]) + 1
 			if bond_level_of(int(s["games"]) + 1) > int(s["level"]):
 				out["bonds"].append({"bond": s["bond"], "level": int(s["level"]) + 1})
