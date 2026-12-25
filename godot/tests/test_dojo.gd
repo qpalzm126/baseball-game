@@ -546,6 +546,19 @@ func _bot_run(g: Drill, bot: RandomNumberGenerator, mem: Dictionary, skill: floa
 			return
 
 
+func _bot_lotus(g: Drill, bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:
+	if not g.standing():
+		mem["wait"] = lerpf(0.4, 0.15, skill)
+		return
+	if mem["wait"] > 0.0:
+		return
+	if g.charge < 0.0:
+		mem["aim"] = bot.randfn(0.0, lerpf(34.0, 9.0, skill))
+		g.touch(Vector2.ZERO, true)
+	elif g.reach() >= g.pad_x(g.on + 1) - g.hero_world() + float(mem["aim"]):
+		g.touch(Vector2.ZERO, false)
+
+
 func _bot_flies(g: Drill, bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:
 	if mem["wait"] > 0.0 or g.stun > 0.0:
 		return

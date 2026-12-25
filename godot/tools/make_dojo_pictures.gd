@@ -13,7 +13,7 @@ const SIZE := Vector2i(360, 200)
 const SHOTS := {
 	"chop": [0.6, 400, 175, 700], "breath": [0.8, 370, 415, 540], "run": [0.7, 60, 270, 560],
 	"flies": [1.6, 480, 50, 660], "shuriken": [4.0, 230, 210, 880], "dummy": [0.5, 300, 52, 690],
-	"signs": [1.2, 370, 130, 560], "tribulation": [1.6, 330, 270, 640], "fishing": [0.3, 0, 180, 640],
+	"lotus": [0.3, 90, 196, 660], "signs": [1.2, 370, 130, 560], "tribulation": [1.6, 330, 270, 640], "fishing": [0.3, 0, 180, 640],
 }
 
 
@@ -32,6 +32,13 @@ func _init() -> void:
 		if d["id"] == "flies":      # 筷子伸出去
 			g.touch(Vector2(g.w * 0.62, g.h * 0.32), true)
 			g._pops.clear()
+		if d["id"] == "lotus":      # 跳在半空中
+			g.touch(Vector2.ZERO, true)
+			for i in 30:
+				g.advance(1.0 / 60.0)
+			g.touch(Vector2.ZERO, false)
+			for i in 16:
+				g.advance(1.0 / 60.0)
 		g.queue_redraw()
 		await _save(d["id"], Rect2i(shot[1], shot[2], shot[3], shot[3] * SIZE.y / SIZE.x))
 		g.queue_free()

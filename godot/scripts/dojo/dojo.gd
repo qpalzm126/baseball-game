@@ -33,6 +33,9 @@ const DRILLS := [
 	{"id": "signs", "name": "師父的暗號", "bat": -1, "pit": -1, "color": Color("a21caf"), "script": "res://scripts/dojo/drill_signs.gd",
 		"text": "師父在身上比暗號，看完照順序點回去。紅色的是假動作。",
 		"how": ["先看師父摸哪裡，記住順序", "輪到你時照順序點", "紅色那一下是假動作，跳過"]},
+	{"id": "lotus", "name": "踏荷輕功", "bat": -1, "pit": -1, "color": Color("0f766e"), "script": "res://scripts/dojo/drill_lotus.gd",
+		"text": "按住蓄力、放開跳到下一片荷葉。踩正中央或飛越一片分數高，站太久會沉。",
+		"how": ["按住蓄力，白箭頭是落點", "箭頭到荷葉中央時放開", "飛過一片再加分，別站太久"]},
 ]
 const TRIBULATION := {"id": "tribulation", "name": "渡劫", "color": Color("be123c"), "script": "res://scripts/dojo/drill_tribulation.gd",
 	"text": "左右拖動躲開天雷，撐到最後就突破境界。撿三團靈氣補一格護體真氣。",
