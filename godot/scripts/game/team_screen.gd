@@ -27,7 +27,7 @@ const ACCENT := Color("f59e0b")
 const DIM := Color(0.72, 0.78, 0.87)
 const BAD := Color("f87171")
 const GOOD := Color("4ade80")
-const TABS := {"field": "守備陣容", "order": "打序", "combo": "球隊加成", "bond": "羈絆"}
+const TABS := {"field": "守備陣容", "order": "打序", "boost": "加成"}
 ## 各守備位置在球場圖上的位置（卡片中心，佔寬高的比例）。
 const SPOTS := {"LF": Vector2(0.14, 0.17), "CF": Vector2(0.5, 0.15), "RF": Vector2(0.86, 0.17), "SS": Vector2(0.33, 0.44), "2B": Vector2(0.67, 0.44),
 	"3B": Vector2(0.11, 0.56), "1B": Vector2(0.89, 0.56), "C": Vector2(0.5, 0.82), "DH": Vector2(0.86, 0.87)}
@@ -42,6 +42,7 @@ var _tab := "field"
 var _picking := false              # 直式：正在看卡片清單
 var _slot := ""                    # 選中的位置
 var _card := ""                    # 選中的卡片 id
+var _all_boosts := false           # 加成分頁：連還差很遠的也列出來
 var _flipped := false              # 二刀流：看另一面的能力
 var _league := ""                  # 清單篩選，"" = 全部
 var _message := ""
@@ -388,13 +389,9 @@ func _build_team() -> Control:
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var tabs := _hbox(8)
 	for t: String in TABS:
-		if t == "bond" and not roster.unlocked("bond"):
-			continue
 		var text: String = TABS[t]
-		if t == "bond":
-			text += " %d" % roster.growth.bond_list(roster.slots).filter(func(b: Dictionary) -> bool: return b["on"]).size()
-		if t == "combo":
-			text += " %d" % CardRules.combos(roster.slots).filter(func(c: Dictionary) -> bool: return c["on"]).size()
+		if t == "boost":
+			text += " %d" % _boosts().filter(func(b: Dictionary) -> bool: return b["on"]).size()
 		var b := _button(text, func() -> void:
 			_tab = t
 			_rebuild(), t == _tab, 18 if _portrait else 20)
@@ -406,10 +403,8 @@ func _build_team() -> Control:
 			_build_field(col)
 		"order":
 			_build_order(col)
-		"combo":
-			_build_combos(col)
-		"bond":
-			_build_bonds(col)
+		"boost":
+			_build_boosts(col)
 	return col
 
 
@@ -518,75 +513,97 @@ func _build_order(col: VBoxContainer) -> void:
 		list.add_child(panel)
 
 
-func _build_combos(col: VBoxContainer) -> void:
-	col.add_child(_label("湊齊條件，全隊能力就會提升，可以同時生效好幾個。", 17, DIM, true))
-	var scroll := _scroller("Combos")
-	col.add_child(scroll)
-	var list := _vbox(6)
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(list)
-	for c: Dictionary in CardRules.combos(roster.slots):
-		var on: bool = c["on"]
-		var panel := PanelContainer.new()
-		panel.add_theme_stylebox_override("panel", Look.panel(Color(GOOD, 0.2) if on else Color(1, 1, 1, 0.05), 8, 14))
-		var row := _hbox(12)
-		panel.add_child(row)
-		var info := _vbox(0)
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.add_child(_label(("★ " if on else "") + c["name"], 21, GOOD if on else Color.WHITE))
-		info.add_child(_label(c["desc"], 16, DIM, true))
-		row.add_child(info)
-		row.add_child(_label("%d / %d" % [c["have"], c["need"]], 22, GOOD if on else DIM))
-		list.add_child(panel)
+## 球隊加成和羈絆放在一起：對玩家來說都是「誰跟誰排在一起會變強」。bond 是空的就是球隊加成。
+## short 是還差幾位；「全隊都是便宜球員」這種沒有人數的條件算差很遠。
+func _boosts() -> Array:
+	var out: Array = CardRules.combos(roster.slots).map(func(c: Dictionary) -> Dictionary: return {"on": c["on"], "short": int(c["need"]) - int(c["have"]) if int(c["need"]) > 1 else 9, "combo": c, "bond": {}})
+	if roster.unlocked("bond"):
+		for b: Dictionary in roster.growth.bond_list(roster.slots):
+			out.append({"on": b["on"], "short": int(b["need"]) - b["have"].size(), "combo": {}, "bond": b})
+	return out
 
 
-## 羈絆：生效的排前面，再來是湊得最齊的。
-func _build_bonds(col: VBoxContainer) -> void:
+## 只先列生效中和差一位的，其他的按一下才展開。
+func _build_boosts(col: VBoxContainer) -> void:
 	var top := _hbox()
-	top.add_child(_label("特定的人排在一起，彼此都會變強；一起出賽越多場，羈絆越深。", 17, DIM, true))
-	var pact := _button("結拜 %d / %d" % [roster.growth.pacts.size(), Roster.Growth.MAX_PACTS], func() -> void: pact_requested.emit(), roster.can_swear(), 18)
-	pact.name = "Pact"
-	top.add_child(pact)
+	top.add_child(_label("對的人排在一起就會變強，可以同時生效好幾個。", 17, DIM, true))
+	if roster.unlocked("bond"):
+		var pact := _button("結拜 %d / %d" % [roster.growth.pacts.size(), Roster.Growth.MAX_PACTS], func() -> void: pact_requested.emit(), roster.can_swear(), 18)
+		pact.name = "Pact"
+		top.add_child(pact)
 	col.add_child(top)
-	var scroll := _scroller("Bonds")
+	var scroll := _scroller("Boosts")
 	col.add_child(scroll)
 	var list := _vbox(6)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
-	var bonds := roster.growth.bond_list(roster.slots)
-	var rank := func(b: Dictionary) -> float: return (10.0 if b["on"] else 0.0) + float(b["have"].size()) / float(b["need"])
-	bonds.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return rank.call(a) > rank.call(b))
-	for b: Dictionary in bonds:
-		var on: bool = b["on"]
-		var panel := PanelContainer.new()
-		panel.add_theme_stylebox_override("panel", Look.panel(Color(GOOD, 0.2) if on else Color(1, 1, 1, 0.05), 8, 14))
-		var info := _vbox(2)
-		panel.add_child(info)
-		var head := _hbox()
-		var name := _label("%s　%s" % [b["bond"]["name"], "♥".repeat(b["level"]) if on or b["games"] > 0 else ""], 20, GOOD if on else Color.WHITE)
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		head.add_child(name)
-		head.add_child(_label("%d / %d" % [b["have"].size(), b["need"]], 20, GOOD if on else DIM))
-		info.add_child(head)
-		info.add_child(_label("「%s」" % b["bond"]["story"], 15, Color(1, 1, 1, 0.6), true))
-		var who := HFlowContainer.new()
-		who.add_theme_constant_override("h_separation", 6)
-		who.add_theme_constant_override("v_separation", 6)
-		for id: String in b["bond"]["members"]:
-			var here: bool = id in b["have"]
-			var chip := _button(("✓ " if here else "") + CardRules.card(id)["name"], func() -> void:
-				_slot = ""
-				_picking = true
-				_card = id
-				_flipped = false
-				_rebuild(), false, 16)
-			chip.custom_minimum_size = Vector2(0, 38)
-			chip.add_theme_color_override("font_color", GOOD if here else (Color.WHITE if roster.usable(id) else Color(1, 1, 1, 0.4)))
-			who.add_child(chip)
-		info.add_child(who)
-		var more := "　一起出賽 %d / %d 場升級" % [b["games"], b["next"]] if b["next"] > 0 else "　羈絆滿級"
-		info.add_child(_label(bond_effect(b["bond"], b["bonus"]) + more, 15, DIM, true))
-		list.add_child(panel)
+	var all := _boosts()
+	var far := all.filter(func(b: Dictionary) -> bool: return not b["on"] and b["short"] > 1)
+	far.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["short"] < b["short"])
+	for part: Array in [["生效中", all.filter(func(b: Dictionary) -> bool: return b["on"])],
+			["差一位就湊齊", all.filter(func(b: Dictionary) -> bool: return not b["on"] and b["short"] <= 1)],
+			["還差比較多", far if _all_boosts else []]]:
+		if part[1].is_empty():
+			continue
+		list.add_child(_label("%s　%d" % [part[0], part[1].size()], 19, ACCENT))
+		for b: Dictionary in part[1]:
+			list.add_child(_bond_panel(b["bond"]) if b["combo"].is_empty() else _combo_panel(b["combo"]))
+	if not far.is_empty():
+		var more := _button("收起來" if _all_boosts else "看其他 %d 組" % far.size(), func() -> void:
+			_all_boosts = not _all_boosts
+			_rebuild(), false, 18)
+		more.name = "MoreBoosts"
+		more.mouse_filter = Control.MOUSE_FILTER_PASS
+		list.add_child(more)
+
+
+func _combo_panel(c: Dictionary) -> Control:
+	var on: bool = c["on"]
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", Look.panel(Color(GOOD, 0.2) if on else Color(1, 1, 1, 0.05), 8, 14))
+	var row := _hbox(12)
+	panel.add_child(row)
+	var info := _vbox(0)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_child(_label(("★ " if on else "") + c["name"], 20, GOOD if on else Color.WHITE))
+	info.add_child(_label(c["desc"], 15, DIM, true))
+	row.add_child(info)
+	row.add_child(_label("%d / %d" % [c["have"], c["need"]], 20, GOOD if on else DIM))
+	return panel
+
+
+## 羈絆：點成員的名字可以直接找到那張卡。
+func _bond_panel(b: Dictionary) -> Control:
+	var on: bool = b["on"]
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", Look.panel(Color(GOOD, 0.2) if on else Color(1, 1, 1, 0.05), 8, 14))
+	var info := _vbox(3)
+	panel.add_child(info)
+	var head := _hbox()
+	var name := _label("%s　%s" % [b["bond"]["name"], "♥".repeat(b["level"]) if on or b["games"] > 0 else ""], 20, GOOD if on else Color.WHITE)
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name)
+	head.add_child(_label("%d / %d" % [b["have"].size(), b["need"]], 20, GOOD if on else DIM))
+	info.add_child(head)
+	var more := "　再一起出賽 %d 場升級" % (int(b["next"]) - int(b["games"])) if b["next"] > 0 else "　羈絆滿級"
+	info.add_child(_label("他們" + bond_effect(b["bond"], b["bonus"]) + (more if on else ""), 15, DIM, true))
+	var who := HFlowContainer.new()
+	who.add_theme_constant_override("h_separation", 6)
+	who.add_theme_constant_override("v_separation", 6)
+	for id: String in b["bond"]["members"]:
+		var here: bool = id in b["have"]
+		var chip := _button(("✓ " if here else "") + CardRules.card(id)["name"], func() -> void:
+			_slot = ""
+			_picking = true
+			_card = id
+			_flipped = false
+			_rebuild(), false, 16)
+		chip.custom_minimum_size = Vector2(0, 38)
+		chip.mouse_filter = Control.MOUSE_FILTER_PASS
+		chip.add_theme_color_override("font_color", GOOD if here else (Color.WHITE if roster.usable(id) else Color(1, 1, 1, 0.4)))
+		who.add_child(chip)
+	info.add_child(who)
+	return panel
 
 
 ## 羈絆的效果說明，例如「力量、接觸 +3」。成員都是野手就不寫投球的能力，反過來也是。
@@ -772,6 +789,12 @@ func _info(c: Dictionary) -> VBoxContainer:
 	return info
 
 
+## 這張卡現在的守備位置，不在陣中是空的。
+func _slot_of(id: String) -> String:
+	var at := roster.slots_of(id)
+	return at[0] if not at.is_empty() else ""
+
+
 ## 可以放的位置，一個位置一顆按鈕。
 func _actions(c: Dictionary) -> Control:
 	var id: String = c["id"]
@@ -792,8 +815,8 @@ func _actions(c: Dictionary) -> Control:
 		var text: String = CardRules.SLOT_NAMES[s]
 		if _slot != "":
 			text = "移出" + text if here else "放到%s%s" % [text, "（不熟，守備 -%d）" % int(CardRules.OUT_OF_POSITION) if s in CardRules.FIELD_SLOTS and not s in c["pos"] else ""]
-		elif here:
-			text = "移出" + text
+		else:
+			text = ("移出" if here else "換到" if _slot_of(id) != "" else "放到") + text
 		var b := _button(text, func() -> void:
 			if here:
 				roster.remove(s)

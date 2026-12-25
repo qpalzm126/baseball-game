@@ -752,6 +752,10 @@ func _ready() -> void:
 	hud.power_pressed.connect(_toggle_power)
 	hud.set_bat_style(bat_style)
 	hud.bat_buttons.focus_pressed.connect(_toggle_focus)
+	hud.set_tactics(bool(prefs.get_value("hud", "tactics", false)))
+	hud.tactics_toggled.connect(func(open: bool) -> void:
+		prefs.set_value("hud", "tactics", open)
+		prefs.save(SETTINGS_PATH))
 	hud.bat_buttons.guess_pressed.connect(_next_guess)
 	hud.bunt_pressed.connect(_toggle_bunt)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
@@ -802,7 +806,7 @@ func _ready() -> void:
 		growth_screen.show_awaken()
 	if "--screen=bonds" in OS.get_cmdline_user_args():
 		team_screen.open()
-		team_screen.show_tab("bond")
+		team_screen.show_tab("boost")
 	if "--screen=report" in OS.get_cmdline_user_args():   # 截圖用：假裝剛打完一場
 		var fake := {}
 		for h: Dictionary in roster.hitters():
@@ -3558,7 +3562,8 @@ func _update_hit_panel() -> void:
 		vert = "球的上半部"
 	elif rho > 0.5:
 		vert = "球的下緣"
-	hud.show_hit_info("擊球初速　%.1f mph\n仰角　　　%d°\n方向　　　%s\n飛行距離　%d ft\n時機　　　%s\n擊球點　　%s\n擊中位置　%s" % [ev * MPH, roundi(la), field, roundi(float(hit["carry"]) * FT), timing, spot, vert], kind == GameKind.DERBY)
+	hud.show_hit_info({"speed": "%.1f mph" % (ev * MPH), "angle": "%d°" % roundi(la), "field": field, "distance": "%d ft" % roundi(float(hit["carry"]) * FT),
+		"timing": timing, "spot": spot, "where": vert}, kind == GameKind.DERBY)
 
 
 # ---------------------------------------------------------------- 狀態
@@ -3628,6 +3633,7 @@ func _enter(s: int) -> void:
 			if role == Role.PITCH:
 				hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
 		State.WINDUP:
+			hud.pitch_seen()
 			if role == Role.PITCH:
 				hud.hide_bullpen()
 				pitch_key = _pitch_keys()[sel_pitch]
@@ -3663,17 +3669,19 @@ func _refresh_hud() -> void:
 		var bt := game.batting_team()
 		var slot := game.current_batter()
 		var occupied: Array[bool] = [game.bases[0] >= 0, game.bases[1] >= 0, game.bases[2] >= 0]
+		# 第一次上場還沒有成績可看，少一行
+		var today_line := _today_text(bt, slot) + "\n"
+		if today_line == "本場首打席\n":
+			today_line = ""
 		hud.set_scoreboard({
 			"short": [teams_def[0]["short"], teams_def[1]["short"]],
 			"colors": [teams_def[0]["color"], teams_def[1]["color"]],
 			"score": game.score, "inning": game.inning, "top": game.top, "batting": bt,
 			"bases": occupied, "balls": balls, "strikes": strikes, "outs": mini(game.outs, 2),
 			"max_balls": _balls_needed() - 1, "max_strikes": _strikes_needed() - 1,
-		}, "%s 第 %d 棒　#%s %s　%s\n%s\n%s\n%s　用球數 %d%s" % [teams_def[bt]["name"], slot + 1, squad.number_of(bt, slot), teams_def[bt]["names"][slot], "右打" if batter_side > 0 else "左打",
-			_ratings_text(bt, slot), _today_text(bt, slot), _pitcher_text(1 - bt), pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
+		}, "第 %d 棒　#%s %s　%s\n%s\n%s%s　用球數 %d%s" % [slot + 1, squad.number_of(bt, slot), teams_def[bt]["names"][slot], "右打" if batter_side > 0 else "左打",
+			_ratings_text(bt, slot), today_line, _pitcher_text(1 - bt), pitch_count[1 - bt], "　累了" if _fatigue(1 - bt) > 0.3 else ""])
 		hud.set_stamina(_stamina_left(1 - bt))
-		hud.set_radar(CardRules.Data.BAT_STATS if bt == GameState.HOME else CardRules.Data.PIT_STATS,
-			my_hitters[slot]["stats"] if bt == GameState.HOME else _my_pitcher()["stats"])
 	if menu:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
@@ -4371,6 +4379,7 @@ func _update_pitch_overlay(r) -> void:
 	var b := cam.unproject_position(c + Vector3(0.07, -0.07, 0))
 	r.rect = Rect2(a, b - a).abs()
 	r.queue_redraw()
+	hud.set_pitcher_side(float(pitcher_hand))
 	hud.set_meter(state == State.WINDUP, meter_value, meter_locked, METER_SWEET)
 	hud.set_pitch_menu_visible(state == State.WAIT or state == State.WINDUP or _can_set_up_pitch())
 
@@ -4425,9 +4434,10 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	swing_fx.update(real_dt, bat.active and bat.can_hit() and not _batter_running(), vis_hands, vis_hands + vis_dir * BatModel.LENGTH)
 	# 瞄準框
 	var at_plate := role == Role.BAT and mode == Mode.PLAY and not cam_follow and not made_contact
+	hud.teaching = tutorial != null
 	hud.set_power(at_plate, power_swing)
 	hud.set_bunt(at_plate and kind != GameKind.DERBY, bunting)
-	hud.bat_buttons.sync(at_plate, _can_guess(), extras, real_dt)
+	hud.bat_buttons.sync(at_plate, _can_guess() and (hud.tactics_open() or hud.teaching or extras.guess > 0), extras, real_dt)
 	if tutorial and mode == Mode.PLAY:
 		tutorial_panel.show_step(tutorial, touch_ui, bat_style != BattingAssist.Style.TIMING)
 	hud.set_help_visible(tutorial == null)

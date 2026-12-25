@@ -234,7 +234,7 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 
 ## 橫式時盜壘按鈕離畫面垂直中線的距離。
 const STEAL_TOP := 40.0
-const STEAL_TOP_UNDER_HIT_PANEL := 116.0
+const STEAL_TOP_UNDER_HIT_PANEL := 128.0
 
 signal pause_pressed
 signal steal_pressed
@@ -247,10 +247,8 @@ signal bunt_pressed
 signal special_pressed
 signal pitch_selected(index: int)
 
-const Radar := preload("res://scripts/game/radar.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 var _stamina: StaminaBar
-var _radar: Radar
 var _bullpen_panel: PanelContainer
 var _bullpen_box: VBoxContainer
 const BatButtons := preload("res://scripts/game/bat_buttons.gd")
@@ -361,12 +359,6 @@ func _ready() -> void:
 	_stamina.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stamina.visible = false
 	root.add_child(_stamina)
-	_radar = Radar.new()
-	_radar.size = Vector2(190, 170)
-	_radar.backdrop = true
-	_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_radar.visible = false
-	root.add_child(_radar)
 	_line_holder = CenterContainer.new()
 	_line_holder.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_line_holder.offset_top = 120
@@ -494,6 +486,16 @@ func _ready() -> void:
 	_steal_button.pressed.connect(func() -> void: steal_pressed.emit())
 	_steal_button.visible = false
 	root.add_child(_steal_button)
+
+	_tactics_button = Button.new()
+	_tactics_button.focus_mode = Control.FOCUS_NONE
+	_tactics_button.add_theme_font_size_override("font_size", 20)
+	_tactics_button.pressed.connect(func() -> void:
+		set_tactics(not _tactics)
+		tactics_toggled.emit(_tactics))
+	_tactics_button.visible = false
+	root.add_child(_tactics_button)
+	set_tactics(false)
 
 	_power_button = Button.new()
 	_power_button.focus_mode = Control.FOCUS_NONE
@@ -635,6 +637,12 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_bunt_button.offset_right = -m
 		_bunt_button.offset_top = -92.0
 		_bunt_button.offset_bottom = -40.0
+	# 「戰術」：直式在左邊、猜球的上面；橫式在「專注」的左邊
+	_tactics_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if portrait else Control.PRESET_CENTER_RIGHT)
+	_tactics_button.offset_left = m if portrait else -m - 268.0
+	_tactics_button.offset_right = _tactics_button.offset_left + 130.0
+	_tactics_button.offset_top = -324.0 if portrait else -154.0
+	_tactics_button.offset_bottom = _tactics_button.offset_top + (56.0 if portrait else 52.0)
 	bat_buttons.apply_layout(portrait, touch)
 	_chart.offset_left = -m - 140.0
 	_chart.offset_right = -m
@@ -663,26 +671,25 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_settings_label.add_theme_font_size_override("font_size", 18)
 
 	# 球種與球速
-	var pw := 520.0 if portrait else 600.0
-	_pitch_label.offset_left = -pw * 0.5
-	_pitch_label.offset_right = pw * 0.5
 	_pitch_label.offset_top = -150.0 if portrait else -110.0
 	_pitch_label.offset_bottom = _pitch_label.offset_top + 50.0
 	_pitch_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
 	_pitch_label.add_theme_font_size_override("font_size", 28 if portrait else 34)
 
-	# 擊球數據：直式放在上方天空的位置，橫式放在右側
+	# 擊球數據：直式放在下方、按鈕的上面，橫式放在右側
 	if portrait:
 		_hit_panel.anchor_left = 0.0
 		_hit_panel.anchor_right = 1.0
-		_hit_panel.anchor_top = 0.0
-		_hit_panel.anchor_bottom = 0.0
+		_hit_panel.anchor_top = 1.0
+		_hit_panel.anchor_bottom = 1.0
 		_hit_panel.offset_left = m
 		_hit_panel.offset_right = -m
-		_hit_panel.offset_top = 205.0
-		_hit_panel.offset_bottom = 205.0
-		_hit_panel.grow_vertical = Control.GROW_DIRECTION_END
-		_hit_label.add_theme_font_size_override("font_size", 20)
+		_hit_panel.offset_top = -272.0
+		_hit_panel.offset_bottom = -272.0
+		_hit_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_hit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_hit_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_hit_label.add_theme_font_size_override("font_size", 18)
 	else:
 		_hit_panel.anchor_left = 1.0
 		_hit_panel.anchor_right = 1.0
@@ -692,6 +699,9 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_hit_panel.offset_right = -24.0
 		_hit_panel.offset_top = -170.0
 		_hit_panel.offset_bottom = 120.0
+		_hit_panel.grow_vertical = Control.GROW_DIRECTION_END
+		_hit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_hit_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_hit_label.add_theme_font_size_override("font_size", 24)
 
 	# 中央大字
@@ -710,14 +720,12 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_sub_banner.add_theme_font_size_override("font_size", 22 if portrait else 28)
 
 	# 出手時機條
-	var mw := 440.0 if portrait else 520.0
-	_meter.offset_left = -mw * 0.5
-	_meter.offset_right = mw * 0.5
 	_meter.offset_top = -230.0 if portrait else -190.0
 	_meter.offset_bottom = _meter.offset_top + 60.0
+	_place_meter()
 	_timing.offset_left = -190.0
 	_timing.offset_right = 190.0
-	_timing.offset_top = -400.0 if portrait else _meter.offset_top - 20.0    # 直式：放在右下那排按鈕上面
+	_timing.offset_top = -440.0 if portrait else _meter.offset_top - 20.0    # 直式：放在右下那排按鈕上面
 	_timing.offset_bottom = _timing.offset_top + 58.0
 
 	# 球種選單
@@ -730,6 +738,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 
 	# 操作說明：觸控裝置只講點畫面怎麼玩
 	_help_label.add_theme_font_size_override("font_size", 16)
+	_help_label.grow_vertical = Control.GROW_DIRECTION_BEGIN      # 字多換成三行時往上長，不會掉出畫面
 	if portrait:
 		_help_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 		_help_label.offset_left = m
@@ -754,7 +763,6 @@ const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q �
 const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時點一下快轉　Z 好球帶　Esc 暫停"
 const HELP_TIMING := "球飛進來時準星會自己對準，外圈縮到內圈的瞬間%s揮棒\n右上「暫停」可以換打擊方式與難度"
 const HELP_BAT_TOUCH := "按住畫面拖曳瞄準（瞄準框在手指上方），手指放開的瞬間揮棒\n右上「暫停」可以換打擊方式、難度與左右打"
-const HELP_PITCH_TOUCH := "點左下選球種　點畫面瞄準進壘點並開始投球\n時機條跑到綠色區再點一下出手　右上「暫停」可換設定"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
 
 
@@ -767,10 +775,28 @@ func set_bat_style(style: int) -> void:
 	set_role(_pitching)
 
 
+## 手機上的說明只在打擊的前幾球出現，會玩了就不佔畫面。投球時中間的提示已經逐步教，不再重複。
+const HELP_PITCHES := 6
+var _seen := 0
+var _help_on := true           # 教學時有自己的說明，這行先收起來
+
+
+func pitch_seen() -> void:
+	if not _pitching:
+		_seen += 1
+	_sync_help()
+
+
+func _sync_help() -> void:
+	_help_label.visible = _help_on and (not _touch or (not _pitching and _seen < HELP_PITCHES))
+
+
 func set_role(pitching: bool) -> void:
 	_pitching = pitching
+	_sync_help()
+	_place_meter()
 	if _touch:
-		_help_label.text = HELP_PITCH_TOUCH if pitching else (HELP_TIMING % "點一下" if _bat_style == 0 else HELP_BAT_TOUCH)
+		_help_label.text = HELP_TIMING % "點一下" if _bat_style == 0 else HELP_BAT_TOUCH
 	else:
 		if _game:
 			_help_label.text = HELP_GAME_PITCH if pitching else HELP_GAME_BAT
@@ -779,6 +805,25 @@ func set_role(pitching: bool) -> void:
 	if not pitching:
 		_meter.visible = false
 		_pitch_menu.visible = false
+
+
+var _pitcher_side := 1.0
+
+
+## 橫式投球時投手站在畫面的右邊（左投在左邊），時機條和提示要讓開，才不會被身體擋住。
+func set_pitcher_side(hand: float) -> void:
+	if hand != _pitcher_side:
+		_pitcher_side = hand
+		_place_meter()
+
+
+func _place_meter() -> void:
+	var mid := 0.0
+	if _pitching and not _portrait:
+		mid = -135.0 if _pitcher_side > 0.0 else 170.0
+	for item: Array in [[_meter, 440.0 if _portrait else 520.0], [_pitch_label, 520.0 if _portrait else 600.0]]:
+		(item[0] as Control).offset_left = mid - float(item[1]) * 0.5
+		(item[0] as Control).offset_right = mid + float(item[1]) * 0.5
 
 
 func set_meter(show: bool, value: float, locked: float, sweet: float) -> void:
@@ -829,11 +874,14 @@ func show_tip(text: String) -> void:
 
 
 func set_help_visible(on: bool) -> void:
-	_help_label.visible = on
+	if on != _help_on:
+		_help_on = on
+		_sync_help()
 
 
 func set_pitch_menu_visible(show: bool) -> void:
-	_pitch_menu.visible = show and _pitching
+	# 直式的時機條就在清單的位置，跑的時候清單先收起來
+	_pitch_menu.visible = show and _pitching and not (_portrait and _meter.visible)
 
 
 ## items：球種定義（name / mph / color），selected：目前選的索引。
@@ -929,7 +977,8 @@ var _power_on := -1
 
 ## 強力揮棒開關：visible = 現在是玩家打擊，on = 已經開啟。
 func set_power(visible: bool, on: bool) -> void:
-	_power_button.visible = visible
+	_power_button.visible = visible and not teaching and (tactics_open() or on)
+	_tactics_button.visible = visible and _touch and not teaching
 	reticle.power = on
 	var keys := "" if _touch or _portrait else "（Q）"
 	_power_button.text = ("強打：開" if on else "強打：關") + keys
@@ -951,11 +1000,28 @@ func sync_chart() -> void:
 	_chart.visible = not _chart.pitches.is_empty() and not _portrait and not _hit_panel.visible
 
 
+signal tactics_toggled(open: bool)
+var _tactics_button: Button
+var _tactics := false
+var teaching := false          # 教學只用到專注和猜球，其他按鈕先收起來
+
+
+## 手機上強打、觸擊、猜球平常收在「戰術」裡，畫面才不會一排按鈕；已經開著的會留在畫面上。用鍵盤的裝置全部顯示。
+func tactics_open() -> bool:
+	return _tactics or not _touch
+
+
+func set_tactics(open: bool) -> void:
+	_tactics = open
+	_tactics_button.text = "戰術 ▲" if open else "戰術 ▼"
+	Look.dress(_tactics_button, Look.NEUTRAL)
+
+
 var _bunt_style := -1
 
 
 func set_bunt(visible: bool, on: bool) -> void:
-	_bunt_button.visible = visible
+	_bunt_button.visible = visible and not teaching and (tactics_open() or on)
 	if _bunt_style == int(on):
 		_bunt_button.text = ("觸擊中" if on else "觸擊") + ("" if _touch or _portrait else "（E）")
 		return
@@ -1074,13 +1140,24 @@ func set_pitch_info(text: String, color: Color) -> void:
 	_pitch_label.modulate = Color(color.r, color.g, color.b, 1.0).lerp(Color.WHITE, 0.35)
 
 
-## brief：直式全壘打大賽只留初速和距離，才看得到天上的目標。
-func show_hit_info(text: String, brief := false) -> void:
-	if brief and _portrait:
-		var lines := text.split("\n")
-		text = "　　".join([lines[0], lines[3]]) if lines.size() > 3 else text
-	_hit_label.text = text
+## data：speed、angle、field、distance、timing、spot、where，都是寫好的字。
+## 直式只有兩行，放在畫面下方，不蓋住打者資料和球；brief（全壘打大賽）與投球時只留結果，揮棒的細節是給打者看的。
+func show_hit_info(data: Dictionary, brief := false) -> void:
+	var short := brief or _pitching
+	if _portrait:
+		_hit_label.text = "%s　%s　%s　%s" % [data["speed"], data["angle"], data["field"], data["distance"]]
+		if not short:
+			_hit_label.text += "\n時機%s　%s　%s" % [data["timing"], str(data["spot"]).get_slice("（", 0), str(data["where"]).get_slice("（", 0)]
+	else:
+		_hit_label.text = "擊球初速　%s\n仰角　　　%s\n方向　　　%s\n飛行距離　%s" % [data["speed"], data["angle"], data["field"], data["distance"]]
+		if not _pitching:
+			_hit_label.text += "\n時機　　　%s\n擊球點　　%s\n擊中位置　%s" % [data["timing"], data["spot"], data["where"]]
 	_hit_panel.visible = true
+	# 高度照行數長：直式從底邊往上，橫式從上往下
+	if _portrait:
+		_hit_panel.offset_top = _hit_panel.offset_bottom
+	else:
+		_hit_panel.offset_bottom = _hit_panel.offset_top
 
 
 func hide_hit_info() -> void:
@@ -1119,16 +1196,15 @@ func set_game_mode(on: bool) -> void:
 	_matchup_label.visible = on
 	_stamina.visible = on
 	if not on:
-		_radar.visible = false
 		hide_bullpen()
 	_top_left.visible = not on
 	_sync_settings_visible()
 	set_role(_pitching)
 
 
-## 直式比賽時上方已經有記分板跟對戰資訊，放不下設定，改到暫停選單看。
+## 比賽時左上角已經有記分板跟對戰資訊，設定到暫停選單看就好；練習模式才顯示。
 func _sync_settings_visible() -> void:
-	_settings_label.visible = not (_game and _portrait)
+	_settings_label.visible = not _game
 
 
 ## 投手的氣勢條，集滿會發光。
@@ -1168,7 +1244,6 @@ func set_special(show: bool, value := 0.0, ready := false, armed := false, title
 	if _momentum.visible != show:
 		_momentum.visible = show
 		_momentum.position = _stamina.position + Vector2(0, 21)
-		_radar.position = _stamina.position + Vector2(0, 28 + (21 if show else 0))
 	if _momentum.value != value or _momentum.color != color:
 		_momentum.value = value
 		_momentum.color = color
@@ -1265,19 +1340,12 @@ func set_scoreboard(data: Dictionary, matchup: String) -> void:
 	_stamina.position = _matchup_label.position + Vector2(0, _matchup_label.get_minimum_size().y + 4)
 	if _momentum:
 		_momentum.position = _stamina.position + Vector2(0, 21)
-	_radar.position = _stamina.position + Vector2(0, 28 + (21 if _momentum and _momentum.visible else 0))
 
 
 ## 場上投手的體力，1 = 滿的。
 func set_stamina(value: float) -> void:
 	_stamina.value = value
 	_stamina.queue_redraw()
-
-
-## 自己場上球員的能力雷達圖（打擊時是打者，投球時是投手）。直式沒有空間就不顯示。
-func set_radar(names: Array, stats: Array) -> void:
-	_radar.visible = not _portrait
-	_radar.show_stats(names, stats)
 
 
 ## 畫面上方跳出一行短提示（出局、得分），往上飄後消失。同時跳好幾個會往下排。

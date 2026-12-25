@@ -63,7 +63,7 @@ const Look := preload("res://scripts/game/ui_look.gd")
 const ModeIcon := preload("res://scripts/game/mode_icon.gd")
 const LOGO := preload("res://shaders/logo.gdshader")
 const HELP_GAME := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：滑鼠瞄準、左鍵／空白鍵揮棒\n　　　有跑者時按 G 盜壘\n　　　球打到外野、出現「衝三壘／衝本壘」時按 G 多搶一個壘\n　　　Q 強力揮棒　F 專注（集滿讓下一球變慢）　V 猜球\n　　　E 或右鍵擺出觸擊：準星上下對準球、左右決定點的方向\n投球：1–5 選球種、滑鼠瞄準、\n　　　點一下開始投球，時機條綠色區再點一下\n　　　有跑者時按 F 牽制，投手累了按 C 換投\n　　　三振、好球會累積氣勢，集滿後按 V 投必殺球\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n　　　（飛撲接球、驚險傳球、雙殺轉傳）\nM　背景音效開關\nEsc　暫停\n\n三出局換局，局數打完分數高的贏；\n平手就延長賽。\n守備動畫進行中點一下可以快轉。"
-const HELP_GAME_TOUCH := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：外圈縮到內圈的瞬間點一下揮棒\n　　　（「暫停」可換成自己拖曳瞄準、放開揮棒）\n　　　有跑者時點「盜壘」\n　　　球打到外野、出現「衝三壘／衝本壘」按鈕時點它多搶一個壘\n　　　「強打」飛得遠但難碰到，「專注」集滿讓下一球變慢，\n　　　「猜」中球路更好打、猜錯較難打\n投球：左下選球種、點畫面瞄準並開始投球，\n　　　時機條跑到綠色區再點一下，\n　　　氣勢集滿時點右邊的「必殺」\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n\n三出局換局，局數打完分數高的贏。"
+const HELP_GAME_TOUCH := "比賽模式\n\n你是藍鯨隊（主隊），先到「我的球隊」用球員卡組隊：\n上半局換你投球，下半局換你打擊。\n野手會自己跑位，跑者會自己判斷跑壘，關鍵時刻交給你。\n\n打擊：外圈縮到內圈的瞬間點一下揮棒\n　　　（「暫停」可換成自己拖曳瞄準、放開揮棒）\n　　　有跑者時點「盜壘」\n　　　球打到外野、出現「衝三壘／衝本壘」按鈕時點它多搶一個壘\n　　　「專注」集滿讓下一球變慢\n　　　「戰術」裡有強打（飛得遠但難碰到）、觸擊和猜球\n投球：左下選球種、點畫面瞄準並開始投球，\n　　　時機條跑到綠色區再點一下，\n　　　氣勢集滿時點右邊的「必殺」\n守備：野手身上出現提示圈時，外圈縮到內圈的瞬間點一下\n\n三出局換局，局數打完分數高的贏。"
 const HELP_DERBY := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能拿幾分？\n不揮棒不算出局，挑好球再打！\n\n全壘打 1 分，連續三支以上每支再加 1 分\n黃金球（每五球一顆）轟出去算 3 分\n打中熱氣球 +2，打下飛碟 +4\n\n滑鼠　瞄準擊球點\n左鍵／空白鍵　揮棒\nWASD／方向鍵　移動站位\nM　背景音效開關\nEsc　暫停\n\n小技巧：稍微提早出棒拉打，\n打到球心略下的位置最容易飛出去。"
 const HELP_DERBY_TOUCH := "全壘打大賽\n\n投手會餵比較好打的球，\n每一次揮棒沒打成全壘打就是一個出局，\n10 個出局之前能拿幾分？\n不揮棒不算出局，挑好球再打！\n\n全壘打 1 分，連續三支以上每支再加 1 分\n黃金球（每五球一顆）轟出去算 3 分\n打中熱氣球 +2，打下飛碟 +4\n\n外圈縮到內圈的瞬間點一下　揮棒\n「暫停」可換成自己拖曳瞄準"
 const HELP_SEASON := "球季模式\n\n五隊爭冠，自己打 8 場三局的例行賽，前兩名進總冠軍賽（三戰兩勝）。\n後半季到對手的主場比賽，每隊還會補一位明星。\n奪冠送一張球員卡，球季 MVP 免費特訓一級，下一季對手更強。\n中途離開可以之後接著打，落後時離開算輸。\n\n"
@@ -342,6 +342,16 @@ func _build_title_page() -> Control:
 	glass.content_margin_top = 6
 	glass.content_margin_bottom = 6
 	box.add_theme_stylebox_override("panel", glass)
+	# 平常只看到一行摘要，點開才是全部的設定
+	_setup_button = _button("", func() -> void:
+		_setup_open = not _setup_open
+		_refresh_values())
+	_setup_button.name = "Setup"
+	if not _portrait:
+		_setup_button.custom_minimum_size.x = 572
+		_setup_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_child(_setup_button)
+	_setup_box = box
 	col.add_child(box)
 	col = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 4)
@@ -424,6 +434,9 @@ const FEATURED := [
 ]
 var _career_button: Button
 var _rival_row: Control
+var _setup_button: Button
+var _setup_box: Control
+var _setup_open := false
 var _rival_max := 0              # 解鎖到第幾級強敵；0 = 還沒解鎖，選項不顯示
 var _career_info := [0, 0]
 
@@ -673,6 +686,12 @@ func _refresh_values() -> void:
 	else:
 		_help_text.text = [HELP_GAME, HELP_BAT, HELP_PITCH, HELP_DERBY, HELP_CHALLENGE + HELP_GAME.get_slice("\n\n", 2), HELP_TOUR + HELP_GAME.get_slice("\n\n", 2), HELP_SEASON + HELP_GAME.get_slice("\n\n", 2)][m]
 	_tutorial_button.visible = not pitching
+	_setup_box.visible = _setup_open
+	var brief: Array[String] = [MODE_NAMES[m]]
+	if m == 0:
+		brief = ["%d 局" % int(settings["innings"]), OPPONENT_NAMES[o].get_slice(" ", 0), Parks.LIST[p]["name"] if p < Parks.LIST.size() else "隨機球場"]
+	brief.append(DIFFICULTY_NAMES[int(settings["difficulty"])])
+	_setup_button.text = "模式與設定　%s　%s" % ["・".join(brief), "▲" if _setup_open else "▼"]
 	for b in _sound_buttons:
 		b.text = "背景音效：%s" % ("開" if bool(settings["background_sound"]) else "關")
 	for row in _hint_rows:
