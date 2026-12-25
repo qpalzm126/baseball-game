@@ -236,7 +236,7 @@ scripts/game/      遊戲層
   avatar.gd          讀 VRM／GLB，把骨頭對應到遊戲的骨架
   skinned_character.gd  有骨架的球員模型與 IK
   player_parts.gd    頭（臉、頭髮、球帽、頭盔、面罩）與手套的網格
-  player_look.gd     每個背號的膚色、髮型、鬍子、體型
+  player_look.gd     每個球員的臉、膚色、髮型、體型（球員卡和場上是同一張臉）
   poses.gd           打者、投手、野手、跑者的程序動作（換動作時由 skinned_character 自動銜接）
   umpires.gd         三名裁判與手勢
   swing_fx.gd        揮棒殘影與擊中的星芒

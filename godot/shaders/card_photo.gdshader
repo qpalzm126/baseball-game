@@ -27,8 +27,8 @@ void fragment() {
 	float shadow = textureLod(TEXTURE, UV - vec2(3.0, 3.6) * px, 2.0).a * 0.5;
 	// 對比和飽和度
 	vec3 body = c.rgb;
-	body = mix(body, body * body * (3.0 - 2.0 * body), 0.55) * 0.97;
-	body = mix(vec3(dot(body, vec3(0.3, 0.59, 0.11))), body, 1.18);
+	body = mix(body, body * body * (3.0 - 2.0 * body), 0.20);
+	body = mix(vec3(dot(body, vec3(0.3, 0.59, 0.11))), body, 1.04);
 	// 左上打進來的輪廓光
 	float rim = clamp(c.a - textureLod(TEXTURE, UV + vec2(-1.7, -1.9) * px, 1.0).a, 0.0, 1.0);
 	body += mix(tint, vec3(1.0), 0.55) * rim * 0.55;

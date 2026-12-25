@@ -1292,8 +1292,7 @@ func _field_team() -> void:
 		field.append(_player_at(s)["card"]["no"])
 	Look.cast = {}
 	for p: Dictionary in my_hitters + my_pitchers:
-		if p["card"].has("look"):
-			Look.cast[[HOME_TEAM["colors"]["word"], int(p["card"]["no"])]] = p["card"]
+		Look.cast[[HOME_TEAM["colors"]["word"], int(p["card"]["no"])]] = p["card"]
 	squad.set_numbers(GameState.HOME, home["numbers"], field)
 
 

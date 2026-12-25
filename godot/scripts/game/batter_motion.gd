@@ -82,7 +82,9 @@ static func pose(side: float, load: float, ph: Array[float], hold: Array[Vector3
 	var w := smoothstep(0.1, 0.8, ph[0]) * (1.0 - smoothstep(0.12, 0.55, ph[1]))
 	var low := clampf((1.0 - hold[0].y) / 0.3, 0.0, 1.0) * w
 	var far := _far(hold[0]) * w
-	out["pelvis"] += Vector3(0.0, -0.13 * low, -0.09 * far)
+	# 站得比較直的打者，揮棒時也要蹲到差不多的高度，每個人的手才都握得到球棒
+	var sink := (0.08 - float(style.get("crouch", 0.08))) * smoothstep(0.1, 0.8, ph[0]) * (1.0 - smoothstep(0.45, 0.9, ph[1]))
+	out["pelvis"] += Vector3(0.0, -0.13 * low - sink, -0.09 * far)
 	out["chest_tilt"] += 0.26 * low + 0.12 * far
 	out["chest_yaw"] -= side * (0.35 * far + 0.25 * low)
 	grip(out, side, hold)

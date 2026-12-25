@@ -236,7 +236,7 @@ func _test_motion() -> void:
 	sk.free()
 
 
-## 每種帽子、髮型、臉型都有網格，換回一般球員時動漫頭要收起來。
+## 每種帽子、髮型、臉型都有網格，內建的球員也是。
 func _test_anime() -> void:
 	for kind: String in ["batter", "pitcher", "catcher"]:
 		var c := Character.new()
@@ -268,7 +268,9 @@ func _test_anime() -> void:
 					expect((c._glasses.mesh == null) == (o[0] == 0), "眼鏡「%s」的網格正確" % o[1])
 		c.card = {}
 		c.set_number("8")
-		expect(not c._face.visible and not c._hair.visible, "一般球員不會戴著動漫臉")
+		expect(c._face.visible and c._face.mesh != null and c._hair.mesh != null, "一般球員也有自己的臉和頭髮")
+		var built := Look.of_card({"id": "judge", "no": 99, "league": "US"})
+		expect(built == Look.of_card({"id": "judge", "no": 99, "league": "US"}), "同一張卡每次都是同一張臉")
 		c.free()
 
 
