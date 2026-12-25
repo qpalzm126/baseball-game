@@ -63,7 +63,7 @@ static func pitcher(t: float, s: float, release_local: Vector3, kick := 1.0) -> 
 	], t) * X
 	var trail_heel: float = sample([[0.0, 0.0], [0.82, 0.0], [0.95, 0.14], [1.2, 0.2], [1.55, 0.0]], t)
 	var throw_hand: Vector3 = sample([
-		[0.0, Vector3(0.16, 1.16, -0.05)], [0.3, Vector3(0.2, 1.32, -0.06)], [0.52, Vector3(0.22, 1.34, -0.04)], [0.66, Vector3(0.24, 0.95, 0.28)],
+		[0.0, Vector3(0.19, 1.25, -0.06)], [0.3, Vector3(0.20, 1.37, 0.03)], [0.52, Vector3(0.21, 1.39, 0.05)], [0.66, Vector3(0.24, 0.95, 0.28)],
 		[0.78, Vector3(0.12, 1.12, 0.55)], [0.88, Vector3(0.2, 1.72, 0.12)], [0.945, Vector3(0.52, 1.72, -0.42)],
 		[RELEASE_TIME, release_local * X],  # 關鍵影格都用右投座標，最後再乘 X 鏡像
 		[1.08, Vector3(0.05, 1.05, -1.95)], [1.2, Vector3(-0.38, 0.55, -1.62)], [1.4, Vector3(-0.42, 0.62, -1.4)], [2.0, Vector3(0.2, 0.78, -1.6)],
@@ -84,6 +84,8 @@ static func pitcher(t: float, s: float, release_local: Vector3, kick := 1.0) -> 
 		"head_pitch": -0.05 - maxf(0.0, tilt - 0.5) * 0.35,
 		"glove_hand": lead,
 	}
+	if t < RELEASE_TIME:
+		pose["ball_hand"] = trail
 	pose["foot_" + lead] = lead_foot
 	pose["foot_" + trail] = trail_foot
 	pose["heel_" + trail] = trail_heel
@@ -96,6 +98,35 @@ static func pitcher(t: float, s: float, release_local: Vector3, kick := 1.0) -> 
 	var shoulder_side := Vector3(s, 0, 0)
 	pose["elbow_" + trail] = pelvis * X + Vector3(0, 0.9, 0) + shoulder_side * 0.8 + Vector3(0, 0, 0.4)
 	pose["elbow_" + lead] = pelvis * X + Vector3(0, 0.3, 0) - shoulder_side * 0.8
+	return pose
+
+
+## 球員卡上的投手：半側身，手套收在胸前，另一隻手拿球。s = 1 右投、-1 左投；style 換一種拿法。
+static func pitcher_card(s: float, style: int) -> Dictionary:
+	var X := Vector3(s, 1, 1)
+	var lead := "l" if s > 0 else "r"
+	var trail := "r" if s > 0 else "l"
+	var pose := ready(0.0, 0.0)
+	pose["tag"] = "card"
+	pose["ball_hand"] = trail
+	pose["pelvis"] = Vector3(0.0, 0.95, 0.0)
+	pose["pelvis_yaw"] = -0.35 * s
+	pose["chest_yaw"] = -0.30 * s
+	pose["chest_tilt"] = 0.05
+	pose["head_yaw"] = 0.10 * s
+	pose["glove_hand"] = lead
+	pose["hand_" + lead] = Vector3(-0.12, 1.25, -0.36) * X
+	pose["elbow_" + lead] = Vector3(-0.65, 0.95, -0.05) * X
+	if style == 0:       # 球舉在肩膀旁邊
+		pose["hand_" + trail] = Vector3(0.31, 1.50, -0.32) * X
+		pose["elbow_" + trail] = Vector3(0.55, 0.90, 0.0) * X
+	else:                # 側身多一點，球收在身後，從手套上方看過來
+		pose["pelvis_yaw"] = -0.75 * s
+		pose["chest_yaw"] = -0.70 * s
+		pose["hand_" + lead] = Vector3(-0.02, 1.30, -0.40) * X
+		pose["elbow_" + lead] = Vector3(-0.60, 1.0, -0.25) * X
+		pose["hand_" + trail] = Vector3(0.36, 0.95, 0.10) * X
+		pose["elbow_" + trail] = Vector3(0.70, 1.2, 0.30) * X
 	return pose
 
 
@@ -282,6 +313,17 @@ static func run(phase: float, amount: float, glove := true) -> Dictionary:
 	return pose
 
 
+## 跑步時身體往前（fwd 正）、往後坐（負），或往左（bank 正）、右傾，單位是弧度。腳留在原地，重心移過去。
+static func lean(pose: Dictionary, fwd: float, bank: float) -> Dictionary:
+	pose["chest_tilt"] = float(pose["chest_tilt"]) + fwd
+	pose["chest_roll"] = float(pose["chest_roll"]) - bank
+	pose["pelvis"] += Vector3(-bank * 0.55, -absf(fwd) * 0.10 - absf(bank) * 0.08, -fwd * 0.25)
+	for s: String in ["hand_l", "hand_r", "elbow_l", "elbow_r"]:
+		pose[s] += Vector3(-bank * 0.85, -absf(fwd) * 0.10, -fwd * 0.55)
+	pose["head_pitch"] = float(pose["head_pitch"]) - fwd * 0.4
+	return pose
+
+
 ## 一條腿的步伐：a = 0 腳在最前面落地，0–PI 踩地往後推，PI–TAU 收腿往前擺（腳跟先往臀部踢，再抬膝）。
 static func _stride(pose: Dictionary, s: String, a: float, amount: float, x: float) -> void:
 	var f := cos(a)
@@ -407,6 +449,24 @@ static func catch_ball(glove: Vector3, amount: float) -> Dictionary:
 	p["hand_l"] = (base["hand_l"] as Vector3).lerp(glove, amount)
 	p["hand_r"] = (base["hand_r"] as Vector3).lerp(glove + Vector3(0.12, 0.05, 0.05), amount * 0.8)
 	p["elbow_l"] = Vector3(-0.6, glove.y - 0.2, 0.2)
+	p["glove_turn"] = amount
+	p["glove_up"] = _glove_up(glove.y)
+	return p
+
+
+## 補壘的人伸展接傳球：右腳踩著後面的壘包，左腳往球來的方向跨出去，手套伸到最前面。
+static func stretch(amount: float) -> Dictionary:
+	var p := ready(0.1, 0.0)
+	var goal := {
+		"pelvis": Vector3(0.0, 0.70, -0.20), "chest_tilt": 0.42, "chest_yaw": -0.45, "pelvis_yaw": -0.35, "head_pitch": 0.10,
+		"foot_l": Vector3(-0.10, 0.0, -0.86), "foot_r": Vector3(0.10, 0.08, 0.40), "heel_r": 0.10,
+		"toe_l": Vector3(-0.1, 0, -1), "toe_r": Vector3(0.9, 0, -0.6),
+		"hand_l": Vector3(-0.12, 1.24, -1.02), "hand_r": Vector3(0.34, 1.02, -0.12),
+		"elbow_l": Vector3(-0.5, 1.0, -0.4), "elbow_r": Vector3(0.7, 0.9, 0.2),
+		"glove_turn": 1.0, "glove_up": Vector3(-0.5, 0.85, 0.0),
+	}
+	p = blend(p, goal.merged(p), amount)
+	p["tag"] = "stretch"
 	return p
 
 
@@ -441,7 +501,13 @@ static func throw_ball(u: float) -> Dictionary:
 		"elbow_r": Vector3(0.8, 1.4, 0.35),
 		"elbow_l": Vector3(-0.8, 1.0, 0.0),
 		"glove_hand": "l",
+		"ball_hand": "r" if k < 0.6 else "",
 	}
+
+
+## 接球時手套的指尖朝哪裡：高的球朝上，腰部的球橫著，滾地球朝下。
+static func _glove_up(y: float) -> Vector3:
+	return Vector3.UP.rotated(Vector3.BACK, smoothstep(1.15, 0.35, y) * 2.7)
 
 
 ## 捕手蹲捕，手套對準 glove（本地座標）。
@@ -460,6 +526,8 @@ static func squat(glove: Vector3) -> Dictionary:
 		"hand_l": glove,
 		"hand_r": Vector3(0.22, 0.55, -0.1),
 		"elbow_l": Vector3(-0.6, 0.6, -0.2),
+		"glove_turn": 1.0,
+		"glove_up": Vector3.UP.rotated(Vector3.BACK, 0.25 + 0.9 * smoothstep(0.6, 0.25, glove.y)),
 		"elbow_r": Vector3(0.5, 0.5, 0.2),
 		"glove_hand": "l",
 	}

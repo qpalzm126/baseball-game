@@ -7,6 +7,7 @@ const Poses := preload("res://scripts/game/poses.gd")
 const BatMesh := preload("res://scripts/game/bat_mesh.gd")
 const BatterMotion := preload("res://scripts/game/batter_motion.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
+const BallPhysics := preload("res://scripts/physics/ball_physics.gd")
 const SIZE := Vector2i(456, 420)
 
 const DISTANCE := 3.0         # 鏡頭離臉多遠（公尺）
@@ -114,6 +115,7 @@ func _shoot(card: Dictionary) -> void:
 	var c := Character.new()
 	_stage.add_child(c)
 	c.card = card
+	c.fine = true
 	c.setup("batter" if batter else "pitcher", {
 		"word": 0, "pinstripe": CardRules.rarity_of(card) == "SSR", "jersey": Color(0.95, 0.96, 0.97), "pants": Color(0.93, 0.94, 0.95),
 		"socks": dark, "trim": dark, "shoe": Color(0.08, 0.08, 0.1), "hat": dark, "gloves": league,
@@ -133,8 +135,20 @@ func _shoot(card: Dictionary) -> void:
 		c.add_child(bat)
 		bat.transform = BatMesh.aim(hold[0], hold[1])
 	else:
-		c.apply_pose(Poses.pitcher(0.12, side, Vector3(0.55 * side, 1.55, -1.85)))
+		c.apply_pose(Poses.pitcher_card(side, int(card["no"]) % 2))
 	c.cut_pose()
+	if not batter:
+		var ball := MeshInstance3D.new()
+		var round_mesh := SphereMesh.new()
+		round_mesh.radius = BallPhysics.RADIUS
+		round_mesh.height = round_mesh.radius * 2.0
+		ball.mesh = round_mesh
+		var skin := ShaderMaterial.new()
+		skin.shader = preload("res://shaders/baseball.gdshader")
+		ball.material_override = skin
+		_stage.add_child(ball)
+		ball.global_position = c.ball_pos["r" if side > 0 else "l"]
+		ball.rotation = Vector3(0.5, 0.9 * side, 0.3)
 	# 每張卡的臉都在同一個位置、一樣大
 	var look := c.head_at() + Vector3(0, -0.09, 0)
 	_cam.look_at_from_position(look + from, look)

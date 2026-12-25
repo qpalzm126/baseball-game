@@ -60,6 +60,16 @@ float above(float v, float a) {
 	return smoothstep(a - w, a + w, v);
 }
 
+// 細條紋：繞著身體一圈分成 n 條，轉到側面也一樣寬。p 是離軸心的位置，r 是那一圈的半徑
+float stripes(vec2 p, vec2 r, float n) {
+	vec2 q = normalize(p / r + vec2(1e-5));
+	float turn = n / TAU;
+	float w = (length(dFdx(q)) + length(dFdy(q))) * turn + 1e-4;
+	float d = abs(fract(atan(q.x, q.y) * turn) - 0.5);
+	// 遠到分不出一條一條的時候，淡成平均的顏色，才不會閃
+	return mix(1.0 - smoothstep(0.045 - w * 0.7, 0.045 + w * 0.7, d), 0.09, smoothstep(0.35, 0.8, w));
+}
+
 // 在 center 為中心、size 大小的範圍印上 atlas 的一格；回傳 (字, 字加外框)
 vec2 print_cell(vec2 p, vec2 center, vec2 size, vec4 cell) {
 	vec2 q = (p - center) / size + 0.5;
@@ -83,7 +93,7 @@ vec2 print_number(vec2 p, vec2 center, float w) {
 void fragment() {
 	float ax = abs(rp.x);
 	float front = step(-0.025, rp.z);
-	bool leg = rp.y < 0.985 && ax < 0.3;
+	bool leg = rp.y < 0.970 && ax < 0.3;
 	vec3 col;
 	float cloth = 1.0;       // 1 = 布料、0 = 皮膚
 	float rough = 0.86;
@@ -96,7 +106,9 @@ void fragment() {
 		col = pants;
 		// 側邊滾條
 		col = mix(col, trim, band(z, -0.013, 0.013) * step(0.0, out_x));
-		col = mix(col, trim, pinstripe * 0.8 * band(abs(fract(rp.x * 24.0) - 0.5), -1.0, 0.045) * smoothstep(0.02, 0.05, abs(z)));
+		if (pinstripe > 0.0) {
+			col = mix(col, trim, pinstripe * 0.8 * stripes(vec2(out_x, z), vec2(0.075, 0.085), 12.0));
+		}
 		float sock = 1.0 - above(rp.y, cuff);
 		col = mix(col, socks, sock);
 		col = mix(col, pants, band(rp.y, 0.335, 0.35) * sock);
@@ -124,7 +136,14 @@ void fragment() {
 		}
 	} else {
 		col = jersey;
-		col = mix(col, trim, pinstripe * 0.8 * band(abs(fract(rp.x * 24.0) - 0.5), -1.0, 0.045));
+		float sleeve = above(ax, 0.205) * step(1.2, rp.y);
+		if (pinstripe > 0.0) {
+			float line = stripes(vec2(rp.x, rp.z + mix(0.02, 0.06, smoothstep(1.38, 1.5, rp.y))), vec2(0.17, 0.13), 24.0);
+			line = mix(line, stripes(vec2(rp.y - 1.455, rp.z + 0.075), vec2(0.085, 0.078), 12.0), sleeve);
+			col = mix(col, trim, pinstripe * 0.8 * line);
+		}
+		// 袖子接縫
+		col *= 1.0 - 0.22 * band(ax, 0.203, 0.207) * step(1.2, rp.y);
 		// 前襟：兩條滾邊、扣子
 		float placket = front * band(ax, 0.013, 0.0185) * step(rp.y, 1.5);
 		col = mix(col, trim, placket);
@@ -147,7 +166,12 @@ void fragment() {
 		col = mix(col, outline, ink.g);
 		col = mix(col, trim, ink.r);
 		// 腰帶與帶頭
-		float belt = 1.0 - above(rp.y, 1.012);
+		// 蹲下時臀部的布料會被拉長，所以用實際的距離量寬度，腰帶才會一樣粗
+		vec3 bx = dFdx(VERTEX);
+		vec3 by = dFdy(VERTEX);
+		vec3 up = (dFdx(rp.y) * cross(by, NORMAL) + dFdy(rp.y) * cross(NORMAL, bx)) / max(abs(dot(bx, cross(by, NORMAL))), 1e-12);
+		float belt = band((rp.y - 1.000) / clamp(length(up), 0.3, 1.5), -0.0155, 0.0155);
+		col = mix(col, pants, 1.0 - above(rp.y, 0.999));
 		vec3 leather = mix(vec3(0.03, 0.03, 0.04), pants * 0.9, band(abs(fract(rp.x * 11.0 + 0.5) - 0.5), 0.38, 0.45));
 		leather = mix(leather, vec3(0.75, 0.72, 0.62), front * band(ax, -1.0, 0.02));
 		col = mix(col, leather, belt);

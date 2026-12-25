@@ -25,6 +25,7 @@ func _process(_delta: float) -> bool:
 	_blending()
 	_looks()
 	_bat_turn()
+	_hands()
 	print("\n%s (%d failures)" % ["ALL PASSED" if fails == 0 else "FAILED", fails])
 	quit(1 if fails > 0 else 0)
 	return true
@@ -53,6 +54,36 @@ func _pitcher_release() -> void:
 			worst = maxf(worst, (c.hand_pos["r" if s > 0 else "l"] as Vector3).distance_to(target))
 			c.free()
 	check(worst < 0.08, "投手出手時手離出手點最多 %.1f 公分" % (worst * 100.0))
+
+
+## 握球時手指碰得到球、但不會穿過去；接球時手套的球窩朝著球來的方向；球在手套裡。
+func _hands() -> void:
+	for side: float in [1.0, -1.0]:
+		var c := _make("pitcher", 17)
+		c.apply_pose(Poses.pitcher_card(side, 0))
+		var s := "r" if side > 0 else "l"
+		var ball: Vector3 = c.to_local(c.ball_pos[s])
+		var near := 1.0
+		var tips := 0.0
+		for f: String in Character.FINGERS + ["thumb"]:
+			for j in [2, 3, 4]:
+				var name := "%s_0%d_%s" % [f, j, s] if j < 4 else "%s_04_leaf_%s" % [f, s]
+				var d := c._to_char(c._pos(name)).distance_to(ball)
+				near = minf(near, d)
+				if j == 4 and f in ["index", "middle", "thumb"]:
+					tips = maxf(tips, d)
+		check(near > Character.BALL + 0.003, "%s手握球：指節離球心最近 %.1f 公分，沒有穿過球" % ["右" if side > 0 else "左", near * 100.0])
+		check(tips < Character.BALL + 0.025, "指尖都扣在球上（最遠 %.1f 公分）" % (tips * 100.0))
+		c.free()
+	var c := _make("catcher", 5)
+	for y: float in [0.3, 0.6, 1.0]:
+		c.cut_pose()
+		c.apply_pose(Poses.squat(Vector3(-0.1, y, -0.5)))
+		var hand: int = c._bone["hand_l"]      # 靜止時手心朝下
+		var face: Vector3 = (c._kb * c._g[hand].basis * (c._rg[hand].basis as Basis).inverse() * Vector3.DOWN).normalized()
+		check(face.z < -0.9, "捕手手套高度 %.1f：球窩朝著投手" % y)
+		check((c.ball_pos["l"] as Vector3).distance_to(c.hand_pos["l"]) < 0.16, "接到的球在手套裡")
+	c.free()
 
 
 func _motions() -> void:

@@ -60,6 +60,7 @@ func show_card(card: Dictionary) -> void:
 		_who = Character.new()
 		_who.card = card
 		add_child(_who)
+		_who.fine = true
 		_who.setup("pitcher", {"word": 0, "pinstripe": false, "jersey": Color(0.95, 0.96, 0.97), "pants": Color(0.93, 0.94, 0.95),
 			"socks": dark, "trim": dark, "shoe": Color(0.08, 0.08, 0.1), "hat": dark, "gloves": color}, str(card["no"]))
 		_who.set_mood(Character.Mood.SMILE)

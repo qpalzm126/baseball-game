@@ -17,10 +17,43 @@ func _init() -> void:
 	_test_steals()
 	_test_moments()
 	_test_runner_speed()
+	_test_footwork()
 	_test_game_state()
 	_test_hit_by_pitch()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
+
+
+## 畫面上的跑者：繞壘、衝過一壘、減速、滑壘和回休息區都是連續的，到壘的那一刻人就在壘包旁邊。
+func _test_footwork() -> void:
+	print("\n[footwork]")
+	var squad := Squad.new()
+	var fastest := 0.0
+	var farthest := 0.0
+	var runners := 0
+	for i in 400:
+		squad.batting = i % 2
+		var rng := RandomNumberGenerator.new()
+		rng.seed = i
+		var bases: Array[int] = [7 if i % 2 == 0 else -1, 8 if i % 3 == 0 else -1, 9 if i % 5 == 0 else -1]
+		var play := _play(rng.randf_range(50.0, 112.0), rng.randf_range(-15.0, 50.0), rng.randf_range(-44.0, 44.0), bases, i % 3, i)
+		for r in play["runners"]:
+			if r.get("hold", false):
+				continue
+			runners += 1
+			var t := float(r["start"])
+			var last := squad._runner_spot(play, r, t)
+			while t < float(play["end_time"]) + 2.4:
+				t += PlaySim.DT
+				var now := squad._runner_spot(play, r, t)
+				fastest = maxf(fastest, now.distance_to(last) / PlaySim.DT)
+				last = now
+			if not r["out"] and not r.has("back"):
+				farthest = maxf(farthest, squad._runner_spot(play, r, r["arrive"]).distance_to(PlaySim.base_pos(r["to"])))
+	squad.free()
+	print("  %d runners: fastest %.1f m/s, at most %.2f m from the base on arrival" % [runners, fastest, farthest])
+	expect(fastest < 13.5, "runners never jump")
+	expect(farthest < 1.0, "runners are at the base when they arrive")
 
 
 ## 盜二壘大約七到八成會成功，盜三壘比較難；捕手接到偏掉的球時比較容易成功。

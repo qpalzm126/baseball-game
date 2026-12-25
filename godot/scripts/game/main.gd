@@ -468,6 +468,7 @@ var hud: Hud
 var sfx: Sfx
 var trail: Trail
 var swing_fx: SwingFx
+const BALL_DRAWN := 1.5        # 球的模型比真的大幾倍
 var ball_mesh: MeshInstance3D
 var ball_shadow: MeshInstance3D
 var cross_marker: MeshInstance3D
@@ -1554,7 +1555,7 @@ func _unshaded(color: Color) -> StandardMaterial3D:
 func _build_ball() -> void:
 	ball_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = BallPhysics.RADIUS * 1.5   # 視覺上稍微放大，比較好追
+	sm.radius = BallPhysics.RADIUS * BALL_DRAWN   # 視覺上稍微放大，比較好追
 	sm.height = sm.radius * 2.0
 	ball_mesh.mesh = sm
 	var m := ShaderMaterial.new()
@@ -4395,7 +4396,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 		# 出手前球握在投手手上
 		ball_mesh.visible = true
 		ball_mesh.position = _pitcher_ball_hand()
-		ball_mesh.scale = Vector3.ONE
+		ball_mesh.scale = Vector3.ONE * _ball_size(ball_mesh.position)
 	if show_ball:
 		ball_mesh.position = ball.pos
 		if ball.spin.length() > 1.0:   # 轉速放慢成眼睛看得到的樣子
@@ -4405,7 +4406,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 			ball_mesh.position += SpecialPitch.wobble(special_type, k)
 			ball_mesh.visible = not SpecialPitch.hidden(special_type, k)
 		# 球離鏡頭很遠時放大，維持最小的可見尺寸；鏡頭拉近時就不用放那麼大
-		ball_mesh.scale = Vector3.ONE * maxf(1.0, cam.global_position.distance_to(ball.pos) * 0.045 * Trail.zoom(cam))
+		ball_mesh.scale = Vector3.ONE * _ball_size(ball.pos)
 		ball_shadow.position = Vector3(ball.pos.x, 0.03, ball.pos.z)
 		var hgt := ball.pos.y
 		ball_shadow.scale = Vector3.ONE * (1.0 + hgt * 0.03)
@@ -4614,8 +4615,13 @@ func _animate_pitcher(t: float) -> void:
 	pitcher_char.apply_pose(squad.pitcher_reaction(pose, get_process_delta_time()))
 
 
+## 球的顯示大小：近看是真實大小，手才握得住；離鏡頭很遠時放大，才看得到。
+func _ball_size(at: Vector3) -> float:
+	return maxf(1.0 / BALL_DRAWN, cam.global_position.distance_to(at) * 0.045 * Trail.zoom(cam))
+
+
 func _pitcher_ball_hand() -> Vector3:
-	return pitcher_char.hand_pos["r" if pitcher_hand > 0 else "l"]
+	return pitcher_char.ball_pos["r" if pitcher_hand > 0 else "l"]
 
 
 

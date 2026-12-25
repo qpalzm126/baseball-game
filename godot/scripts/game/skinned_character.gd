@@ -10,6 +10,7 @@ extends Node3D
 ## 本地座標：-Z 是角色面向的方向，+X 是角色的右手邊，+Y 向上。
 
 const MODEL := preload("res://assets/characters/player.scn")
+const MODEL_FINE := preload("res://assets/characters/player_fine.scn")     # 手指比較圓，給近看的人用
 const BODY_SHADER := preload("res://shaders/player_body.gdshader")
 const ANIME_BODY_SHADER := preload("res://shaders/player_body_anime.gdshader")
 const HEAD_SHADER := preload("res://shaders/player_head.gdshader")
@@ -39,6 +40,7 @@ enum Mood { SMILE, FOCUS, HAPPY, SAD }
 
 ## 手腕到掌心的距離：pose 給的手部目標是掌心（握棒、持球的位置）。
 const PALM := 0.075
+const BALL := 0.0366           # 握在手裡的球的半徑
 ## 握棒時，握把離手腕多遠（沿著手指）、離手骨多深（往手心），都是手掌長度的幾倍；手指最多順著握把斜多少。
 const GRIP_LENGTH := 0.80
 const GRIP_DEPTH := 0.26
@@ -104,6 +106,12 @@ var _look := {}
 var _mood := Mood.SMILE
 var _flap := -1
 var _mitts := {}
+var fine := false          # 會近看的人：手用比較細的模型（setup 之前設定）
+var _turn := {}            # 手套現在轉向球的程度
+var _turn_now := true      # 下一次直接轉到定位
+var _hold := {}            # 兩隻手現在的手勢："fist"、"rest"、"ball"、"glove"
+var _ball_at := {}         # 手骨的本地座標裡，球握在哪裡
+var ball_pos := {"l": Vector3.ZERO, "r": Vector3.ZERO}      # 球在手裡（或手套的球窩裡）的位置，世界座標
 var _motion: Motion          # 匯入模型的頭髮和裙子，內建的模型是 null
 var sway_dt := -1.0         # 測試用：每次 apply_pose 算過了幾秒，負的是看時鐘
 var _model: Node3D
@@ -113,14 +121,14 @@ var _cast := {}             # 現在扮演的球員卡，空的是對手球員
 var _layers := 0
 
 ## 換模型時要一起換的變數。
-const RIG := ["_model", "_sk", "_kb", "_kbi", "_k", "_parent", "_outer", "_order", "_norm", "_grip", "_rest", "_rg", "_local", "_g", "_done", "_bone", "_rf", "_len", "_mitts", "_motion"]
+const RIG := ["_model", "_sk", "_kb", "_kbi", "_k", "_parent", "_outer", "_order", "_norm", "_grip", "_rest", "_rg", "_local", "_g", "_done", "_bone", "_rf", "_len", "_mitts", "_motion", "_hold", "_ball_at"]
 
 
 ## kind = "batter"（頭盔、打擊手套）、"pitcher"（球帽、手套，野手也用這個）或 "catcher"（護具），"umpire" 是裁判（沒有手套和背號）。
 func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 	kind = p_kind
 	colors = p_colors
-	var model: Node3D = MODEL.instantiate()
+	var model: Node3D = (MODEL_FINE if fine else MODEL).instantiate()
 	model.rotation.y = PI      # 模型面向 +Z，轉成面向 -Z
 	add_child(model)
 	_model = model
@@ -140,7 +148,7 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 	if kind == "pitcher" or kind == "catcher":
 		for s: String in ["l", "r"]:
 			_mitts[s] = _add_mitt(s)
-	_curl_fingers(1.0 if kind == "batter" else 0.55)
+	_shape_hands({})
 	set_number(p_number)
 	set_mood(Mood.FOCUS)
 
@@ -174,7 +182,9 @@ func set_number(n: String) -> void:
 	refresh_dirt()
 	_refresh_head()
 	for s: String in _mitts:
-		(_mitts[s].get_child(0) as MeshInstance3D).mesh = Parts.glove(kind == "catcher", _look["leather"])
+		var mi := _mitts[s].get_child(0) as MeshInstance3D
+		mi.mesh = Parts.glove(kind == "catcher")
+		mi.material_override = Parts.leather(_look["leather"])
 	_wear(str(cast.get("model", "")))
 
 
@@ -196,7 +206,9 @@ func _wear(path: String) -> void:
 	else:
 		_build_avatar(Avatar.load_file(path))
 	for s: String in _mitts:
-		(_mitts[s].get_child(0) as MeshInstance3D).mesh = Parts.glove(kind == "catcher", _look["leather"])
+		var mi := _mitts[s].get_child(0) as MeshInstance3D
+		mi.mesh = Parts.glove(kind == "catcher")
+		mi.material_override = Parts.leather(_look["leather"])
 
 
 func _stash() -> void:
@@ -220,6 +232,8 @@ func _build_avatar(a: Dictionary) -> void:
 	_rf = {}
 	_len = {}
 	_mitts = {}
+	_hold = {}
+	_ball_at = {}
 	_grip = {}
 	_model = Node3D.new()
 	add_child(_model)
@@ -242,7 +256,7 @@ func _build_avatar(a: Dictionary) -> void:
 	if kind == "pitcher" or kind == "catcher":
 		for s: String in ["l", "r"]:
 			_mitts[s] = _add_mitt(s)
-	_curl_avatar(1.0 if kind == "batter" else 0.55)
+	_shape_hands({})
 	if _layers != 0:
 		set_layers(_layers)
 
@@ -305,39 +319,38 @@ func _add_virtual(alias: String, parent: int, at: Transform3D) -> void:
 
 
 ## 匯入模型的手指：每根骨頭的軸向都不一樣，用「往掌心彎」的方向算出轉軸。
-func _curl_avatar(amount: float) -> void:
-	for s: String in ["l", "r"]:
-		for f: String in FINGERS:
-			for j in 3:
-				var name := "%s_0%d_%s" % [f, j + 1, s]
-				if not _bone.has(name):
-					continue
-				var i: int = _bone[name]
-				var axis := (_rg[_bone["hand_" + s]].basis * (_grip[s] as Vector3)).normalized().cross(Vector3.DOWN)
-				if axis.length() < 0.1:
-					continue
-				var ang: float = [1.25, 1.45, 0.9][j] * amount
-				_local[i] = _rest[i] * Transform3D(Basis((_rg[i].basis.inverse() * axis).normalized(), ang), Vector3.ZERO)
-		# 拇指：從握把前面繞過去，扣在手指上。VRM 0.x 和 1.0 的拇指骨頭名字不同，有幾節就轉幾節
-		var thumb: Array[int] = []
-		for j in 4:
-			if _bone.has("thumb_0%d_%s" % [j + 1, s]):
-				thumb.append(_bone["thumb_0%d_%s" % [j + 1, s]])
-		var f := (_rg[_bone["hand_" + s]].basis * (_grip[s] as Vector3)).normalized()
-		var bend := Quaternion.IDENTITY
-		var d := Vector3.ZERO
-		for j in thumb.size():
-			var i := thumb[j]
-			if j + 1 < thumb.size():
-				d = (_rg[thumb[j + 1]].origin - _rg[i].origin).normalized()
-			if d == Vector3.ZERO:
-				break
-			var aim: Vector3 = [Vector3(0.6, 0.75, 0.3), Vector3(0.95, 0.3, 0.0), Vector3(0.9, -0.3, -0.2)][mini(j, 2)]
-			var to := (f * aim.x + Vector3.DOWN * aim.y + Vector3.BACK * aim.z).normalized()
-			var next := Quaternion.IDENTITY.slerp(Quaternion(d, to), amount)
-			_local[i] = Transform3D(Basis(bend) * _rg[_parent[i]].basis, Vector3.ZERO).affine_inverse() * Transform3D(Basis(next) * _rg[i].basis, Vector3.ZERO)
-			_local[i].origin = _rest[i].origin
-			bend = next
+func _curl_avatar(s: String, amount: float) -> void:
+	for f: String in FINGERS:
+		for j in 3:
+			var name := "%s_0%d_%s" % [f, j + 1, s]
+			if not _bone.has(name):
+				continue
+			var i: int = _bone[name]
+			var axis := (_rg[_bone["hand_" + s]].basis * (_grip[s] as Vector3)).normalized().cross(Vector3.DOWN)
+			if axis.length() < 0.1:
+				continue
+			var ang: float = [1.25, 1.45, 0.9][j] * amount
+			_local[i] = _rest[i] * Transform3D(Basis((_rg[i].basis.inverse() * axis).normalized(), ang), Vector3.ZERO)
+	# 拇指：從握把前面繞過去，扣在手指上。VRM 0.x 和 1.0 的拇指骨頭名字不同，有幾節就轉幾節
+	var thumb: Array[int] = []
+	for j in 4:
+		if _bone.has("thumb_0%d_%s" % [j + 1, s]):
+			thumb.append(_bone["thumb_0%d_%s" % [j + 1, s]])
+	var f := (_rg[_bone["hand_" + s]].basis * (_grip[s] as Vector3)).normalized()
+	var bend := Quaternion.IDENTITY
+	var d := Vector3.ZERO
+	for j in thumb.size():
+		var i := thumb[j]
+		if j + 1 < thumb.size():
+			d = (_rg[thumb[j + 1]].origin - _rg[i].origin).normalized()
+		if d == Vector3.ZERO:
+			break
+		var aim: Vector3 = [Vector3(0.6, 0.75, 0.3), Vector3(0.95, 0.3, 0.0), Vector3(0.9, -0.3, -0.2)][mini(j, 2)]
+		var to := (f * aim.x + Vector3.DOWN * aim.y + Vector3.BACK * aim.z).normalized()
+		var next := Quaternion.IDENTITY.slerp(Quaternion(d, to), amount)
+		_local[i] = Transform3D(Basis(bend) * _rg[_parent[i]].basis, Vector3.ZERO).affine_inverse() * Transform3D(Basis(next) * _rg[i].basis, Vector3.ZERO)
+		_local[i].origin = _rest[i].origin
+		bend = next
 
 
 ## 頭的位置（世界座標），拍照取景用。
@@ -548,16 +561,104 @@ func _skel_basis(b: Basis) -> Basis:
 	return _kbi * b * _kb
 
 
-func _curl_fingers(amount: float) -> void:
-	for s: String in ["l", "r"]:
-		for f: String in FINGERS:
-			for j in 3:
-				var i: int = _bone["%s_0%d_%s" % [f, j + 1, s]]
-				var ang: float = [1.25, 1.45, 0.9][j] * amount
-				_local[i] = _rest[i] * Transform3D(Basis(Vector3.RIGHT, ang), Vector3.ZERO)
+func _curl_fingers(s: String, amount: float) -> void:
+	for f: String in FINGERS:
 		for j in 3:
-			var i: int = _bone["thumb_0%d_%s" % [j + 1, s]]
-			_local[i] = _rest[i] * Transform3D(Basis(Vector3.RIGHT, [0.35, 0.5, 0.45][j] * amount), Vector3.ZERO)
+			var i: int = _bone["%s_0%d_%s" % [f, j + 1, s]]
+			var ang: float = [1.25, 1.45, 0.9][j] * amount
+			_local[i] = _rest[i] * Transform3D(Basis(Vector3.RIGHT, ang), Vector3.ZERO)
+	for j in 3:
+		var i: int = _bone["thumb_0%d_%s" % [j + 1, s]]
+		_local[i] = _rest[i] * Transform3D(Basis(Vector3.RIGHT, [0.35, 0.5, 0.45][j] * amount), Vector3.ZERO)
+
+
+## 手勢：握棒、放鬆、握球、戴手套。只有換手勢的時候才重算手指。
+func _shape_hands(pose: Dictionary) -> void:
+	var glove: String = pose.get("glove_hand", "")
+	var ball: String = pose.get("ball_hand", "")
+	for s: String in ["l", "r"]:
+		var want := "fist" if kind == "batter" else "glove" if s == glove and _mitts.has(s) else "ball" if s == ball else "rest"
+		if _hold.get(s, "") == want:
+			continue
+		_hold[s] = want
+		if _mitts.has(s):
+			_mitts[s].visible = want == "glove"
+		if _rig == "":
+			_curl_fingers(s, 1.0 if want == "fist" else 0.42)
+		else:
+			_curl_avatar(s, 1.0 if want == "fist" else 0.42)
+		# 戴手套的手：手指縮進掌心，才不會從手套裡伸出來
+		for f: String in FINGERS + ["thumb"]:
+			var i: int = _bone.get(f + "_01_" + s, -1)
+			if i >= 0 and i < _sk.get_bone_count():
+				_sk.set_bone_pose_scale(i, Vector3.ONE * (0.02 if want == "glove" else 1.0))
+		var hand := _rg[_bone["hand_" + s]]
+		var g := (hand.basis * (_grip[s] as Vector3)).normalized()
+		var at := hand.origin + g * 0.150 + Vector3.DOWN * 0.050 + Vector3.BACK * 0.030      # 手套的球窩
+		if want != "glove":
+			at = _wrap_ball(s, g, want == "ball")
+		_ball_at[s] = hand.affine_inverse() * at
+
+
+## 握球：每根手指往掌心彎，一節一節彎到碰到球為止，所以不會穿過球。回傳球心（靜止姿勢的座標）。
+func _wrap_ball(s: String, g: Vector3, wrap: bool) -> Vector3:
+	var hand := _rg[_bone["hand_" + s]]
+	if not (_bone.has("index_01_" + s) and _bone.has("middle_01_" + s)):
+		return hand.origin + g * 0.12 + Vector3.DOWN * 0.05
+	var knuckle := (_rg[_bone["index_01_" + s]].origin + _rg[_bone["middle_01_" + s]].origin) * 0.5
+	var center := knuckle + g * 0.024 + Vector3.DOWN * (BALL + 0.013)
+	if not wrap:
+		return center
+	for f: String in FINGERS:
+		var from := hand
+		for j in 3:
+			var name := "%s_0%d_%s" % [f, j + 1, s]
+			if not _bone.has(name):
+				break
+			var i: int = _bone[name]
+			var joint := from * _rest[i]
+			var axis := Vector3.RIGHT
+			if _rig != "":
+				axis = (_rg[i].basis.inverse() * g.cross(Vector3.DOWN)).normalized()
+			var next := _next_joint(f, j, s, i, g)
+			var bend := 0.75
+			for k in 40:
+				var a := -0.25 + k * 0.045
+				var turned := joint * Transform3D(Basis(axis, a), Vector3.ZERO)
+				if minf((turned * next).distance_to(center), (turned * (next * 0.55)).distance_to(center)) <= BALL + 0.0095:
+					bend = a
+					break
+			_local[i] = _rest[i] * Transform3D(Basis(axis, bend), Vector3.ZERO)
+			from = from * _local[i]
+	# 拇指從球的下面扣住
+	var chain: Array[int] = []
+	for j in 3:
+		if _bone.has("thumb_0%d_%s" % [j + 1, s]):
+			chain.append(_bone["thumb_0%d_%s" % [j + 1, s]])
+	if chain.size() < 3:
+		return center
+	var goal := center + (Vector3.DOWN * 0.45 + Vector3.BACK * 0.62 - g * 0.64).normalized() * (BALL + 0.012)
+	for i in chain:
+		_local[i] = _rest[i]
+	var tip := _next_joint("thumb", 2, s, chain[2], g)
+	for pass_ in 14:
+		for j in [2, 1, 0]:
+			var world: Array[Transform3D] = [hand * _local[chain[0]]]
+			world.append(world[0] * _local[chain[1]])
+			world.append(world[1] * _local[chain[2]])
+			var pivot: Transform3D = world[j]
+			var a := (pivot.affine_inverse() * (world[2] * tip)).normalized()
+			var b := (pivot.affine_inverse() * goal).normalized()
+			_local[chain[j]] = _local[chain[j]] * Transform3D(Basis(Quaternion.IDENTITY.slerp(Quaternion(a, b), 0.5)), Vector3.ZERO)
+	return center
+
+
+## 這一節的末端（這根骨頭的本地座標）。最後一節沒有下一根骨頭，用前一節的長度估。
+func _next_joint(f: String, j: int, s: String, i: int, g: Vector3) -> Vector3:
+	for name: String in ["%s_0%d_%s" % [f, j + 2, s], "%s_0%d_leaf_%s" % [f, j + 2, s]]:
+		if _bone.has(name):
+			return _rest[_bone[name]].origin
+	return _rg[i].basis.inverse() * (g * 0.024)
 
 
 # ---------------------------------------------------------------- 擺姿勢
@@ -566,11 +667,12 @@ func _curl_fingers(amount: float) -> void:
 ## tag：動作的名字，換動作時會自動銜接；mix：銜接幾秒
 ## pelvis: Vector3、pelvis_yaw、pelvis_pitch（往前趴是正的）、chest_yaw、chest_tilt、chest_roll、head_yaw、head_pitch: float
 ## hand_l / hand_r：掌心位置；foot_l / foot_r：腳踝在地面的投影（腳離地時 y > 0）
-## 可選：bat_dir（握著球棒，棒頭的方向；有給的時候手掌會轉成包住握把，hand_l / hand_r 是握把上的點）、heel_l / heel_r（腳跟抬起高度）、toe_l / toe_r（腳尖方向）、elbow_l / elbow_r（手肘大致朝向的點）、glove_hand
+## 可選：bat_dir（握著球棒，棒頭的方向；有給的時候手掌會轉成包住握把，hand_l / hand_r 是握把上的點）、heel_l / heel_r（腳跟抬起高度）、toe_l / toe_r（腳尖方向）、elbow_l / elbow_r（手肘大致朝向的點）、glove_hand（戴手套的手）、ball_hand（握著球的手）
 func apply_pose(wanted: Dictionary) -> void:
 	_blink_now()
 	var pose := _look_around(_blend_in(wanted))
 	_done.fill(0)
+	_shape_hands(pose)
 	var pb := Basis(Vector3.UP, float(pose.get("pelvis_yaw", 0.0))) * Basis(Vector3.RIGHT, -float(pose.get("pelvis_pitch", 0.0)))
 	var cb := Basis(Vector3.UP, float(pose.get("chest_yaw", 0.0))) * Basis(Vector3.RIGHT, -float(pose.get("chest_tilt", 0.0))) * Basis(Vector3.FORWARD, float(pose.get("chest_roll", 0.0)))
 	var hb := Basis(Vector3.UP, float(pose.get("head_yaw", 0.0))) * Basis(Vector3.RIGHT, float(pose.get("head_pitch", 0.0)))
@@ -635,6 +737,11 @@ func apply_pose(wanted: Dictionary) -> void:
 		var hold: Vector3 = pose.get("bat_dir", Vector3.ZERO)
 		var fist := _fist(s, shoulder, target, hold, pole)
 		var wrist := target - (target - shoulder).normalized() * PALM if hold == Vector3.ZERO else fist.origin
+		# 接球：手套的球窩轉向球來的方向（正前方）
+		var turn := _open_glove(s, pose)
+		var tips := (pose.get("glove_up", Vector3.UP) as Vector3).normalized()
+		if turn > 0.0:
+			wrist = target - (target - shoulder).normalized().slerp(tips, turn) * PALM
 		# 伸不到：先聳肩把肩膀往目標帶，再不夠就把手臂稍微拉長
 		var excess := shoulder.distance_to(wrist) - (l1 + l2 - 0.005)
 		if excess > 0.0:
@@ -653,7 +760,15 @@ func apply_pose(wanted: Dictionary) -> void:
 		_limb("upperarm_" + s, "lowerarm_" + s, _to_skel(shoulder), _to_skel(elbow), _to_skel(wrist), _to_skel(pole), true)
 		var hand_i: int = _bone["hand_" + s]
 		var natural := _g[_bone["lowerarm_" + s]].basis * _rest[hand_i].basis
-		if hold == Vector3.ZERO:
+		if hold == Vector3.ZERO and turn > 0.0:
+			# 靜止時手指朝外、手心朝下、拇指朝前；右手是鏡像
+			var side := signf((_rg[hand_i].basis * (_grip[s] as Vector3)).x)
+			var rest := Basis(Vector3(side, 0, 0), Vector3.DOWN, Vector3.BACK)
+			var open := Basis(tips, Vector3.FORWARD, tips.cross(Vector3.FORWARD) * -side)
+			var facing := _kbi * open * rest.inverse() * _rg[hand_i].basis
+			var hand := Basis(natural.get_rotation_quaternion().slerp(facing.get_rotation_quaternion(), turn)).scaled_local(natural.get_scale())
+			_grab(s, hand, natural, _to_skel(wrist))
+		elif hold == Vector3.ZERO:
 			_place("hand_" + s, natural, _to_skel(wrist))
 		else:
 			_grab(s, _kbi * fist.basis * (_rf["hand_" + s] as Basis).inverse() * _rg[hand_i].basis, natural, _to_skel(wrist))
@@ -679,10 +794,17 @@ func apply_pose(wanted: Dictionary) -> void:
 	if _hair != null and _hair.visible and _rig == "":
 		_swing_hair(hb)
 
-	if not _mitts.is_empty():
-		var glove: String = pose.get("glove_hand", "")
-		for s: String in _mitts:
-			_mitts[s].visible = s == glove
+	for s: String in ["l", "r"]:
+		ball_pos[s] = to_global(_to_char(_g[_bone["hand_" + s]] * (_ball_at[s] as Vector3)))
+
+
+## 手套轉向球的程度 0–1，慢慢轉過去，換動作時手腕才不會突然翻面。
+func _open_glove(s: String, pose: Dictionary) -> float:
+	var want := float(pose.get("glove_turn", 0.0)) if s == pose.get("glove_hand", "") and _mitts.has(s) else 0.0
+	_turn[s] = want if _turn_now else move_toward(float(_turn.get(s, 0.0)), want, get_process_delta_time() * 6.0)
+	if s == "r":
+		_turn_now = false
+	return smoothstep(0.0, 1.0, _turn[s])
 
 
 ## 握住球棒的手：basis 是手的方向（y 手指、z 拇指側），origin 是手腕。
@@ -742,6 +864,7 @@ func _blend_in(pose: Dictionary) -> Dictionary:
 func cut_pose() -> void:
 	_shown = {}
 	_mix = 1.0
+	_turn_now = true
 	_hair_tip = Vector3.INF
 	if _motion:
 		_motion.restart()
@@ -925,22 +1048,10 @@ func _add_mitt(side: String) -> Node3D:
 	var palm: Vector3 = (rest.inverse() * Vector3.DOWN).normalized()
 	var y: Vector3 = _grip[side]
 	var x := (palm - y * palm.dot(y)).normalized()
-	mitt.transform.basis = Basis(x, y, x.cross(y)).scaled(Vector3.ONE / rest.get_scale().x)
+	var thumb: Vector3 = rest.inverse() * Vector3.BACK        # 拇指那側；右手的手套是左手的鏡像
+	var z := x.cross(y)
+	mitt.transform.basis = Basis(x, y, z * signf(z.dot(thumb))).scaled(Vector3.ONE / rest.get_scale().x)
 	var mi := MeshInstance3D.new()
-	mi.material_override = _leather()
 	mitt.add_child(mi)
 	mitt.visible = false
 	return mitt
-
-
-static var _leather_mat: StandardMaterial3D
-
-
-static func _leather() -> StandardMaterial3D:
-	if _leather_mat == null:
-		_leather_mat = StandardMaterial3D.new()
-		_leather_mat.vertex_color_use_as_albedo = true
-		_leather_mat.vertex_color_is_srgb = true
-		_leather_mat.roughness = 0.55
-		_leather_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return _leather_mat
