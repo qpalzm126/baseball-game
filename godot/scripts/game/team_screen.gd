@@ -15,6 +15,7 @@ const CardRules := preload("res://scripts/cards/card_rules.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const Radar := preload("res://scripts/game/radar.gd")
 const UiFont := preload("res://scripts/game/ui_font.gd")
+const Look := preload("res://scripts/game/ui_look.gd")
 const SpecialPitch := preload("res://scripts/modes/special_pitch.gd")
 const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
 
@@ -45,6 +46,7 @@ var _league := ""                  # 清單篩選，"" = 全部
 var _message := ""
 var _reward: Array = []
 var _reward_title := ""
+var _revealing := false            # 獎勵剛打開：卡片從背面一張一張翻開
 var _scroll: ScrollContainer
 var _scroll_y := 0
 
@@ -53,18 +55,44 @@ var _scroll_y := 0
 class FieldMap:
 	extends Control
 
+	func _fan(home: Vector2, r: float, n := 40) -> PackedVector2Array:
+		var pts := PackedVector2Array([home])
+		for i in n + 1:
+			pts.append(home + Vector2.from_angle(-PI * 0.75 + PI * 0.5 * i / float(n)) * r)
+		return pts
+
 	func _draw() -> void:
 		var home := Vector2(size.x * 0.5, size.y * 0.9)
 		var r := minf(size.y * 0.86, size.x * 0.72)
-		var grass := PackedVector2Array([home])
-		for i in 25:
-			grass.append(home + Vector2.from_angle(-PI * 0.75 + PI * 0.5 * i / 24.0) * r)
-		draw_colored_polygon(grass, Color(0.12, 0.36, 0.2, 0.75))
+		var dirt := Color(0.56, 0.38, 0.24)
+		draw_colored_polygon(_fan(home, r * 1.03), Color(0.09, 0.15, 0.24))      # 全壘打牆
+		draw_colored_polygon(_fan(home, r), dirt.darkened(0.25))                 # 警戒區
+		for i in 9:                          # 割草的深淺條紋，外圈亮、內圈暗
+			var t := 1.0 - i / 9.0
+			var c := Color(0.15, 0.42, 0.24) if i % 2 == 0 else Color(0.12, 0.36, 0.20)
+			draw_colored_polygon(_fan(home, r * 0.95 * t), c.darkened(0.18 * (1.0 - t)))
 		var b := r * 0.38
-		var bases := PackedVector2Array([home, home + Vector2(b, -b) * 0.72, home + Vector2(0, -b * 1.44), home + Vector2(-b, -b) * 0.72])
-		draw_colored_polygon(bases, Color(0.55, 0.38, 0.24, 0.8))
-		bases.append(home)
-		draw_polyline(bases, Color(1, 1, 1, 0.7), 2.0, true)
+		var infield := PackedVector2Array([home])
+		for i in 25:                         # 內野紅土的弧線
+			var a := -PI * 0.75 + PI * 0.5 * i / 24.0
+			infield.append(home + Vector2.from_angle(a) * b * (1.08 + 0.52 * sin(PI * i / 24.0)))
+		draw_colored_polygon(infield, dirt)
+		var bases := [home, home + Vector2(b, -b) * 0.72, home + Vector2(0, -b * 1.44), home + Vector2(-b, -b) * 0.72]
+		var mid := home + Vector2(0, -b * 0.72)
+		var grass := PackedVector2Array(bases.map(func(p: Vector2) -> Vector2: return mid + (p - mid) * 0.80))
+		draw_colored_polygon(grass, Color(0.15, 0.42, 0.24))
+		draw_circle(mid, b * 0.13, dirt, true, -1.0, true)
+		draw_rect(Rect2(mid - Vector2(b * 0.05, 1.5), Vector2(b * 0.10, 3)), Color.WHITE)
+		draw_circle(home, b * 0.20, dirt, true, -1.0, true)
+		for side: float in [-1.0, 1.0]:      # 邊線和標竿
+			var pole := home + Vector2(side, -1).normalized() * r
+			draw_line(home, pole, Color(1, 1, 1, 0.85), 2.0, true)
+			draw_line(pole, pole - Vector2(0, r * 0.07), Color("facc15"), 3.0, true)
+		draw_arc(home, r * 1.0, -PI * 0.75, -PI * 0.25, 48, Color("facc15", 0.75), 2.0, true)
+		for i in range(1, 4):
+			var q: Vector2 = bases[i]
+			var s := b * 0.05
+			draw_colored_polygon(PackedVector2Array([q + Vector2(0, -s), q + Vector2(s, 0), q + Vector2(0, s), q + Vector2(-s, 0)]), Color.WHITE)
 
 
 ## cost 量表：超過上限變紅。
@@ -79,8 +107,8 @@ class CostBar:
 		var c := BAD if over else ACCENT
 		var h := 14.0
 		var y := size.y - h - 2.0
-		draw_rect(Rect2(0, y, size.x, h), Color(1, 1, 1, 0.12))
-		draw_rect(Rect2(0, y, size.x * minf(1.0, float(cost) / cap), h), c)
+		Look.panel(Color(0.02, 0.04, 0.08, 0.6), h * 0.5, 0).draw(get_canvas_item(), Rect2(0, y, size.x, h))
+		Look.button(c, "hover", h * 0.5, 0).draw(get_canvas_item(), Rect2(1, y + 1, maxf(h, (size.x - 2) * minf(1.0, float(cost) / cap)), h - 1))
 		draw_string(font, Vector2(0, y - 8), "COST %d / %d" % [cost, cap], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, c.lightened(0.25))
 		var note := "超過 %d" % (cost - cap) if over else "剩 %d" % (cap - cost)
 		draw_string(font, Vector2(0, y - 8), note, HORIZONTAL_ALIGNMENT_RIGHT, size.x, 19, BAD if over else DIM)
@@ -94,15 +122,9 @@ func setup(p_roster: Roster, p_career: Career) -> void:
 func _ready() -> void:
 	layer = 11
 	visible = false
-	var theme := Theme.new()
-	theme.default_font = UiFont.make(700)
-	theme.default_font_size = 20
-	for st: Array in [["normal", 0.1], ["hover", 0.2], ["pressed", 0.3], ["disabled", 0.04]]:
-		theme.set_stylebox(st[0], "Button", _flat(Color(1, 1, 1, st[1])))
-	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.theme = theme
+	_root.theme = Look.theme(UiFont.make(700))
 	add_child(_root)
 	get_viewport().size_changed.connect(_on_resized)
 
@@ -142,6 +164,7 @@ func open(message := "") -> void:
 	visible = true
 	opened.emit()
 	_rebuild()
+	Look.enter(_root.get_child(1))
 
 
 ## 直接看某張卡的詳細資料。
@@ -173,9 +196,11 @@ func show_reward(ids: Array, title: String) -> void:
 	_reward = ids
 	_reward_title = title
 	_card = ""
+	_revealing = true
 	visible = true
 	opened.emit()
 	_rebuild()
+	_revealing = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -196,17 +221,6 @@ func _back() -> void:
 
 # ---------------------------------------------------------------- 小元件
 
-static func _flat(color: Color, radius := 10, margin := 14) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = color
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = margin
-	sb.content_margin_right = margin
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
-	return sb
-
-
 func _label(text: String, font_size := 20, color := Color.WHITE, wrap := false) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -225,10 +239,7 @@ func _button(text: String, cb: Callable, on := false, font_size := 20) -> Button
 	b.custom_minimum_size = Vector2(0, 48)
 	b.add_theme_font_size_override("font_size", font_size)
 	if on:
-		b.add_theme_stylebox_override("normal", _flat(ACCENT))
-		b.add_theme_stylebox_override("hover", _flat(ACCENT.lightened(0.15)))
-		for c: String in ["font_color", "font_hover_color", "font_pressed_color"]:
-			b.add_theme_color_override(c, Color(0.1, 0.07, 0.02))
+		Look.dress(b, ACCENT, Look.INK)
 	b.pressed.connect(cb)
 	return b
 
@@ -269,10 +280,7 @@ func _rebuild() -> void:
 	for c in _root.get_children():
 		_root.remove_child(c)
 		c.queue_free()
-	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.06, 0.11, 0.97 if _reward.is_empty() else 0.9)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.add_child(bg)
+	_root.add_child(Look.backdrop())
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side: String in ["left", "right", "top", "bottom"]:
@@ -280,6 +288,9 @@ func _rebuild() -> void:
 	_root.add_child(margin)
 	if not _reward.is_empty():
 		margin.add_child(_build_reward())
+		if _revealing:
+			for i in _reward.size():
+				(_root.find_child("Reward_" + str(_reward[i]), true, false) as CardView).flip(0.35 + 0.28 * i)
 		return
 	var page := _vbox(12)
 	margin.add_child(page)
@@ -481,7 +492,7 @@ func _build_order(col: VBoxContainer) -> void:
 		var slot: String = roster.order[i]
 		var c := CardRules.card(roster.slots[slot])
 		var panel := PanelContainer.new()
-		panel.add_theme_stylebox_override("panel", _flat(Color(1, 1, 1, 0.06), 8, 12))
+		panel.add_theme_stylebox_override("panel", Look.panel(Color(1, 1, 1, 0.06), 8, 12))
 		var row := _hbox(10)
 		panel.add_child(row)
 		var no := _label(str(i + 1), 26, ACCENT)
@@ -514,7 +525,7 @@ func _build_combos(col: VBoxContainer) -> void:
 	for c: Dictionary in CardRules.combos(roster.slots):
 		var on: bool = c["on"]
 		var panel := PanelContainer.new()
-		panel.add_theme_stylebox_override("panel", _flat(Color(GOOD, 0.2) if on else Color(1, 1, 1, 0.05), 8, 14))
+		panel.add_theme_stylebox_override("panel", Look.panel(Color(GOOD, 0.2) if on else Color(1, 1, 1, 0.05), 8, 14))
 		var row := _hbox(12)
 		panel.add_child(row)
 		var info := _vbox(0)
@@ -545,7 +556,7 @@ func _build_bonds(col: VBoxContainer) -> void:
 	for b: Dictionary in bonds:
 		var on: bool = b["on"]
 		var panel := PanelContainer.new()
-		panel.add_theme_stylebox_override("panel", _flat(Color(GOOD, 0.2) if on else Color(1, 1, 1, 0.05), 8, 14))
+		panel.add_theme_stylebox_override("panel", Look.panel(Color(GOOD, 0.2) if on else Color(1, 1, 1, 0.05), 8, 14))
 		var info := _vbox(2)
 		panel.add_child(info)
 		var head := _hbox()
@@ -697,7 +708,7 @@ func _radar(c: Dictionary, radar_size: Vector2, other := {}) -> Control:
 
 func _build_detail() -> Control:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _flat(Color(1, 1, 1, 0.06), 12, 12))
+	panel.add_theme_stylebox_override("panel", Look.panel(Color(1, 1, 1, 0.06), 12, 12))
 	panel.custom_minimum_size = Vector2(0, 380 if _portrait else 356)
 	var c := CardRules.card(_card)
 	if c.is_empty():
@@ -711,6 +722,12 @@ func _build_detail() -> Control:
 	var row := _hbox(10)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(row)
+	if not _single:
+		var big := CardView.new(c, Vector2(126, 126 * CardView.BASE.y / CardView.BASE.x))
+		big.show_growth(roster)
+		big.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		big.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(big)
 	var info := _info(c)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(info)
@@ -811,7 +828,7 @@ func _build_reward() -> Control:
 		cards.add_child(v)
 	col.add_child(cards)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _flat(Color(1, 1, 1, 0.06), 12, 16))
+	panel.add_theme_stylebox_override("panel", Look.panel(Color(1, 1, 1, 0.06), 12, 16))
 	panel.custom_minimum_size = Vector2(510 if _portrait else 680, 200 if _small else 250)
 	col.add_child(panel)
 	var c := CardRules.card(_card)
