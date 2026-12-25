@@ -53,7 +53,7 @@ const FINGERS := ["index", "middle", "ring", "pinky"]
 var kind := "batter"
 var colors := {}
 var number := ""
-var card := {}               # 指定這是哪張球員卡；空的就照背號查 Look.cast（匯入的人物）
+var card := {}               # 指定這是哪張球員卡；空的就照背號查 Look.cast
 var hand_pos := {"l": Vector3.ZERO, "r": Vector3.ZERO}   # 世界座標，給投手持球用
 
 ## 頭和眼睛跟著這個世界座標的點，null 就照 pose 給的方向。
@@ -95,7 +95,7 @@ var _mitts := {}
 var _model: Node3D
 var _rigs := {}             # 換過的模型留著：路徑（"" 是內建的）→ RIG 各變數的值
 var _rig := ""
-var _cast := {}             # 現在扮演的匯入人物，空的是一般球員
+var _cast := {}             # 現在扮演的球員卡，空的是對手球員
 var _layers := 0
 
 ## 換模型時要一起換的變數。
@@ -133,13 +133,13 @@ func setup(p_kind: String, p_colors: Dictionary, p_number: String) -> void:
 
 ## 換背號就是換人：長相與體型跟著變。
 func set_number(n: String) -> void:
-	var cast: Dictionary = card if card.has("look") else Look.cast.get([colors.get("word", 0), int(n)], {})
+	var cast: Dictionary = card if not card.is_empty() else Look.cast.get([colors.get("word", 0), int(n)], {})
 	if number == n and not _look.is_empty() and cast == _cast:
 		return
 	number = n
 	_cast = cast
 	cut_pose()
-	_look = Look.of(str(colors.get("word", 0)), int(n)) if cast.is_empty() else Look.imported(cast)
+	_look = Look.of(str(colors.get("word", 0)), int(n)) if cast.is_empty() else Look.of_card(cast)
 	scale = Vector3.ONE * float(_look["height"])
 	var d := int(n)
 	_body_mat.set_shader_parameter("digits", Vector2(d / 10 if d >= 10 else -1, d % 10))
@@ -300,6 +300,16 @@ func _curl_avatar(amount: float) -> void:
 					continue
 				var ang: float = [1.25, 1.45, 0.9][j] * amount
 				_local[i] = _rest[i] * Transform3D(Basis((_rg[i].basis.inverse() * axis).normalized(), ang), Vector3.ZERO)
+
+
+## 頭的位置（世界座標），拍照取景用。
+func head_at() -> Vector3:
+	return global_transform * _to_char(_pos("Head"))
+
+
+## 拍卡片時的表情。
+func card_mood() -> Mood:
+	return [Mood.SMILE, Mood.FOCUS, Mood.HAPPY][int(_look.get("mood", 0))]
 
 
 func set_mood(mood: Mood) -> void:

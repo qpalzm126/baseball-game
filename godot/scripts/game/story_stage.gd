@@ -1,5 +1,5 @@
 extends Control
-## 故事頁上半部的場景：球隊更衣室，前面站著這則故事的球員（背影）。
+## 故事頁上半部的場景：球隊更衣室，前面站著這則故事的球員。
 
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 const CardView := preload("res://scripts/game/card_view.gd")

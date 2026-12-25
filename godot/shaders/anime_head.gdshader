@@ -45,6 +45,8 @@ void fragment() {
 		vec4 t = texture(face, UV);
 		if (id == 0) {
 			col = mix(ink * 1.6, warm_skin(skin * t.rgb), t.a);
+			// 後頸正對著陽光會被洗白，帶一點跟耳朵一樣的血色（身體那一段在 player_body.gdshaderinc）
+			col *= mix(vec3(1.0), vec3(0.90, 0.74, 0.64), smoothstep(-0.01, 0.03, at.z) * t.a);
 			// 帽簷和瀏海底下的淡影
 			col *= mix(vec3(1.0), vec3(0.86, 0.76, 0.80), smoothstep(0.015, 0.05, at.y));
 		} else if (id == 1) {
