@@ -13,6 +13,8 @@
 - **闖關模式**：連續六關短比賽、兩條命，球場和對手的花招每次都不一樣。贏一關從三個強化挑一個，一直疊到這趟結束；最後的魔王是用球員卡組成的明星隊。通關後開放更高難度。
 - **全壘打大賽**：投手餵好打的球，10 個出局（揮棒沒打成全壘打）之前能拿幾分？全壘打 1 分，連續三支以上每支再加 1 分，每五球一顆的黃金球算 3 分，打中外野上空的熱氣球 +2、飛碟 +4。
 
+- **修煉場**：棒球以外的小遊戲，一輪 30 到 40 秒，用來練強收藏的球員。劈柴練力量／球速、瀑布打坐練接觸／控球、山路飛奔練腳程／體力、筷子夾蒼蠅練守備／變化、手裏劍練傳球／球質。每個小遊戲每天第一次修煉點加倍。修為滿了可以**渡劫**，躲過天雷就突破境界（凡人、練氣、築基⋯⋯棒球之神），修煉點變多、開放更高難度。
+
 比賽有六成機會遇到**明星來襲**：對手請來你還沒收藏的明星打第四棒，三振他有球探幣，贏球就能把他挖過來。比賽還可以選**球場**（藍天、夜間、高原、海風、雨天、彈簧草皮、月球，會影響球的飛行和彈跳），投球時三振和好球會累積氣勢，集滿後按 V 投**必殺球**。每天有三個**任務**，加上長期**成就**，換到的球探幣可以找新球員卡，或在「我的球隊」替球員**特訓**。
 
 球打到打者身體是觸身球，打者保送上一壘，滿壘時擠回一分；如果打者有揮棒，或球在好球帶內，就只算好球。兩種情況都是死球，沒被迫進壘的盜壘跑者要回原壘。電腦投手偶爾會失控投到你身上（大約每 300 球一次），站得越靠近本壘板越容易被打到；你投球時內角瞄得太裡面也會打到人。
@@ -132,6 +134,8 @@ scripts/sim/       比賽邏輯，不依賴場景
 scripts/cards/     球員卡，不依賴場景
   card_data.gd       卡片、聯盟、特殊能力的資料
   card_rules.gd      cost、等級、能力換算成比賽倍率、球隊加成
+  growth.gd          球員養成：修煉點與潛力、調子、覺醒的第二能力、羈絆的深度
+  bond_data.gd       球員羈絆的資料
   roster.gd          玩家的收藏與陣容、自動編隊、賽後選卡、存檔
 scripts/modes/     特殊模式，不依賴場景
   session.gd         一場特殊比賽的介面：怎麼開局、加哪些倍率、什麼時候算結束（main.gd 只認這個）
@@ -145,7 +149,13 @@ scripts/modes/     特殊模式，不依賴場景
   special_pitch.gd   氣勢與必殺球
   career.gd          每日任務、成就、球探幣
   progress.gd        星星等進度的存檔
+scripts/dojo/      修煉場
+  dojo.gd            小遊戲資料、境界與修為、每日加倍、結算（不依賴場景）
+  drill.gd           小遊戲的共用部分：計時、連擊、飄字、輸入；加新的小遊戲就繼承它
+  drill_*.gd         劈柴、打坐、飛奔、夾蒼蠅、手裏劍、渡劫
+  dojo_art.gd        山水、小人等圖；dojo_sfx.gd 是音效
 scripts/game/      遊戲層
+  dojo_screen.gd     修煉場的頁面：挑弟子、玩、結果
   main.gd            狀態機（等待 → 投球動作 → 飛行 → 擊出 → 結果 → 重播）、鏡頭、輸入、AI 打者與投手
   batting_assist.gd  打擊方式、時機圈的時間點、自動校正
   batting_coach.gd   打擊練習的球速等級與建議
@@ -154,6 +164,7 @@ scripts/game/      遊戲層
   camera_rig.gd      鏡頭的平滑移動與追球（轉速有上限，不會亂轉）
   squad.gd           兩隊 26 名球員的擺位與動作播放
   team_screen.gd     組隊畫面與賽後選卡
+  growth_screen.gd   球員養成頁、賽後成長報告
   card_view.gd       畫一張球員卡
   portraits.gd       在幕後替每張卡的 3D 球員拍一張背面照，拍好就留著用
   overlay_screen.gd  全螢幕頁面的共用元件
@@ -182,9 +193,11 @@ scripts/game/      遊戲層
 tests/test_physics.gd    物理測試
 tests/test_play_sim.gd   守備與跑壘測試
 tests/test_cards.gd      球員卡與組隊規則測試
+tests/test_growth.gd     球員養成測試
 tests/test_camera.gd     追球鏡頭測試
 tests/test_poses.gd      球員動作測試
 tests/test_modes.gd      特殊模式的規則測試
+tests/test_dojo.gd       修煉場的規則，並用機器人把每個小遊戲玩過一輪
 tests/test_batting.gd    打擊輔助測試
 ```
 
@@ -194,6 +207,7 @@ tests/test_batting.gd    打擊輔助測試
 godot --headless --path godot -s res://tests/test_physics.gd
 godot --headless --path godot -s res://tests/test_play_sim.gd
 godot --headless --path godot -s res://tests/test_cards.gd
+godot --headless --path godot -s res://tests/test_growth.gd
 godot --headless --path godot -s res://tests/test_camera.gd
 godot --headless --path godot -s res://tests/test_poses.gd
 godot --headless --path godot -s res://tests/test_modes.gd

@@ -2,6 +2,7 @@ extends Button
 ## 一張球員卡（也用來畫空的守備位置）。所有尺寸以 BASE 為準，依實際大小縮放。
 
 const CardRules := preload("res://scripts/cards/card_rules.gd")
+const Roster := preload("res://scripts/cards/roster.gd")
 const Portraits := preload("res://scripts/game/portraits.gd")
 const BASE := Vector2(120, 156)
 
@@ -10,6 +11,8 @@ var slot := ""             # 放在哪個守備位置；空字串 = 卡片清單
 var selected := false
 var locked := false        # 還沒收藏到
 var level := 0             # 特訓等級
+var mood := 0              # 調子，-2 到 2
+var awake := false         # 已經覺醒
 var in_team := false       # 清單裡已經在陣容中的卡
 var _clock := 0.0
 
@@ -23,6 +26,16 @@ func _init(p_card := {}, p_size := BASE) -> void:
 	for st: String in ["normal", "hover", "pressed", "focus", "disabled"]:
 		add_theme_stylebox_override(st, StyleBoxEmpty.new())
 	set_process(not card.is_empty() and CardRules.rarity_of(card) == "SSR")
+
+
+## 帶入這張卡的養成狀態。
+func show_growth(roster: Roster) -> void:
+	if card.is_empty():
+		return
+	level = roster.level(card["id"])
+	mood = roster.growth.mood(card["id"])
+	awake = roster.growth.awake.has(card["id"])
+	queue_redraw()
 
 
 func _process(delta: float) -> void:
@@ -93,6 +106,17 @@ func _draw() -> void:
 	_text(Vector2(size.x - 48 * k, 22 * k), rarity, 41 * k, 18 * k, tint.lightened(0.45), HORIZONTAL_ALIGNMENT_RIGHT)
 	if level > 0:
 		_text(Vector2(6 * k, 50 * k), "Lv%d" % level, 30 * k, 14 * k, Color("fde047"), HORIZONTAL_ALIGNMENT_LEFT)
+	if mood != 0:              # 調子：箭頭越陡越好（或越差）
+		var at := Vector2(16, 70 if level > 0 else 50) * k
+		var tip := Vector2.from_angle(-PI * 0.25 * mood) * 9.0 * k
+		var mc: Color = Roster.Growth.MOOD_COLORS[mood + 2]
+		draw_circle(at, 12 * k, Color(0.02, 0.04, 0.08, 0.85))
+		draw_line(at - tip, at + tip * 0.4, mc, 4 * k, true)
+		draw_colored_polygon(PackedVector2Array([at + tip, at + tip.rotated(PI * 0.72) * 0.75, at + tip.rotated(-PI * 0.72) * 0.75]), mc)
+	if awake:
+		_box(Rect2(2 * k, 2 * k, size.x - 4 * k, size.y - 4 * k), Color.TRANSPARENT, 9 * k, Color("fde047"), 2 * k)
+		_box(Rect2(size.x - 44 * k, 88 * k, 38 * k, 18 * k), Color("b45309"), 4 * k)
+		_text(Vector2(size.x - 44 * k, 102 * k), "覺醒", 38 * k, 13 * k, Color("fef3c7"))
 	if in_team:
 		_box(Rect2(size.x - 44 * k, 28 * k, 38 * k, 18 * k), Color("16a34a"), 4 * k)
 		_text(Vector2(size.x - 44 * k, 42 * k), "上場", 38 * k, 13 * k, Color.WHITE)

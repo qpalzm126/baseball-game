@@ -1012,7 +1012,7 @@ func show_bullpen(items: Array) -> void:
 		for i in 5:
 			grades.append("%s %s" % [CardRules.Data.PIT_STATS[i], CardRules.grade(st[i])])
 		b.text = "%s　%s　%s\n%s" % [card["name"], "右投" if int(card["hand"]) > 0 else "左投",
-			CardRules.Data.TRAITS[card["trait"]]["name"] if card.has("trait") else "", "　".join(grades)]
+			"、".join(item["traits"].map(func(t: String) -> String: return CardRules.Data.TRAITS[t]["name"])), "　".join(grades)]
 		b.pressed.connect(func() -> void: reliever_chosen.emit(int(item["index"])))
 		_bullpen_box.add_child(b)
 	var cancel := Button.new()

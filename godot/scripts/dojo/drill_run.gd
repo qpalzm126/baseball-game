@@ -110,8 +110,9 @@ func _step(dt: float) -> void:
 
 
 func _bump(text: String) -> void:
-	miss(Vector2(hero_x(), ground() - alt - 110), text + " -12", 9)
-	points = maxf(0.0, points - 12.0)
+	var cost := 12 + level * 4
+	miss(Vector2(hero_x(), ground() - alt - 110), "%s -%d" % [text, cost], 9)
+	points = maxf(0.0, points - cost)
 	stun = 0.75
 	safe = 1.5
 	cue.emit("thud", 1.0)

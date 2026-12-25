@@ -4,6 +4,7 @@ extends CanvasLayer
 
 signal opened
 signal closed
+signal growth_requested(id: String)     # 打開這位球員的養成頁
 
 const Roster := preload("res://scripts/cards/roster.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
@@ -19,7 +20,7 @@ const ACCENT := Color("f59e0b")
 const DIM := Color(0.72, 0.78, 0.87)
 const BAD := Color("f87171")
 const GOOD := Color("4ade80")
-const TABS := {"field": "守備陣容", "order": "打序", "combo": "球隊加成"}
+const TABS := {"field": "守備陣容", "order": "打序", "combo": "球隊加成", "bond": "羈絆"}
 ## 各守備位置在球場圖上的位置（卡片中心，佔寬高的比例）。
 const SPOTS := {"LF": Vector2(0.14, 0.17), "CF": Vector2(0.5, 0.15), "RF": Vector2(0.86, 0.17), "SS": Vector2(0.33, 0.44), "2B": Vector2(0.67, 0.44),
 	"3B": Vector2(0.11, 0.56), "1B": Vector2(0.89, 0.56), "C": Vector2(0.5, 0.82), "DH": Vector2(0.86, 0.87)}
@@ -122,6 +123,17 @@ func open(message := "") -> void:
 func show_card(id: String) -> void:
 	_card = id
 	_picking = true
+	_rebuild()
+
+
+## 養成頁改了資料之後重畫。
+func refresh() -> void:
+	if visible:
+		_rebuild()
+
+
+func show_tab(tab: String) -> void:
+	_tab = tab
 	_rebuild()
 
 
@@ -311,6 +323,8 @@ func _build_team() -> Control:
 	var tabs := _hbox(8)
 	for t: String in TABS:
 		var text: String = TABS[t]
+		if t == "bond":
+			text += " %d" % roster.growth.bond_list(roster.slots).filter(func(b: Dictionary) -> bool: return b["on"]).size()
 		if t == "combo":
 			text += " %d" % CardRules.combos(roster.slots).filter(func(c: Dictionary) -> bool: return c["on"]).size()
 		var b := _button(text, func() -> void:
@@ -326,13 +340,15 @@ func _build_team() -> Control:
 			_build_order(col)
 		"combo":
 			_build_combos(col)
+		"bond":
+			_build_bonds(col)
 	return col
 
 
 func _slot_view(slot: String, card_size: Vector2) -> CardView:
 	var v := CardView.new(CardRules.card(roster.slots[slot]), card_size)
 	v.slot = slot
-	v.level = roster.level(roster.slots[slot])
+	v.show_growth(roster)
 	v.name = "Slot" + slot
 	v.selected = _slot == slot
 	v.locked = roster.slots[slot] != "" and not roster.usable(roster.slots[slot])
@@ -439,6 +455,60 @@ func _build_combos(col: VBoxContainer) -> void:
 		list.add_child(panel)
 
 
+## 羈絆：生效的排前面，再來是湊得最齊的。
+func _build_bonds(col: VBoxContainer) -> void:
+	col.add_child(_label("特定的人排在一起，彼此都會變強；一起出賽越多場，羈絆越深。", 17, DIM, true))
+	var scroll := _scroller("Bonds")
+	col.add_child(scroll)
+	var list := _vbox(6)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var bonds := roster.growth.bond_list(roster.slots)
+	var rank := func(b: Dictionary) -> float: return (10.0 if b["on"] else 0.0) + float(b["have"].size()) / float(b["need"])
+	bonds.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return rank.call(a) > rank.call(b))
+	for b: Dictionary in bonds:
+		var on: bool = b["on"]
+		var panel := PanelContainer.new()
+		panel.add_theme_stylebox_override("panel", _flat(Color(GOOD, 0.2) if on else Color(1, 1, 1, 0.05), 8, 14))
+		var info := _vbox(2)
+		panel.add_child(info)
+		var head := _hbox()
+		var name := _label("%s　%s" % [b["bond"]["name"], "♥".repeat(b["level"]) if on or b["games"] > 0 else ""], 20, GOOD if on else Color.WHITE)
+		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(name)
+		head.add_child(_label("%d / %d" % [b["have"].size(), b["need"]], 20, GOOD if on else DIM))
+		info.add_child(head)
+		info.add_child(_label("「%s」" % b["bond"]["story"], 15, Color(1, 1, 1, 0.6), true))
+		var who := HFlowContainer.new()
+		who.add_theme_constant_override("h_separation", 6)
+		who.add_theme_constant_override("v_separation", 6)
+		for id: String in b["bond"]["members"]:
+			var here: bool = id in b["have"]
+			var chip := _button(("✓ " if here else "") + CardRules.card(id)["name"], func() -> void:
+				_slot = ""
+				_picking = true
+				_card = id
+				_flipped = false
+				_rebuild(), false, 16)
+			chip.custom_minimum_size = Vector2(0, 38)
+			chip.add_theme_color_override("font_color", GOOD if here else (Color.WHITE if roster.usable(id) else Color(1, 1, 1, 0.4)))
+			who.add_child(chip)
+		info.add_child(who)
+		var more := "　一起出賽 %d / %d 場升級" % [b["games"], b["next"]] if b["next"] > 0 else "　羈絆滿級"
+		info.add_child(_label(bond_effect(b["bond"], b["bonus"]) + more, 15, DIM, true))
+		list.add_child(panel)
+
+
+## 羈絆的效果說明，例如「力量、接觸 +3」。
+static func bond_effect(bond: Dictionary, bonus: int) -> String:
+	var names := []
+	for k: Array in [["bat", CardRules.Data.BAT_STATS], ["pit", CardRules.Data.PIT_STATS]]:
+		for i in 5:
+			if bond[k[0]][i]:
+				names.append(k[1][i])
+	return "%s +%d" % ["、".join(names), bonus]
+
+
 # ---------------------------------------------------------------- 卡片清單與詳細資料
 
 func _build_pool() -> Control:
@@ -474,7 +544,7 @@ func _build_pool() -> Control:
 		v.name = "Card_" + str(c["id"])
 		v.selected = c["id"] == _card
 		v.locked = not roster.usable(c["id"])
-		v.level = roster.level(c["id"])
+		v.show_growth(roster)
 		v.in_team = not roster.slots_of(c["id"]).is_empty()
 		v.pressed.connect(func() -> void:
 			_card = c["id"]
@@ -550,26 +620,17 @@ func _build_detail() -> Control:
 	row.add_child(_radar(c, Vector2(230, 200) if _portrait else Vector2(280, 220), CardRules.card(roster.slots.get(_slot, ""))))
 	col.add_child(_actions(c))
 	if roster.usable(_card):
-		col.add_child(_training(c))
+		col.add_child(_growth_button(c))
 	return panel
 
 
-## 特訓：花球探幣讓這位球員五項能力一起變強。
-func _training(c: Dictionary) -> Button:
+## 打開養成頁：特訓、修煉、調子、覺醒都在那裡。
+func _growth_button(c: Dictionary) -> Button:
 	var id: String = c["id"]
-	var lv := roster.level(id)
-	if lv >= Roster.TRAIN_COSTS.size():
-		var full := _button("特訓滿級 Lv %d" % lv, func() -> void: pass, false, 17)
-		full.disabled = true
-		return full
-	var cost: int = Roster.TRAIN_COSTS[lv]
-	var b := _button("特訓 Lv %d → %d　全能力 +%d　%d 幣（有 %d）" % [lv, lv + 1, Roster.TRAIN_POINTS, cost, career.coins()], func() -> void:
-		if career.pay(cost) and roster.train(id):
-			_changed()
-			_message = "%s 特訓完成，升到 Lv %d！" % [c["name"], lv + 1]
-			_rebuild(), false, 17)
-	b.name = "Train"
-	b.disabled = career.coins() < cost
+	var ready := roster.growth.can_awake(id)
+	var b := _button("可以覺醒了！　進入養成" if ready else "養成　特訓 Lv %d　%s" % [roster.level(id), Roster.Growth.MOODS[roster.growth.mood(id) + 2]],
+		func() -> void: growth_requested.emit(id), ready, 17)
+	b.name = "Growth"
 	return b
 
 
@@ -587,8 +648,8 @@ func _info(c: Dictionary) -> VBoxContainer:
 		lines.append("、".join(c["pitches"].map(func(k: String) -> String: return PitchLibrary.PITCHES[k]["name"])))
 	for l in lines:
 		info.add_child(_label(l, 16, DIM, true))
-	if c.has("trait"):
-		var t: Dictionary = CardRules.Data.TRAITS[c["trait"]]
+	for id: String in roster.growth.traits(c["id"]):
+		var t: Dictionary = CardRules.Data.TRAITS[id]
 		info.add_child(_label("★ %s：%s" % [t["name"], t["desc"]], 16, ACCENT.lightened(0.3), true))
 	info.add_child(_label("「%s」" % c["note"], 15, Color(1, 1, 1, 0.6), true))
 	return info
