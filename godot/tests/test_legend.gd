@@ -15,6 +15,7 @@ func _init() -> void:
 	_test_balance()
 	_test_save()
 	_test_card()
+	_test_teach()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -167,3 +168,20 @@ func _test_card() -> void:
 	expect(not Rules.all_cards().any(func(x: Dictionary) -> bool: return x["id"] == "my_1"), "退休的不在清單裡")
 	Rules.set_custom([])
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## 兩位學長同一週都到了會教的程度：先教一個，下次一起練再教另一個。
+func _test_teach() -> void:
+	print("學長傳授")
+	var l := Legend.new()
+	var who := Rules.Data.CARDS.filter(func(c: Dictionary) -> bool: return c.has("bat") and Legend._fits_trait(c.get("trait", "")))
+	var a: Dictionary = who[0]
+	var b: Dictionary = who.filter(func(c: Dictionary) -> bool: return c["trait"] != a["trait"])[0]
+	l.start(_def("bat", "market"), [a["id"], b["id"], "peng"])
+	for i in 2:
+		l.run["friends"] = {a["id"]: Legend.TEACH_AT - 1 + i, b["id"]: Legend.TEACH_AT - 1 + i}
+		l.run["where"] = {a["id"]: 0, b["id"]: 0}
+		l.run["energy"] = 100
+		l.run["phase"] = "week"
+		l.train(0)
+	expect(a["trait"] in l.run["traits"] and b["trait"] in l.run["traits"], "兩位都有教到")
