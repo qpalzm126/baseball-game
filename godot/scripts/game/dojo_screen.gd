@@ -4,10 +4,11 @@ extends "res://scripts/game/overlay_screen.gd"
 const Dojo := preload("res://scripts/dojo/dojo.gd")
 const DojoSfx := preload("res://scripts/dojo/dojo_sfx.gd")
 const Drill := preload("res://scripts/dojo/drill.gd")
+const Fishing := preload("res://scripts/dojo/drill_fishing.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const Rules := Dojo.Roster.Rules
 
-enum Page { HOME, PICK, PLAY, RESULT, SKILLS }
+enum Page { HOME, PICK, PLAY, RESULT, SKILLS, POND }
 
 var dojo: Dojo
 var sound: DojoSfx
@@ -19,6 +20,8 @@ var _level := 0
 var _trial := false            # 正在玩師父的考驗
 var _last := {}                # 上一次的結算
 var _strip_x := 0
+var _fish_y := 0
+var _message := ""             # 靈池頁剛做了什麼
 var _strip: ScrollContainer
 
 
@@ -59,7 +62,7 @@ func _back() -> void:
 		Page.HOME:
 			close()
 		Page.PLAY:
-			_go(Page.HOME if _game["id"] == "tribulation" else Page.PICK)
+			_go({"tribulation": Page.HOME, "fishing": Page.POND}.get(_game["id"], Page.PICK))
 		_:
 			_go(Page.HOME)
 
@@ -86,6 +89,8 @@ func _build(page: VBoxContainer) -> void:
 			_build_result(page)
 		Page.SKILLS:
 			_build_skills(page)
+		Page.POND:
+			_build_pond(page)
 
 
 func _header(page: VBoxContainer, title: String, back: String) -> void:
@@ -126,6 +131,7 @@ func _build_home(page: VBoxContainer) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
 	list.add_child(_trial_tile())
+	list.add_child(_pond_tile())
 	var grid := GridContainer.new()
 	grid.columns = 1 if _portrait else 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -206,6 +212,121 @@ func _realm_panel() -> Control:
 	return panel(v, Color(1, 1, 1, 0.06), 14, Color("fde047") if dojo.ready_to_break() else Color.TRANSPARENT)
 
 
+# ---------------------------------------------------------------- 靈池
+
+func _pond_tile() -> Control:
+	var t := tile(func() -> void:
+		_message = ""
+		_strip_x = 0
+		_go(Page.POND), Color(Dojo.FISHING["color"].darkened(0.35), 0.9), Dojo.FISHING["color"])
+	(t[0] as Button).name = "Pond"
+	t[1].add_child(label("靈池釣魚", 25))
+	t[1].add_child(label("圖鑑 %d / %d　魚簍值 %d 幣" % [dojo.pond.kinds(), Dojo.Pond.FISH.size(), dojo.pond.basket_value()], 17, GOOD))
+	t[1].add_child(label("放鬆一下。魚可以賣，也可以煮湯讓球員調子變好。", 16, Color(1, 1, 1, 0.8), true))
+	return t[0]
+
+
+func _build_pond(page: VBoxContainer) -> void:
+	var pond := dojo.pond
+	_header(page, "靈池", "修煉場")
+	var go := button("▶  去釣魚（四竿）", func() -> void: _play(Dojo.FISHING), true, 24)
+	go.name = "Fish"
+	page.add_child(go)
+	var growth := dojo.roster.growth
+	var mood: int = growth.mood(_who[0])
+	page.add_child(label("魚湯給誰喝？　%s：%s" % [Rules.card(_who[0])["name"], growth.MOODS[mood + 2]], 19, growth.MOOD_COLORS[mood + 2].lightened(0.2), true))
+	_add_strip(page)
+	var next := Dojo.Pond.ALBUM.filter(func(a: Array) -> bool: return pond.kinds() < a[0])
+	var goal := "，集滿 %d 種送 %d 幣" % next[0] if not next.is_empty() else "，全部集滿！"
+	page.add_child(label(_message if _message != "" else "圖鑑 %d / %d%s" % [pond.kinds(), Dojo.Pond.FISH.size(), goal], 17, GOOD if _message != "" else DIM, true))
+	var scroll := scroller()
+	page.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 1 if _portrait else 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 8)
+	scroll.add_child(grid)
+	for f: Dictionary in Dojo.Pond.FISH:
+		grid.add_child(_fish_row(f))
+	var y := _fish_y
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(scroll):
+		scroll.scroll_vertical = y
+		scroll.get_v_scroll_bar().value_changed.connect(func(v: float) -> void: _fish_y = int(v))
+
+
+func _fish_row(f: Dictionary) -> Control:
+	var pond := dojo.pond
+	var id: String = f["id"]
+	var known := pond.best(id) > 0
+	var n := pond.count(id)
+	var rank: Dictionary = Dojo.Pond.RANKS[f["rank"]]
+	var row := hbox(10)
+	var pic := Control.new()
+	pic.custom_minimum_size = Vector2(92, 62)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.draw.connect(func() -> void: Fishing.paint_fish(pic, pic.size * 0.5, 0.8, f, known))
+	row.add_child(pic)
+	var v := vbox(0)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(label((f["name"] if known else "？？？") + ("　×%d" % n if n > 0 else ""), 20, rank["color"].lightened(0.2)))
+	v.add_child(label("%s・%s%s" % [Dojo.Pond.SPOTS[f["spot"]], rank["name"], "・最大 %d 公分" % pond.best(id) if known else ""], 15, DIM))
+	if known:
+		v.add_child(label(f["note"], 15, Color(1, 1, 1, 0.75), true))
+	row.add_child(v)
+	if n > 0:
+		if pond.can_cook(id):
+			var soup := button("煮湯", func() -> void:
+				var who: String = Rules.card(_who[0])["name"]
+				_strip_x = _strip.scroll_horizontal
+				_message = "%s喝了%s湯，調子變好了！" % [who, f["name"]] if pond.cook(id, _who[0]) else "%s已經絕好調，喝不下了" % who
+				sound.play("splash", 1.2)
+				rebuild(), false, 17)
+			soup.name = "Cook_" + id
+			row.add_child(soup)
+		var sell := button("賣 %d 幣" % (n * Dojo.Pond.price(f)), func() -> void:
+			_strip_x = _strip.scroll_horizontal
+			_message = "賣掉%s，拿到 %d 球探幣" % [f["name"], pond.sell(id)]
+			sound.play("pluck", 1.3)
+			rebuild(), false, 17)
+		sell.name = "Sell_" + id
+		row.add_child(sell)
+	var p := panel(row, Color(1, 1, 1, 0.07 if known else 0.03), 10)
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	return p
+
+
+func _fishing_result(col: VBoxContainer, o: Dictionary) -> void:
+	var fish: Array = _last["fish"]
+	col.add_child(label("今天的漁獲", 30, ACCENT.lightened(0.2), false, true))
+	if fish.is_empty():
+		col.add_child(label("一條都沒有。師父說這叫「放生」。", 20, DIM, true, true))
+	for c: Dictionary in fish:
+		var f := Dojo.Pond.fish(c["id"])
+		var tag: String = "　新品種！" if c["id"] in o["new"] else ("　新紀錄！" if c["id"] in o["records"] else "")
+		var row := hbox(12)
+		var pic := Control.new()
+		pic.custom_minimum_size = Vector2(100, 62)
+		pic.draw.connect(func() -> void: Fishing.paint_fish(pic, pic.size * 0.5, 0.85, f))
+		row.add_child(pic)
+		var v := vbox(0)
+		v.add_child(label(f["name"] + tag, 22, Dojo.Pond.RANKS[f["rank"]]["color"].lightened(0.2)))
+		v.add_child(label("%d 公分　%s" % [c["size"], f["note"]], 16, DIM))
+		row.add_child(v)
+		col.add_child(panel(row, Color(1, 1, 1, 0.07), 10))
+	if not fish.is_empty():
+		col.add_child(label("修為 +%d%s" % [o["power"], "　圖鑑獎勵 +%d 幣" % o["coins"] if o["coins"] > 0 else ""], 19, ACCENT.lightened(0.25), true, true))
+	var again := button("▶  再釣四竿", func() -> void: _play(Dojo.FISHING), true, 22)
+	again.name = "Again"
+	col.add_child(again)
+	col.add_child(button("回靈池看魚簍", func() -> void:
+		_message = ""
+		_go(Page.POND)))
+
+
 # ---------------------------------------------------------------- 功法
 
 func _build_skills(page: VBoxContainer) -> void:
@@ -240,6 +361,13 @@ func _build_pick(page: VBoxContainer) -> void:
 	if _trial:
 		page.add_child(label("考驗「%s」：%s" % [dojo.trial()["twist"]["name"], dojo.trial()["twist"]["text"]], 18, Color("fde047"), true))
 	page.add_child(label("誰要修煉？", 22, ACCENT))
+	_add_strip(page)
+	page.add_child(_stat_panel())
+	_build_levels(page)
+
+
+## 橫向捲動的球員卡，點了就換人。
+func _add_strip(page: VBoxContainer) -> void:
 	_strip = ScrollContainer.new()
 	_strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_strip.custom_minimum_size = Vector2(0, 178)
@@ -257,7 +385,15 @@ func _build_pick(page: VBoxContainer) -> void:
 			dojo.remember(who)
 			rebuild())
 		cards.add_child(c)
-	page.add_child(_stat_panel())
+	var strip := _strip
+	var x := _strip_x
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(strip):
+		strip.scroll_horizontal = x
+
+
+func _build_levels(page: VBoxContainer) -> void:
 	var row := hbox(10)
 	row.visible = not _trial      # 考驗固定用入門難度
 	for i in Dojo.LEVELS.size():
@@ -276,12 +412,6 @@ func _build_pick(page: VBoxContainer) -> void:
 	go.name = "Go"
 	go.custom_minimum_size.y = 64
 	page.add_child(go)
-	var strip := _strip
-	var x := _strip_x
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if is_instance_valid(strip):
-		strip.scroll_horizontal = x
 
 
 ## 這位弟子這一項能力現在多少、離下一點還差多少。
@@ -318,7 +448,7 @@ func _play(game: Dictionary) -> void:
 		c.queue_free()
 	drill = (load(game["script"]) as GDScript).new()
 	drill.level = dojo.realm() if game["id"] == "tribulation" else _level
-	drill.twist = dojo.trial()["twist"]["id"] if _trial and game["id"] != "tribulation" else ""
+	drill.twist = dojo.trial()["twist"]["id"] if _trial and game in Dojo.DRILLS else ""
 	drill.rng.randomize()
 	drill.cue.connect(sound.play)
 	drill.finished.connect(_finish)
@@ -337,6 +467,8 @@ func _finish(r: Dictionary) -> void:
 	if _game["id"] == "tribulation":
 		_last["outcome"] = dojo.finish_tribulation(r["passed"])
 		sound.play("gong", 1.2 if r["passed"] else 0.6)
+	elif _game["id"] == "fishing":
+		_last["outcome"] = dojo.finish_fishing(r["fish"])
 	else:
 		_last["outcome"] = dojo.finish(_game, _level, _who[0], _who[1], r["score"])
 		if _trial:
@@ -353,6 +485,9 @@ func _build_result(page: VBoxContainer) -> void:
 	var o: Dictionary = _last["outcome"]
 	if _game["id"] == "tribulation":
 		_tribulation_result(col, o)
+		return
+	if _game["id"] == "fishing":
+		_fishing_result(col, o)
 		return
 	var grade: String = o["grade"]
 	col.add_child(label(_game["name"], 24, DIM, false, true))

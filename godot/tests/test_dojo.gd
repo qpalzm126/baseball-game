@@ -20,6 +20,8 @@ func _init() -> void:
 	await process_frame
 	_test_data()
 	_test_rules()
+	_test_pond()
+	_test_fishing()
 	_test_sounds()
 	for portrait: bool in [true, false]:
 		_test_drills(Vector2(540, 960) if portrait else Vector2(1600, 900))
@@ -47,7 +49,7 @@ func _test_data() -> void:
 		var got := Dojo.DRILLS.map(func(d: Dictionary) -> int: return d[key]).filter(func(i: int) -> bool: return i >= 0)
 		got.sort()
 		expect(got == [0, 1, 2, 3, 4], "每一項 %s 能力都剛好有一個專門的小遊戲" % key)
-	for d: Dictionary in Dojo.DRILLS + [Dojo.TRIBULATION]:
+	for d: Dictionary in Dojo.DRILLS + [Dojo.TRIBULATION, Dojo.FISHING]:
 		expect(load(d["script"]) != null and Dojo.find(d["id"]) == d, "%s 載得到" % d["name"])
 
 
@@ -124,6 +126,81 @@ func _test_rules() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEAM_PATH))
 
 
+func _test_pond() -> void:
+	print("pond")
+	var had := FileAccess.file_exists(TEAM_PATH)
+	var backup := FileAccess.get_file_as_bytes(TEAM_PATH) if had else PackedByteArray()
+	var p := Progress.new()
+	p.path = "user://test_pond.cfg"
+	var career := Career.new(p)
+	var roster := Roster.new()
+	var dojo := Dojo.new(p, career, roster)
+	var pond := dojo.pond
+	expect(Dojo.Pond.ALBUM[-1][0] == Dojo.Pond.FISH.size(), "最後一個圖鑑獎勵是全部集滿")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	for spot in 3:
+		var seen := {}
+		var rare := 0
+		var fits := true
+		for _i in 3000:
+			var c := Dojo.Pond.draw(spot, 0.0, rng)
+			var f := Dojo.Pond.fish(c["id"])
+			seen[c["id"]] = true
+			rare += int(f["rank"] >= 2)
+			fits = fits and f["spot"] == spot and c["size"] >= f["size"][0] and c["size"] <= f["size"][1]
+		var all := Dojo.Pond.FISH.filter(func(f: Dictionary) -> bool: return f["spot"] == spot).size()
+		expect(seen.size() == all and fits and rare > 60 and rare < 900, "%s：%d 種都釣得到，珍奇以上 %.1f%%" % [Dojo.Pond.SPOTS[spot], all, rare / 30.0])
+	var o := dojo.finish_fishing([{"id": "bunt", "size": 9}, {"id": "bunt", "size": 12}, {"id": "homer", "size": 50}])
+	expect(o["new"] == ["bunt", "homer"] and o["records"].is_empty() and o["power"] == 12, "新品種只算一次，釣魚加修為")
+	expect(career.coins() == 30 and pond.count("bunt") == 2 and pond.best("bunt") == 12, "新品種獎勵、魚簍、最大尺寸")
+	expect(dojo.finish_fishing([{"id": "bunt", "size": 14}])["records"] == ["bunt"], "破紀錄")
+	expect(career.total("fish") == 4, "計入任務統計")
+	expect(pond.sell("bunt") == 18 and pond.count("bunt") == 0 and pond.sell("bunt") == 0, "賣掉整種魚，不能重複賣")
+	pond.keep([{"id": "bunt", "size": 7}])
+	expect(not pond.cook("bunt", "peng") and pond.count("bunt") == 1, "普通魚不能煮湯")
+	expect(pond.cook("homer", "peng") and roster.growth.mood("peng") == 1 and pond.count("homer") == 0, "煮湯讓調子升一級")
+	pond.keep([{"id": "homer", "size": 41}])
+	roster.growth.set_mood("peng", 2)
+	expect(not pond.cook("homer", "peng") and pond.count("homer") == 1, "已經絕好調就不浪費魚")
+	var before := career.coins()
+	pond.keep(["walk", "curve", "foul"].map(func(id: String) -> Dictionary: return {"id": id, "size": 20}))
+	expect(pond.kinds() == 5 and career.coins() == before + 45 + 80, "集滿五種送獎勵")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_pond.cfg"))
+	if had:
+		FileAccess.open(TEAM_PATH, FileAccess.WRITE).store_buffer(backup)
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEAM_PATH))
+
+
+func _test_fishing() -> void:
+	print("fishing")
+	for view: Vector2 in [Vector2(540, 960), Vector2(1600, 900)]:
+		var got := {}
+		for skill: String in ["mash", "hold", "ok", "good"]:
+			got[skill] = 0
+			for s in 10:
+				got[skill] += _run(Dojo.FISHING, 0, view, skill, s + 1).get("fish", []).size()
+		expect(got["mash"] <= 6 and got["hold"] <= 6 and got["good"] >= 34 and got["ok"] > got["mash"] and got["ok"] < got["good"], "40 竿釣到幾條 %s" % got)
+
+
+func _bot_fishing(g: Drill, bot: RandomNumberGenerator, mem: Dictionary, skill: float) -> void:
+	match g.step:
+		g.Step.AIM:
+			if g.clock > 0.3 + (int(mem.get("n", 0)) % 3) * 0.4:
+				mem["n"] = int(mem.get("n", 0)) + 1
+				g.touch(Vector2.ZERO, true)
+				g.touch(Vector2.ZERO, false)
+				mem["react"] = bot.randf_range(0.25, lerpf(0.95, 0.5, skill))
+		g.Step.BITE:
+			if g.clock > mem["react"]:
+				g.touch(Vector2.ZERO, true)
+		g.Step.FIGHT:
+			if mem["wait"] <= 0.0:
+				mem["wait"] = lerpf(0.45, 0.12, skill)
+				g.touch(Vector2.ZERO, g.dash <= 0.0 and g.strain < 0.75)
+
+
 func _test_sounds() -> void:
 	print("sounds")
 	for n: String in DojoSfx.VOLUME:
@@ -185,12 +262,16 @@ func _run(d: Dictionary, level: int, view: Vector2, skill: String, p_seed: int, 
 	bot.seed = p_seed * 77
 	var mem := {"wait": 0.0}
 	var steps := 0
-	while out.is_empty() and steps < 6000:
+	while out.is_empty() and steps < 16000:
 		steps += 1
 		g.advance(DT)
 		if g.running():
 			mem["wait"] -= DT
-			if skill == "mash":
+			if skill == "hold":          # 一直按著不放
+				if d["id"] == "fishing" and g.step != g.Step.FIGHT and mem["wait"] <= 0.0 and g.step != g.Step.WAIT:
+					mem["wait"] = 0.2
+					g.touch(Vector2.ZERO, true)
+			elif skill == "mash":
 				if mem["wait"] <= 0.0:
 					mem["wait"] = 0.2
 					var at := Vector2(bot.randf_range(20, g.w - 20), bot.randf_range(80, g.h * 0.75))

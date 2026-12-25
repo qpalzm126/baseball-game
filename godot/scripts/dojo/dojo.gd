@@ -3,6 +3,7 @@ extends RefCounted
 
 const Progress := preload("res://scripts/modes/progress.gd")
 const Career := preload("res://scripts/modes/career.gd")
+const Pond := preload("res://scripts/dojo/pond.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
 ## bat／pit：練到的能力索引（BAT_STATS／PIT_STATS），-1 是這位球員目前最弱、還沒到上限的一項。
@@ -22,6 +23,9 @@ const DRILLS := [
 ]
 const TRIBULATION := {"id": "tribulation", "name": "渡劫", "color": Color("be123c"), "script": "res://scripts/dojo/drill_tribulation.gd",
 	"text": "左右拖動躲開天雷，撐到最後就突破境界。撿三團靈氣補一格護體真氣。"}
+
+const FISHING := {"id": "fishing", "name": "靈池釣魚", "color": Color("0369a1"), "script": "res://scripts/dojo/drill_fishing.gd",
+	"text": "拋竿、等浮標沉下去提竿，按住收線，魚衝刺時放開。"}
 
 ## 難度：修煉點倍率、要到哪個境界才開放。
 const LEVELS := [
@@ -71,19 +75,24 @@ const GRADES := [[0.9, "S"], [0.7, "A"], [0.45, "B"], [0.0, "C"]]
 var progress: Progress
 var career: Career
 var roster: Roster
+var pond: Pond
 
 
 func _init(p_progress: Progress, p_career: Career, p_roster: Roster) -> void:
 	progress = p_progress
 	career = p_career
 	roster = p_roster
+	pond = Pond.new(progress, career, roster)
 
 
 static func find(id: String) -> Dictionary:
 	for d: Dictionary in DRILLS:
 		if d["id"] == id:
 			return d
-	return TRIBULATION if id == "tribulation" else {}
+	for d: Dictionary in [TRIBULATION, FISHING]:
+		if d["id"] == id:
+			return d
+	return {}
 
 
 static func grade(score: float) -> String:
@@ -155,6 +164,7 @@ func finish(drill: Dictionary, level: int, id: String, key: String, score: float
 	progress.file.set_value("dojo_day", name, date)
 	if record:
 		progress.file.set_value("dojo_best", name, score)
+	career.add("drill")
 	career.earn(coins)       # 會一起存檔
 	roster.save()
 	return {"grade": grade(score), "record": record, "daily": daily, "coins": coins, "power": gain, "growth": growth, "stat": stat}
@@ -200,6 +210,15 @@ func finish_trial(score: float, date := Career.today()) -> Dictionary:
 	progress.file.set_value("dojo", "trial", date)
 	career.earn(TRIAL_COINS)
 	return {"passed": true, "coins": TRIAL_COINS, "power": gain}
+
+
+## 收竿：魚進魚簍、加修為。回傳 pond.keep() 的結果，多一個 "power"。
+func finish_fishing(caught: Array) -> Dictionary:
+	var gain := _gain_power(Pond.POWER_PER_FISH * caught.size())
+	career.add("fish", caught.size())
+	var out := pond.keep(caught)
+	out["power"] = gain
+	return out
 
 
 # ---------------------------------------------------------------- 功法

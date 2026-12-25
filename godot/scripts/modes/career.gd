@@ -4,7 +4,7 @@ extends RefCounted
 const Progress := preload("res://scripts/modes/progress.gd")
 
 ## 任務和成就用到的統計：
-## hits、hr、xbh、perfect、sb、runs、walks（打擊）；k、dp、special（投球守備）；win、games、stars、tour、derby、title（模式）。
+## hits、hr、xbh、perfect、sb、runs、walks（打擊）；k、dp、special（投球守備）；win、games、stars、tour、derby、title（模式）；drill、fish（修煉場）。
 const DAILY := [
 	{"stat": "hits", "need": 6, "text": "打出 6 支安打"},
 	{"stat": "hr", "need": 2, "text": "轟出 2 支全壘打"},
@@ -19,6 +19,8 @@ const DAILY := [
 	{"stat": "stars", "need": 3, "text": "在挑戰模式拿 3 顆新的星星"},
 	{"stat": "tour", "need": 2, "text": "在闖關模式打贏 2 關"},
 	{"stat": "derby", "need": 8, "text": "全壘打大賽累積 8 支全壘打"},
+	{"stat": "drill", "need": 3, "text": "在修煉場修煉 3 次"},
+	{"stat": "fish", "need": 3, "text": "在靈池釣到 3 條魚"},
 ]
 const DAILY_COUNT := 3
 const DAILY_REWARD := 80
@@ -38,6 +40,8 @@ const ACHIEVEMENTS := [
 	{"id": "clear", "stat": "clear", "name": "擊敗銀河", "text": "闖關模式通關", "tiers": [1, 5, 15]},
 	{"id": "title", "stat": "title", "name": "王朝", "text": "球季總冠軍", "tiers": [1, 3, 10]},
 	{"id": "grand", "stat": "grand", "name": "滿貫砲", "text": "打出滿貫全壘打", "tiers": [1, 5]},
+	{"id": "drill", "stat": "drill", "name": "勤修苦練", "text": "累積修煉次數", "tiers": [10, 50, 200]},
+	{"id": "fish", "stat": "fish", "name": "垂釣宗師", "text": "累積釣到的魚", "tiers": [10, 60, 200]},
 	{"id": "far", "stat": "far", "name": "消失在夜空", "text": "最遠的全壘打（英尺）", "tiers": [420, 460, 500]},
 ]
 const TIER_REWARD := [60, 150, 300, 600]
