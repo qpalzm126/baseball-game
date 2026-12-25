@@ -11,7 +11,7 @@ const STORY_CHANCE := 0.5
 ## 打完一場完整的比賽可以約一位球員出去，最多存幾次。
 const MAX_INVITES := 3
 ## 故事接到下一段之前，要隔幾場比賽。
-const CHAIN_WAIT := 1
+const CHAIN_WAIT := 3
 ## 最近幾個故事不重複。
 const RECENT := 10
 
@@ -136,15 +136,14 @@ func _leads(s: Dictionary, lead: String, team: Array) -> Array:
 	return ([lead] if lead != "" else team).filter(func(id: String) -> bool: return _suits_lead(s, id))
 
 
-## 會拿到紀念品的故事線只走一次：已經拿到，或後續還在等，就不再出現。
+## 會拿到紀念品的故事線只走一次，而且一次只走一條：已經拿到，或有後續還在等，就不出現。
 func _told(s: Dictionary) -> bool:
 	for o: Dictionary in s["options"]:
 		var fx: Dictionary = o.get("fx", {})
-		if fx.get("keep", "") in keepsakes:
+		if fx.has("keep") and (fx["keep"] in keepsakes or not pending.is_empty()):
 			return true
 		if fx.has("next"):
-			var next: String = fx["next"]
-			if pending.any(func(p: Dictionary) -> bool: return p["id"] == next) or _told(story_of(next)):
+			if _told(story_of(fx["next"])):
 				return true
 	return false
 
