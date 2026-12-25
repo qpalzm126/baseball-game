@@ -1697,7 +1697,7 @@ func _player_change_pitcher() -> void:
 	var items := []
 	for i in my_pitchers.size():
 		if not i in arms_used:
-			items.append({"index": i, "card": my_pitchers[i]["card"], "stats": my_pitchers[i]["stats"]})
+			items.append({"index": i, "card": my_pitchers[i]["card"], "stats": my_pitchers[i]["stats"], "traits": my_pitchers[i]["traits"]})
 	hud.show_bullpen(items)
 
 

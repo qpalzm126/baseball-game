@@ -45,7 +45,7 @@ func _process(delta: float) -> void:
 
 func _text(at: Vector2, text: String, width: float, font_size: float, color: Color, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
 	var font := get_theme_default_font()
-	var fs := int(font_size)
+	var fs := maxi(1, int(font_size))
 	while fs > 6 and font.get_string_size(text, align, -1, fs).x > width:
 		fs -= 1
 	draw_string(font, at, text, align, width, fs, color)
