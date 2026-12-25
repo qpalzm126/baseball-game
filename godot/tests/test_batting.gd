@@ -4,6 +4,7 @@ extends SceneTree
 const BattingAssist := preload("res://scripts/game/batting_assist.gd")
 const Extras := preload("res://scripts/game/batting_extras.gd")
 const Coach := preload("res://scripts/game/batting_coach.gd")
+const Tutorial := preload("res://scripts/game/batting_tutorial.gd")
 const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
 const BatModel := preload("res://scripts/physics/bat_model.gd")
 
@@ -22,6 +23,7 @@ func _init() -> void:
 	_test_guess()
 	_test_coach()
 	_test_heat()
+	_test_tutorial()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -152,3 +154,36 @@ func _test_heat() -> void:
 	expect(x.heat == Extras.HEAT_MAX and x.heat_power() > 1.05, "安打升溫，有上限")
 	x.warm(false)
 	expect(x.heat == Extras.HEAT_MAX - 1, "三振只降一級")
+
+
+func _test_tutorial() -> void:
+	print("\n[tutorial]")
+	var t := Tutorial.new()
+	var x := Extras.new()
+	expect(t.ready(x) and not t.can_swing(), "第一步只看，不能揮棒")
+	t.pitch_done(false, false)
+	expect(t.step == Tutorial.Step.SWING and t.can_swing(), "看完一球就換揮棒")
+	t.pitch_done(true, false)
+	expect(t.step == Tutorial.Step.SWING and t.hits == 0, "揮空就再來一次")
+	t.pitch_done(true, true)
+	t.pitch_done(true, true)
+	expect(t.step == Tutorial.Step.TAKE, "打到兩球過關")
+	expect(absf(t.pitch()["target"].x) > ZONE.x + 0.04, "選球那一球真的是壞球")
+	t.pitch_done(true, true)
+	expect(t.step == Tutorial.Step.TAKE, "追打壞球要重來")
+	t.pitch_done(false, false)
+	t.prepare(x)
+	expect(t.step == Tutorial.Step.FOCUS and x.focus == 1.0 and not t.ready(x), "專注：先集滿，等玩家按")
+	x.toggle_focus()
+	expect(t.ready(x), "按了專注才投")
+	t.pitch_done(true, false)
+	expect(t.step == Tutorial.Step.GUESS and not t.ready(x), "猜球：等玩家選變速球")
+	x.guess = Extras.Guess.CHANGE
+	expect(t.ready(x) and Extras.GROUPS[t.pitch()["key"]] == Extras.Guess.CHANGE, "猜變速球，投的就是變速球")
+	t.pitch_done(true, true)
+	expect(t.step == Tutorial.Step.DONE and not t.ready(x), "學會了就不再投")
+	for touch: bool in [true, false]:
+		for aims: bool in [true, false]:
+			for step in Tutorial.Step.values():
+				t.step = step
+				expect(t.text(touch, aims) != "", "每一步都有說明")

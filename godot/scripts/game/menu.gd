@@ -6,6 +6,7 @@ signal resume_requested
 signal restart_requested
 signal main_menu_requested
 signal team_requested
+signal tutorial_requested
 signal career_requested
 signal setting_changed(key: String, value: Variant)
 
@@ -47,6 +48,7 @@ var _reward_pending := false
 var _kicker: Label
 var _sub: Label
 var _help_text: Label
+var _tutorial_button: Button
 var _hint_rows: Array[Control] = []
 var _portrait := false
 var _touch := false
@@ -382,7 +384,12 @@ func _build_title_page() -> Control:
 	if _portrait:
 		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_help_text = help
-	_help_panel.add_child(help)
+	var help_col := VBoxContainer.new()
+	help_col.add_theme_constant_override("separation", 14)
+	_tutorial_button = _button("打擊教學（約一分鐘）", func() -> void: tutorial_requested.emit())
+	help_col.add_child(_tutorial_button)    # 放最上面：橫式的說明很長，下面會超出畫面
+	help_col.add_child(help)
+	_help_panel.add_child(help_col)
 	_help_panel.visible = false
 	page.add_child(_help_panel)
 	_refresh_values()
@@ -623,6 +630,7 @@ func _refresh_values() -> void:
 		_help_text.text = [HELP_GAME_TOUCH, HELP_BAT_TOUCH, HELP_PITCH_TOUCH, HELP_DERBY_TOUCH, HELP_CHALLENGE + HELP_GAME_TOUCH.get_slice("\n\n", 2), HELP_TOUR + HELP_GAME_TOUCH.get_slice("\n\n", 2), HELP_SEASON + HELP_GAME_TOUCH.get_slice("\n\n", 2)][m]
 	else:
 		_help_text.text = [HELP_GAME, HELP_BAT, HELP_PITCH, HELP_DERBY, HELP_CHALLENGE + HELP_GAME.get_slice("\n\n", 2), HELP_TOUR + HELP_GAME.get_slice("\n\n", 2), HELP_SEASON + HELP_GAME.get_slice("\n\n", 2)][m]
+	_tutorial_button.visible = not pitching
 	for b in _sound_buttons:
 		b.text = "背景音效：%s" % ("開" if bool(settings["background_sound"]) else "關")
 	for row in _hint_rows:
