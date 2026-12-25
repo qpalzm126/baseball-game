@@ -128,6 +128,7 @@ func _build_player(page: VBoxContainer) -> void:
 	right.add_child(_build_stats(c))
 	right.add_child(_build_awake_panel(c))
 	right.add_child(_build_bond_panel())
+	right.add_child(_build_career_panel(c))
 
 
 ## 左欄：卡片、換人、調子、特訓。
@@ -266,6 +267,34 @@ func _build_bond_panel() -> Control:
 	return panel(col, Color(1, 1, 1, 0.06), 14)
 
 
+## 在你的球隊打出來的成績和稱號。
+func _build_career_panel(c: Dictionary) -> Control:
+	var g := roster.growth
+	var col := vbox(6)
+	col.add_child(label("在你的球隊", 22, ACCENT))
+	var titles := g.titles(_id)
+	if not titles.is_empty():
+		col.add_child(label("稱號　" + "、".join(titles), 18, GROWN, true))
+	for k: String in ["bat", "pit"]:
+		if not c.has(k):
+			continue
+		var s := g.career_of(_id, k)
+		if int(s.get("game", 0)) == 0:
+			col.add_child(label("還沒%s過，派他上場吧。" % ("出賽打擊" if k == "bat" else "上場投球"), 16, DIM))
+			continue
+		var ab := int(s.get("ab", 0))
+		var text := "出賽 %d　安打 %d　全壘打 %d　盜壘 %d　打擊率 %s" % [s["game"], s.get("hits", 0), s.get("hr", 0), s.get("sb", 0),
+			("%.3f" % (float(s.get("hits", 0)) / ab)) if ab > 0 else "—"] if k == "bat" else "登板 %d　面對打者 %d　三振 %d" % [s["game"], s.get("pa", 0), s.get("k", 0)]
+		col.add_child(label(text, 17, Color.WHITE, true))
+		for m: Dictionary in Growth.MILESTONES[k]:
+			var have := int(s.get(m["key"], 0))
+			for step: Array in m["steps"]:
+				if have < int(step[0]):
+					col.add_child(label("%s %d / %d　拿到「%s」" % [m["text"], have, step[0], step[1]], 15, DIM))
+					break
+	return panel(col, Color(1, 1, 1, 0.06), 14)
+
+
 # ---------------------------------------------------------------- 覺醒
 
 func show_awaken() -> void:
@@ -307,12 +336,15 @@ func _build_report(page: VBoxContainer) -> void:
 	var rows := []
 	for b: Dictionary in _report["bonds"]:
 		rows.append(panel(label("♥ 羈絆「%s」升到 %d 級！　%s" % [b["bond"]["name"], b["level"], TeamScreen.bond_effect(b["bond"], Growth.BOND_BONUS[int(b["level"]) - 1])], 18, GOOD, true), Color(GOOD, 0.16), 12))
-	for l: Dictionary in players.slice(0, REPORT_ROWS):
+	for m: Dictionary in _report["milestones"].slice(0, 3):
+		rows.append(panel(label("★ %s　%s，獲得稱號「%s」" % [CardRules.card(m["id"])["name"], m["text"], m["name"]], 18, GROWN, true), Color(GROWN, 0.18), 12))
+	var shown := maxi(2, REPORT_ROWS - rows.size())     # 有大消息時少列幾位，一頁放得下
+	for l: Dictionary in players.slice(0, shown):
 		rows.append(_report_row(l))
 	for r: Control in rows:
 		col.add_child(r)
-	if players.size() > REPORT_ROWS:
-		col.add_child(label("其他 %d 位也累積了修煉點" % (players.size() - REPORT_ROWS), 16, DIM, false, true))
+	if players.size() > shown:
+		col.add_child(label("其他 %d 位也累積了修煉點" % (players.size() - shown), 16, DIM, false, true))
 	var ok := button("繼續", close, true, 24)
 	ok.name = "Ok"
 	col.add_child(ok)

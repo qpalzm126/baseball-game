@@ -69,7 +69,7 @@ const SEASON_COINS := 400         # 球季總冠軍
 const SEASON_END_COINS := 120     # 打完一季但沒奪冠
 const GUEST_K_COINS := 15         # 三振對手請來的明星
 const DERBY_COINS := 4            # 全壘打大賽每分
-const SAVED_SETTINGS := ["innings", "opponent", "park"]   # 下次打開還記得的選單設定（打擊的設定和難度在 _save_batting_prefs）
+const SAVED_SETTINGS := ["innings", "opponent", "rival", "park"]   # 下次打開還記得的選單設定（打擊的設定和難度在 _save_batting_prefs）
 enum Role { BAT, PITCH }
 ## 目前用哪一種鏡頭。換鏡頭時如果要轉很大的角度就直接切（見 _update_camera）。
 enum Shot { MENU, PLATE, THROW, FOLLOW, HR_WIDE, REPLAY }
@@ -195,6 +195,12 @@ const HOME_TEAM := {
 ## 比賽中的兩隊：[客隊（電腦對手）, 主隊（玩家）]。
 var teams_def: Array = [OPPONENTS[0], HOME_TEAM]
 var opponent := 0
+## 強敵等級（只有一般比賽）：對手整體變強，球探幣和修煉點也變多。贏了目前最高的一級就解鎖下一級。
+const RIVAL_MAX := 5
+const RIVAL_UP := 2.0            # 每一級的強度，見 Season.stronger
+const RIVAL_COINS := 0.3
+const RIVAL_GROWTH := 0.25
+var rival := 0
 var park := 0                  # 選單選的球場（Parks.LIST 的索引），等於 LIST.size() 是每場隨機
 var park_def: Dictionary = Parks.LIST[0]   # 這場比賽的球場
 var _look := -1
@@ -465,6 +471,7 @@ func _ready() -> void:
 			innings = Menu.INNINGS[0]
 		opponent = clampi(int(prefs.get_value("menu", "opponent", 0)), 0, OPPONENTS.size() - 1)
 		park = clampi(int(prefs.get_value("menu", "park", 0)), 0, Parks.LIST.size())
+		rival = clampi(int(prefs.get_value("menu", "rival", 0)), 0, _rival_open())
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--autoplay":
 			autoplay = true
@@ -515,6 +522,8 @@ func _ready() -> void:
 			session = TourSession.new(tour)
 		elif arg.begins_with("--challenge="):   # 測試用：直接開始一個挑戰關卡
 			session = Challenge.new(Challenge.Data.LIST[Challenge.Data.find(arg.get_slice("=", 1))])
+		elif arg.begins_with("--rival="):
+			rival = int(arg.trim_prefix("--rival="))
 		elif arg.begins_with("--opponent="):
 			opponent = int(arg.trim_prefix("--opponent="))
 		elif arg.begins_with("--season"):   # 測試用：打一場球季比賽，--season=final 直接打總冠軍賽
@@ -953,16 +962,14 @@ func _new_game() -> void:
 		elif session.guest() != "":
 			teams_def[0] = StarTeam.with_guest(teams_def[0], CPU_LINEUP, session.guest())
 			opp = -1
-		var mods: Dictionary = teams_def[0]["mods"].duplicate()
-		var extra := session.cpu_mods()
-		for k: String in extra:
-			mods[k] = float(mods[k]) * float(extra[k])
-		teams_def[0] = teams_def[0].merged({"mods": mods}, true)
+		teams_def[0] = teams_def[0].merged({"mods": _times(teams_def[0]["mods"], session.cpu_mods())}, true)
 	elif kind == GameKind.GAME:
 		var id := _pick_guest()
 		if id != "":
 			teams_def[0] = StarTeam.with_guest(teams_def[0], CPU_LINEUP, id)
 			opp = -1                 # 背號跟平常不一樣，下一場要重建
+		if rival > 0:
+			teams_def[0] = teams_def[0].merged({"mods": _times(teams_def[0]["mods"], Season.stronger(RIVAL_UP * rival))}, true)
 	if _built_opponent != opp or opp < 0:
 		_built_opponent = opp
 		squad.rebuild_team(0, teams_def[0])
@@ -1050,6 +1057,14 @@ func _pick_guest() -> String:
 ## 現在的打者是不是對手請來的明星。
 func _facing_guest() -> bool:
 	return game != null and role == Role.PITCH and teams_def[0].has("guest") and game.current_batter() == StarTeam.GUEST_SLOT
+
+
+## 兩組倍率相乘；extra 沒有的 key 不變。
+static func _times(mods: Dictionary, extra: Dictionary) -> Dictionary:
+	var out := mods.duplicate()
+	for k: String in extra:
+		out[k] = float(out[k]) * float(extra[k])
+	return out
 
 
 ## 把目前的陣容帶進這場比賽：能力、姓名、背號，投手從先發開始。
@@ -1253,6 +1268,8 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 			innings = int(value)
 		"opponent":
 			opponent = int(value)
+		"rival":
+			rival = int(value)
 		"park":
 			park = int(value)
 		"background_sound":
@@ -2957,6 +2974,11 @@ func _change_half() -> void:
 	hud.show_line_score(_line_score_data(), 3.2)
 
 
+## 已經解鎖到第幾級強敵。
+func _rival_open() -> int:
+	return clampi(int(records.get_value("game", "rival_open", 0)), 0, RIVAL_MAX)
+
+
 func _game_over(walkoff: bool) -> void:
 	if session:
 		session.finish(game)
@@ -2992,8 +3014,13 @@ func _game_over(walkoff: bool) -> void:
 			fireworks.launch(24, 9.0)
 		else:
 			kicker = "首次擊敗%s　冠軍之路 %d / %d" % [teams_def[0]["name"], beaten, OPPONENTS.size()]
+	if res > 0 and rival == _rival_open() and rival < RIVAL_MAX:
+		records.set_value("game", "rival_open", rival + 1)
+		menu.set_rival_max(rival + 1)
+		if not first_win:
+			kicker = "解鎖強敵 Lv %d：更難，獎勵也更多" % (rival + 1)
 	records.save(RECORDS_PATH)
-	var coins := (WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1)
+	var coins := roundi((WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1) * (1.0 + RIVAL_COINS * rival))
 	career.earn(coins)
 	_career("win", int(res > 0))
 	progress.save()
@@ -3013,7 +3040,7 @@ func _game_over(walkoff: bool) -> void:
 			_offers.resize(mini(_offers.size(), Roster.OFFERS_WIN))
 		_offers_title = "挖角成功！%s願意加入，挑一張" % CardRules.card(star)["name"] if recruit else "首次擊敗%s！挑一張強力球員卡" % teams_def[0]["name"] if first_win else ("贏球獎勵：挑一張球員卡" if res > 0 else "球探報告：挑一張球員卡")
 		menu.set_reward_pending(not _offers.is_empty())
-	_grow(res > 0, true)
+	_grow(res > 0, true, 1.0 + RIVAL_GROWTH * rival)
 
 
 ## 贏球：場上只留慶祝的球員，投打對決的東西全部收起來。
@@ -3087,7 +3114,7 @@ var _growth_report := {}         # 還沒給玩家看的成長報告
 
 
 ## 賽後成長：上場的人依表現拿修煉點，調子和羈絆也會變。full：完整的一場（挑戰關卡只給修煉點）。
-func _grow(won: bool, full: bool) -> void:
+func _grow(won: bool, full: bool, bonus := 1.0) -> void:
 	var bat := {}
 	var pit := {}
 	for s in 9:
@@ -3098,7 +3125,7 @@ func _grow(won: bool, full: bool) -> void:
 		if not my_pitchers[i].get("guest", false):
 			pit[my_pitchers[i]["card"]["id"]] = pitch_lines[i]
 	var bench := roster.owned.keys().filter(func(id: String) -> bool: return not bat.has(id) and not pit.has(id))
-	var report := roster.growth.after_match(bat, pit, bench, roster.slots, won, rng, full)
+	var report := roster.growth.after_match(bat, pit, bench, roster.slots, won, rng, full, bonus)
 	_log("growth %s" % [report])
 	if autoplay:
 		return
@@ -3331,7 +3358,8 @@ func _refresh_hud() -> void:
 	if menu:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
-		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "aids": _aids(), "bat_style": bat_style, "background_sound": background_sound})
+		menu.set_rival_max(_rival_open())
+		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "rival": rival, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "aids": _aids(), "bat_style": bat_style, "background_sound": background_sound})
 	if role == Role.PITCH:
 		var who := "投球模式" if game == null else "比賽　%d 局%s　你在守備" % [game.inning, "上" if game.top else "下"]
 		hud.set_settings("%s　難度：%s\n你是%s　對 %s打者" % [who, DIFFICULTIES[difficulty]["name"], "右投" if pitcher_hand > 0 else "左投", "右打" if batter_side > 0 else "左打"])

@@ -132,6 +132,13 @@ func _test_after_match() -> void:
 	expect(by["pan"]["ups"][0] == 1 and by["pan"]["ups"][2] == 1, "七次三振，球速和變化各 +1")
 	var short := g.after_match({"gallo": {"hits": 1}}, {}, [], {"RF": "judge", "LF": "soto"}, true, rng, false)
 	expect(short["players"][0]["points"] == [0, 18, 0, 0, 0] and g.mood("gallo") == 0 and g.bonds.is_empty(), "挑戰關卡只給表現的修煉點")
+	var tough := g.after_match({"kai": {"hits": 1}}, {}, [], {}, false, rng, true, 2.0)
+	expect(tough["players"][0]["points"][1] == 24, "強敵的修煉點倍率")
+	var h := Growth.new()
+	var firsts: Array = h.after_match({"gallo": {"ab": 4, "hits": 2, "hr": 2}}, {}, [], {}, false, rng)["milestones"]
+	var next := h.after_match({"gallo": {"ab": 4, "hits": 1, "hr": 1}}, {}, [], {}, false, rng)
+	expect(firsts.is_empty() and next["milestones"].size() == 1 and next["milestones"][0]["text"] == "生涯第 3 支全壘打" and h.titles("gallo") == ["開張大吉"], "生涯第三轟拿到稱號")
+	expect(next["players"][0]["points"][0] == 80 and h.career_of("gallo", "bat")["hits"] == 3, "里程碑多給修煉點，成績有累積")
 	expect(g.traits("nobody").is_empty() and g.mood("nobody") == 0, "不認得的卡不會壞")
 
 
@@ -145,10 +152,11 @@ func _test_save() -> void:
 	r.growth.awaken("kao", r.growth.awake_choices("kao")[0])
 	r.growth.set_mood("kao", -1)
 	r.growth.bonds["slow"] = 6
+	r.growth.after_match({"kao": {"hits": 2, "ab": 3}}, {}, [], {}, true, RandomNumberGenerator.new(), false)
 	r.save(path)
 	var b := Roster.new()
 	b.load_from(path)
-	expect(b.growth.points == r.growth.points and b.growth.awake == r.growth.awake and b.growth.moods == r.growth.moods and b.growth.bonds == r.growth.bonds, "讀回來一樣")
+	expect(b.growth.points == r.growth.points and b.growth.awake == r.growth.awake and b.growth.moods == r.growth.moods and b.growth.bonds == r.growth.bonds and b.growth.career == r.growth.career and b.growth.career_of("kao", "bat")["hits"] == 2, "讀回來一樣")
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	f.store_string("[team]\nowned=[]\nslots={}\n[growth]\npoints={\"kao\": {\"bat\": [1, 2]}, \"x\": 3}\nmoods=7\nawake={\"kao\": \"nope\"}\nbonds={\"slow\": \"a\"}\n")
 	f.close()
