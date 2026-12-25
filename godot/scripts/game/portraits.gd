@@ -18,17 +18,39 @@ var _view: SubViewport
 var _cam: Camera3D
 var _stage: Node3D
 var _busy := false
+var _stale := {}           # 拍到一半卡片改了：這張不要存
 
 
 ## 這張卡的照片；還沒拍好就回傳 null 並排隊，拍好時發出 ready_for。
 static func photo(card: Dictionary) -> Texture2D:
 	var id: String = card["id"]
+	if card.has("picture"):          # 玩家匯入的圖片直接當卡面
+		if not _photos.has(id):
+			var art := Image.load_from_file(card["picture"]) if FileAccess.file_exists(card["picture"]) else null
+			if art == null or art.is_empty():
+				return null
+			art.generate_mipmaps()
+			_photos[id] = ImageTexture.create_from_image(art)
+		return _photos[id]
 	if _photos.has(id):
 		return _photos[id]
 	var s := studio()
 	if s and not s._queue.any(func(c: Dictionary) -> bool: return c["id"] == id):
 		s._queue.append(card)
 	return null
+
+
+## 換了圖片或造型之後重拍。
+static func forget(id: String) -> void:
+	_photos.erase(id)
+	if is_instance_valid(_self):
+		_self._stale[id] = true
+		_self._queue = _self._queue.filter(func(c: Dictionary) -> bool: return c["id"] != id)
+
+
+## 直接指定這張卡的照片（匯入畫面的預覽）。
+static func put(id: String, photo_texture: Texture2D) -> void:
+	_photos[id] = photo_texture
 
 
 static func studio() -> Node:
@@ -77,6 +99,7 @@ func _process(_delta: float) -> void:
 
 func _shoot(card: Dictionary) -> void:
 	_busy = true
+	_stale.erase(card["id"])
 	if _stage:
 		_stage.queue_free()
 	_stage = Node3D.new()
@@ -86,33 +109,52 @@ func _shoot(card: Dictionary) -> void:
 	var batter := CardRules.is_batter(card)
 	var c := Character.new()
 	_stage.add_child(c)
+	c.card = card
 	c.setup("batter" if batter else "pitcher", {
 		"word": 0, "pinstripe": CardRules.rarity_of(card) == "SSR", "jersey": Color(0.95, 0.96, 0.97), "pants": Color(0.93, 0.94, 0.95),
 		"socks": dark, "trim": dark, "shoe": Color(0.08, 0.08, 0.1), "hat": dark, "gloves": league,
 	}, str(card["no"]))
 	var from: Vector3
+	var pose := {}
 	if batter:
 		var side := -1.0 if int(card["side"]) == -1 else 1.0
 		var hands := Vector3(side * 0.24, 1.36, -0.2)
 		var dir := Vector3(side * 0.42, 0.86, 0.3).normalized()
 		c.set_flap_side(side > 0)
-		c.apply_pose(Poses.batter(side, 0.25, 0.0, 0.0, hands, hands + dir * 0.1, 0.0, c.style()))
+		pose = Poses.batter(side, 0.25, 0.0, 0.0, hands, hands + dir * 0.1, 0.0, c.style())
 		var bat := BatMesh.build()
 		c.add_child(bat)
 		bat.transform = BatMesh.aim(hands, dir)
 		from = Vector3(-side * 0.55, 0.12, 3.6)
 	else:
-		var s := float(card["hand"])
-		c.apply_pose(Poses.pitcher(0.86, s, Vector3(0.55 * s, 1.55, -1.85)))
-		from = Vector3(-s * 3.7, 0.15, 0.7)
+		from = Vector3(-float(card["hand"]) * 3.7, 0.15, 0.7)
 	var look := Vector3(0.0, 1.46, 0.0) if batter else Vector3(0.0, 1.34, -0.66)
+	if card.has("look"):       # 自己匯入的人物從正面拍，看得到臉
+		if batter:
+			from = Vector3(-2.9 if int(card["side"]) != -1 else 2.9, 0.05, -1.9)
+		else:
+			from = Vector3(float(card["hand"]) * 0.9, 0.1, -3.7)
+			look = Vector3(0.0, 1.4, 0.0)
+		# 燈光是照著背影打的：整個人轉過來，鏡頭留在有光的那一側
+		_stage.rotation.y = PI
+		from = Vector3(-from.x, from.y, -from.z) * (0.70 if batter else 0.57)       # 近一點，看得清楚臉
+		look.y += 0.10
+		look = Vector3(-look.x, look.y, -look.z)
+		c.set_mood(Character.Mood.SMILE)
+		c.blinks = false
+		c.watch = look + from
+	if batter:
+		c.apply_pose(pose)
+	else:
+		var s := float(card["hand"])
+		c.apply_pose(Poses.pitcher(0.12 if card.has("look") else 0.86, s, Vector3(0.55 * s, 1.55, -1.85)))
 	_cam.look_at_from_position(look + from, look)
 	_cam.fov = 18.5 if batter else 21.0
 	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	var img := _view.get_texture().get_image()
-	if img and not img.is_empty():
+	if img and not img.is_empty() and not _stale.has(card["id"]):
 		img.generate_mipmaps()
 		_photos[card["id"]] = ImageTexture.create_from_image(img)
 		ready_for.emit(card["id"])

@@ -1,0 +1,210 @@
+extends SceneTree
+## 匯入人物的測試：卡片、存檔、圖片，以及 VRM／GLB 骨架套上動作。執行：godot --headless --path godot -s res://tests/test_imports.gd
+
+const Rules := preload("res://scripts/cards/card_rules.gd")
+const Roster := preload("res://scripts/cards/roster.gd")
+const Imports := preload("res://scripts/cards/imports.gd")
+const Avatar := preload("res://scripts/game/avatar.gd")
+const Character := preload("res://scripts/game/skinned_character.gd")
+const Poses := preload("res://scripts/game/poses.gd")
+const Look := preload("res://scripts/game/player_look.gd")
+const Device := preload("res://scripts/game/device.gd")
+const MakeVrm := preload("res://tests/make_vrm.gd")
+const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
+
+const SAVE := "user://test_imports.cfg"
+const COLORS := {"word": 0, "jersey": Color.WHITE, "pants": Color.WHITE, "socks": Color.RED, "trim": Color.RED, "shoe": Color.BLACK, "hat": Color.RED, "gloves": Color.RED}
+var failures := 0
+
+
+func _init() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_test_cards()
+	_test_save()
+	_test_picture()
+	_test_bad_files()
+	_test_models()
+	_test_anime()
+	_test_font()
+	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
+	quit(1 if failures > 0 else 0)
+
+
+func expect(cond: bool, msg: String) -> void:
+	print(("  ok   " if cond else "  FAIL ") + msg)
+	if not cond:
+		failures += 1
+
+
+func _def(build: String, tier: String) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var d := Imports.blank([], rng)
+	d.merge({"name": "測試員", "build": build, "tier": tier, "trait": Imports.TYPES[build]["traits"][0]}, true)
+	return d
+
+
+func _test_cards() -> void:
+	print("能力與 cost")
+	var fair := true
+	var known := true
+	for b: String in Imports.TYPES:
+		for t: String in Imports.TIERS:
+			var c := Imports.card(_def(b, t))
+			if Rules.rarity_of(c) != t or absi(Rules.cost_of(c) - int(Imports.TIERS[t][1])) > 1:
+				print("    ", b, " ", t, " → ", Rules.rarity_of(c), " ", Rules.cost_of(c))
+				fair = false
+			known = known and Roster._valid_custom(c) and c.get("pitches", []).all(func(p: String) -> bool: return PitchLibrary.PITCHES.has(p))
+			var back := Imports.card(Imports.form(c))
+			known = known and back == c
+		for t: String in Imports.TYPES[b]["traits"]:
+			known = known and Rules.Data.TRAITS.has(t)
+	expect(fair, "每種類型、每個強度的 cost 都落在該等級")
+	expect(known, "卡片格式正確，改回表單再存一次不會變")
+	expect(not Imports.free_numbers().has(17) and Imports.free_numbers().has(12), "背號避開已經有人用的")
+
+
+func _test_save() -> void:
+	print("存檔")
+	var r := Roster.new()
+	r.all_open = true
+	r.auto_build()
+	var d := _def("slugger", "SR")
+	r.put_import(Imports.card(d))
+	var id: String = d["id"]
+	expect(id == "import_1" and r.usable(id) and r.my_cards().is_empty() and r.next_custom_id() == "my_1", "不佔草根傳奇的名額和編號")
+	r.place("CF", id)
+	r.practice(id, "bat", 0, 100)
+	r.save(SAVE)
+	var b := Roster.new()
+	b.load_from(SAVE)
+	expect(b.slots["CF"] == id and Rules.card(id) == Imports.card(d) and b.trained(Rules.card(id), "bat") == r.trained(Rules.card(id), "bat"), "讀檔回來卡片、位置和養成都在")
+	d["build"] = "fire"
+	d["trait"] = "burst"
+	b.put_import(Imports.card(d))
+	expect(b.slots["CF"] == "" and Imports.cards(b.custom).size() == 1, "改成投手就離開守備位置，不會多一張")
+	var broken := Imports.card(_def("slugger", "R"))
+	broken["look"] = {"skin": "red"}
+	var gone := Imports.card(_def("slugger", "R"))
+	gone["picture"] = "user://imports/nothing.png"
+	expect(not Roster._valid_custom(broken) and Roster._valid_custom(gone) and not gone.has("picture"), "壞掉的資料丟掉，圖片不見了卡片還在")
+	b.retire(id)
+	expect(Imports.next_id(b.custom) == "import_2", "移除之後編號不會重複")
+	expect(Imports.next_id([{"id": "import_2"}]) == "import_3", "中間缺號也不會重複")
+	Rules.set_custom([])
+	DirAccess.remove_absolute(SAVE)
+
+
+func _test_picture() -> void:
+	print("圖片")
+	var img := Image.create(300, 600, false, Image.FORMAT_RGBA8)
+	img.fill(Color.WHITE)
+	img.fill_rect(Rect2i(80, 60, 140, 160), Color(0.2, 0.5, 0.3))
+	img.fill_rect(Rect2i(80, 400, 140, 200), Color(0.7, 0.2, 0.2))
+	for pair: Array in [["PNG", img.save_png_to_buffer()], ["JPG", img.save_jpg_to_buffer()], ["WebP", img.save_webp_to_buffer()]]:
+		var got := Imports.read_picture(pair[1])
+		expect(got != null and got.get_size() == Vector2i(300, 600), "讀得到 " + pair[0])
+	expect(Imports.read_picture("<html>not a picture</html>".to_utf8_buffer()) == null, "不是圖片就回報")
+	expect(Imports.crop(img, 1.0, Vector2(0.5, 0.0)).get_size() == Imports.PICTURE and Imports.crop(img, 6.0, Vector2(9, 9)).get_size() == Imports.PICTURE, "剪裁不會超出圖片")
+	var colors := Imports.palette(img)
+	expect(not colors.is_empty() and colors[0].g > colors[0].r, "第一個取到的是上方頭髮的顏色")
+
+
+func _test_bad_files() -> void:
+	print("讀不了的模型")
+	expect(Avatar.parse(PackedByteArray()).has("error") and Avatar.parse("hello world, this is not a model".to_utf8_buffer()).has("error"), "不是模型檔")
+	var good := MakeVrm.make("vrm1")
+	expect(Avatar.parse(good.slice(0, 400)).has("error"), "檔案不完整")
+	expect(Avatar.parse(MakeVrm.make("vrm1", true, 0.0, 1.0, ["leftHand"])).has("error"), "少了左手")
+	expect(Avatar.parse(MakeVrm.make("glb", true)).has("error"), "骨頭名字認不得又沒有骨架表")
+
+
+func _test_models() -> void:
+	print("模型套上動作")
+	var plain := _character("batter", "")
+	var hands := Vector3(0.24, 1.2, -0.3)
+	var kinds := {
+		"VRM 0.x（面向另一邊）": MakeVrm.make("vrm0", true, PI),
+		"VRM 1.0（放大 1.7 倍，沒有胸口、肩膀的骨頭）": MakeVrm.make("vrm1", true, 0.0, 1.7, ["chest", "upperChest", "leftShoulder", "rightShoulder"]),
+		"一般 GLB（公分、轉 90 度）": MakeVrm.make("glb", false, PI * 0.5, 100.0),
+	}
+	for name: String in kinds:
+		var got := Avatar.parse(kinds[name])
+		if got.has("error"):
+			expect(false, name + "：" + str(got["error"]))
+			continue
+		Avatar.keep("test:" + name, got)
+		var c := _character("batter", "test:" + name)
+		var pose := Poses.batter(1.0, 0.25, 0.0, 0.0, hands, hands + Vector3(0, 0.1, 0), 0.0, {})
+		c.apply_pose(pose)
+		plain.apply_pose(pose)
+		var off := maxf(c.hand_pos["l"].distance_to(pose["hand_l"]), c.hand_pos["r"].distance_to(pose["hand_r"]))
+		var usual := maxf(plain.hand_pos["l"].distance_to(pose["hand_l"]), plain.hand_pos["r"].distance_to(pose["hand_r"]))
+		expect(off < usual + 0.02, "%s：雙手握在球棒上（差 %.1f 公分，內建球員差 %.1f）" % [name, off * 100, usual * 100])
+		var worst := 0.0
+		for b: String in ["Head", "pelvis", "calf_l", "foot_r", "foot_l"]:
+			worst = maxf(worst, _joint(c, b).distance_to(_joint(plain, b)))
+		expect(worst < 0.12, "%s：頭、骨盆和腳的位置跟內建球員一致（最多差 %.0f 公分）" % [name, worst * 100])
+		Look.cast = {[0, 12]: c.card}
+		c.card = {}
+		c.set_number("30")
+		c.apply_pose(pose)
+		var back: bool = c._rig == "" and _joint(c, "Head").distance_to(_joint(plain, "Head")) < 0.15
+		c.set_number("12")
+		expect(back and c._rig == "test:" + name, name + "：同一個角色可以在一般球員和匯入人物之間換來換去")
+		Look.cast = {}
+		c.queue_free()
+	plain.queue_free()
+
+
+func _character(kind: String, model: String) -> Character:
+	var c := Character.new()
+	root.add_child(c)
+	c.card = Imports.card(_def("slugger", "R"))
+	c.card["no"] = 12
+	if model != "":
+		c.card["model"] = model
+	c.setup(kind, COLORS, "12")
+	if model == "":
+		c.scale = Vector3.ONE
+	return c
+
+
+## 每種帽子、髮型、臉型都有網格，換回一般球員時動漫頭要收起來。
+func _test_anime() -> void:
+	for kind: String in ["batter", "pitcher", "catcher"]:
+		var c := Character.new()
+		root.add_child(c)
+		for h: Array in Imports.HAIRS:
+			for f: Array in Imports.FACES:
+				c.card = Imports.card(_def("contact", "SR"))
+				c.card["look"]["hair"] = h[0]
+				c.card["look"]["face"] = f[0]
+				if c._face == null:
+					c.setup(kind, COLORS, "7")
+				else:
+					c.set_number("7")
+				expect(c._face.visible and c._face.mesh != null and c._face.mesh.get_blend_shape_count() == 5, "%s 的臉 %s 讀得到" % [kind, f[1]])
+				expect(c._hair.visible and c._hair.mesh != null, "%s 的髮型 %s 讀得到" % [kind, h[1]])
+		for mood: int in Character.Mood.values():
+			c.set_mood(mood)
+			expect(is_equal_approx(c._face.get_blend_shape_value(2), 1.0 if mood == Character.Mood.HAPPY else 0.0), "表情 %d 正確" % mood)
+		c.card = {}
+		c.set_number("8")
+		expect(not c._face.visible and not c._hair.visible, "一般球員不會戴著動漫臉")
+		c.free()
+
+
+func _joint(c: Character, bone: String) -> Vector3:
+	return c._sk.global_transform * c._sk.get_bone_global_pose(c._bone[bone]).origin
+
+
+func _test_font() -> void:
+	print("補字")
+	var sheet := Image.create(Device.GLYPH * Device.GLYPH_COLUMNS, Device.GLYPH, false, Image.FORMAT_RGBA8)
+	var font := Device.build_font(sheet, [0x7434, 0x3042])
+	expect(font.has_char(0x7434) and font.has_char(0x3042) and not font.has_char(0x4E00), "做出來的字型只有要補的字")
+	expect(font.get_string_size("琴あ", HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x > 30.0, "字寬正常")
