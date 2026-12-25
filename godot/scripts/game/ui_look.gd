@@ -134,7 +134,7 @@ static func enter(content: Control) -> void:
 
 ## 圓角矩形的頂點。
 static func rounded(rect: Rect2, r: float) -> PackedVector2Array:
-	r = minf(r, minf(rect.size.x, rect.size.y) * 0.5)
+	r = minf(r, minf(rect.size.x, rect.size.y) * 0.48)      # 剛好一半時相鄰的角會重疊，多邊形畫不出來
 	var pts := PackedVector2Array()
 	var corners := [rect.position + Vector2(r, r), Vector2(rect.end.x - r, rect.position.y + r), rect.end - Vector2(r, r), Vector2(rect.position.x + r, rect.end.y - r)]
 	for i in 4:
