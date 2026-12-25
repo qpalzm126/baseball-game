@@ -8,28 +8,38 @@ const Tourney := preload("res://scripts/dojo/tourney.gd")
 const Retreat := preload("res://scripts/dojo/retreat.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
+## how：第一次玩時的三行說明。
 ## bat／pit：練到的能力索引（BAT_STATS／PIT_STATS），-1 是這位球員目前最弱、還沒到上限的一項。
 const DRILLS := [
 	{"id": "chop", "name": "劈柴", "bat": 0, "pit": 0, "color": Color("b45309"), "script": "res://scripts/dojo/drill_chop.gd",
-		"text": "指針停在綠色區就劈開，正中金色區最多分。貓坐上來時等牠走。"},
+		"text": "指針停在綠色區就劈開，正中金色區最多分。貓坐上來時等牠走。",
+		"how": ["指針會左右擺", "停在綠色區時點一下，金色最多分", "貓坐上來就先別劈"]},
 	{"id": "breath", "name": "瀑布打坐", "bat": 1, "pit": 1, "color": Color("0e7490"), "script": "res://scripts/dojo/drill_breath.gd",
-		"text": "按住吸氣、放開吐氣，讓氣珠留在光帶裡。小心漂流木打亂呼吸。"},
+		"text": "按住吸氣、放開吐氣，讓氣珠留在光帶裡。小心漂流木打亂呼吸。",
+		"how": ["按住讓氣珠往上，放開往下", "待在光帶裡就一直加分", "漂流木會撞歪氣珠"]},
 	{"id": "run", "name": "山路飛奔", "bat": 2, "pit": 3, "color": Color("15803d"), "script": "res://scripts/dojo/drill_run.gd",
-		"text": "點一下跳、再點二段跳。撿靈丹，躲石頭、斷崖和烏鴉。"},
+		"text": "點一下跳、再點二段跳。撿靈丹，躲石頭、斷崖和烏鴉。",
+		"how": ["點一下跳，空中再點一下二段跳", "撿靈丹加分", "躲開石頭、斷崖和烏鴉"]},
 	{"id": "flies", "name": "筷子夾蒼蠅", "bat": 3, "pit": 2, "color": Color("a16207"), "script": "res://scripts/dojo/drill_flies.gd",
-		"text": "點蒼蠅夾住牠，金蒼蠅分數高。夾到蜜蜂會痛很久。"},
+		"text": "點蒼蠅夾住牠，金蒼蠅分數高。夾到蜜蜂會痛很久。",
+		"how": ["直接點蒼蠅夾住牠", "金蒼蠅分數高", "別夾到蜜蜂"]},
 	{"id": "shuriken", "name": "手裏劍", "bat": 4, "pit": 4, "color": Color("6d28d9"), "script": "res://scripts/dojo/drill_shuriken.gd",
-		"text": "按住瞄準、放開射出，移動的靶要抓提前量。別射到散步的師父。"},
+		"text": "按住瞄準、放開射出，移動的靶要抓提前量。別射到散步的師父。",
+		"how": ["按住拖動瞄準，放開射出", "會動的靶要瞄前面一點", "別射到走過去的師父"]},
 	{"id": "dummy", "name": "木人樁", "bat": -1, "pit": -1, "color": Color("9f1239"), "script": "res://scripts/dojo/drill_dummy.gd",
-		"text": "跟著節奏，圈圈縮到木手上時點那一邊。專練這位球員最弱的一項。"},
+		"text": "跟著節奏，圈圈縮到木手上時點那一邊。專練這位球員最弱的一項。",
+		"how": ["白圈縮到木手上時點下去", "四隻木手分在左上、右上、左下、右下", "越準分數越高"]},
 	{"id": "signs", "name": "師父的暗號", "bat": -1, "pit": -1, "color": Color("a21caf"), "script": "res://scripts/dojo/drill_signs.gd",
-		"text": "師父在身上比暗號，看完照順序點回去。紅色的是假動作。"},
+		"text": "師父在身上比暗號，看完照順序點回去。紅色的是假動作。",
+		"how": ["先看師父摸哪裡，記住順序", "輪到你時照順序點", "紅色那一下是假動作，跳過"]},
 ]
 const TRIBULATION := {"id": "tribulation", "name": "渡劫", "color": Color("be123c"), "script": "res://scripts/dojo/drill_tribulation.gd",
-	"text": "左右拖動躲開天雷，撐到最後就突破境界。撿三團靈氣補一格護體真氣。"}
+	"text": "左右拖動躲開天雷，撐到最後就突破境界。撿三團靈氣補一格護體真氣。",
+		"how": ["左右拖動，躲開紅色光柱", "撿三團靈氣補一格真氣", "撐到時間結束就突破"]}
 
 const FISHING := {"id": "fishing", "name": "靈池釣魚", "color": Color("0369a1"), "script": "res://scripts/dojo/drill_fishing.gd",
-	"text": "拋竿、等浮標沉下去提竿，按住收線，魚衝刺時放開。"}
+	"text": "拋竿、等浮標沉下去提竿，按住收線，魚衝刺時放開。",
+		"how": ["點一下拋竿", "浮標沉下去時馬上再點", "按住收線，魚衝刺時放開"]}
 
 ## 難度：修煉點倍率、要到哪個境界才開放。
 const LEVELS := [
@@ -151,6 +161,16 @@ func fresh_today(id: String, date := Career.today()) -> bool:
 	return str(progress.file.get_value("dojo_day", id, "")) != date
 
 
+## 第一次玩這個小遊戲：開始前先看說明。
+func first_time(id: String) -> bool:
+	return not bool(progress.file.get_value("dojo_seen", id, best(id) > 0.0))
+
+
+func mark_seen(id: String) -> void:
+	progress.file.set_value("dojo_seen", id, true)
+	progress.save()
+
+
 func best(id: String) -> float:
 	return clampf(float(progress.file.get_value("dojo_best", id, 0.0)), 0.0, 1.0)
 
@@ -223,6 +243,14 @@ func finish_trial(score: float, date := Career.today()) -> Dictionary:
 ## 山洞開了沒。
 func cave_open(i: int) -> bool:
 	return realm() >= int(Retreat.CAVES[i])
+
+
+## 球員不在了（例如刪掉的自創球員）就把山洞清空。
+func tidy_caves() -> void:
+	for i in Retreat.CAVES.size():
+		var who := retreat.inside(i)
+		if not who.is_empty() and not [who["id"], who["key"]] in disciples():
+			retreat.clear(i)
 
 
 ## 出關：練最弱的一項，再加一點修為。還不能出關、或這張卡已經不在了，回傳空的。

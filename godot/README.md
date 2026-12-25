@@ -209,6 +209,7 @@ tests/test_camera.gd     追球鏡頭測試
 tests/test_poses.gd      球員動作測試
 tests/test_modes.gd      特殊模式的規則測試
 tests/test_dojo.gd       修煉場的規則，並用機器人把每個小遊戲玩過一輪
+tests/monkey.gd          亂點測試：隨機點按鈕找錯誤和超出畫面的字，用法寫在檔案開頭
 tests/test_batting.gd    打擊輔助測試
 ```
 

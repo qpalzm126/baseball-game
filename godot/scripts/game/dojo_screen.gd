@@ -49,6 +49,7 @@ func open() -> void:
 	_duel = {}
 	_rng.randomize()
 	_who = dojo.last_disciple()
+	dojo.tidy_caves()
 	get_viewport().disable_3d = true      # 後面的球場看不到，不用畫，手機比較順
 	open_page()
 	music.play("calm")
@@ -710,6 +711,10 @@ func _play(game: Dictionary) -> void:
 		drill.rival = {"name": foe["name"], "color": foe["color"], "target": Tourney.target(_duel)}
 	drill.twist = dojo.trial()["twist"]["id"] if _trial and game in Dojo.DRILLS else ""
 	drill.rng.randomize()
+	drill.title = game["name"]
+	if dojo.first_time(game["id"]):
+		drill.guide = game["how"]
+		dojo.mark_seen(game["id"])
 	drill.cue.connect(sound.play)
 	drill.finished.connect(_finish)
 	_root.add_child(drill)

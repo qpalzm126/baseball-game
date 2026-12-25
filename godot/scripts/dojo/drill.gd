@@ -23,6 +23,8 @@ var duration := 35.0
 var par := 100.0                 # 拿滿分（評價 1.0）需要的分數
 var hint := ""                   # 倒數時顯示的一句操作說明
 
+var guide := []                  # 第一次玩的說明，有內容時先停住，點一下才開始
+var title := ""
 var twist := ""                  # 師父的考驗的特殊規則，見 dojo.gd 的 TWISTS
 var rival := {}                  # 武林大會的對手：{"name", "target", "color"}，沒有就是空的
 var slips := 0                   # 斷連擊的次數
@@ -84,6 +86,8 @@ func advance(dt: float) -> void:
 			par *= RUSH / duration
 			duration = RUSH
 		_layout()
+	if not guide.is_empty():
+		return
 	_shake = maxf(0.0, _shake - dt * 30.0)
 	for p in _pops:
 		p["age"] += dt
@@ -241,6 +245,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func touch(at: Vector2, down: bool) -> void:
 	pointer = at
+	if not guide.is_empty():
+		if down:
+			guide = []
+			cue.emit("tick", 1.2)
+		return
 	var was := holding
 	holding = down
 	if not running():
@@ -293,7 +302,25 @@ func _draw() -> void:
 		var at: Vector2 = p["at"] + Vector2(0, -46.0 * a)
 		at.x = clampf(at.x, 70.0, w - 70.0)
 		write(p["text"], at, float(p["size"]) * grow, Color(p["color"], 1.0 - a * a))
-	_paint_hud()
+	if guide.is_empty():
+		_paint_hud()
+	else:
+		_paint_guide()
+
+
+## 說明卡：蓋在還沒開始的畫面上。
+func _paint_guide() -> void:
+	draw_rect(Rect2(-20, -20, w + 40, h + 40), Color(0.02, 0.04, 0.09, 0.62))
+	var box := Rect2(w * 0.5 - 250, h * 0.5 - 165, 500, 330)
+	draw_rect(box, Color(0.06, 0.1, 0.18, 0.96))
+	draw_rect(box, GOLD, false, 3)
+	write(title, Vector2(w * 0.5, box.position.y + 56), 34, GOLD)
+	for i in guide.size():
+		var y := box.position.y + 112 + i * 50
+		draw_circle(Vector2(box.position.x + 34, y - 8), 15, GOLD)
+		write(str(i + 1), Vector2(box.position.x + 34, y), 20, Art.INK, 0, false)
+		write(guide[i], Vector2(box.position.x + 60, y), 23, Color.WHITE, -1)
+	write("點一下開始", Vector2(w * 0.5, box.end.y - 26), 25, Color(GOOD, 0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.006)))
 
 
 ## 濃霧：幾團霧慢慢飄過畫面。

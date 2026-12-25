@@ -28,6 +28,7 @@ func _init() -> void:
 	_test_sounds()
 	_test_music()
 	_test_retreat()
+	_test_guide()
 	for portrait: bool in [true, false]:
 		_test_drills(Vector2(540, 960) if portrait else Vector2(1600, 900))
 	_test_twists()
@@ -259,6 +260,25 @@ func _test_sounds() -> void:
 		expect(ok, "音效 %s" % n)
 
 
+## 第一次玩先停在說明，點一下才開始，而且那一下不算操作。
+func _test_guide() -> void:
+	print("guide")
+	for d: Dictionary in Dojo.DRILLS + [Dojo.TRIBULATION, Dojo.FISHING]:
+		var g: Drill = (load(d["script"]) as GDScript).new()
+		get_root().add_child(g)
+		g.set_process(false)
+		g.guide = d["how"]
+		for i in 200:
+			g.advance(DT)
+		var held := g.t < 0.0
+		g.touch(Vector2(100, 100), true)
+		g.touch(Vector2(100, 100), false)
+		for i in 150:
+			g.advance(DT)
+		expect(d["how"].size() == 3 and held and g.t > 0.0 and g.slips == 0, "%s 的說明" % d["name"])
+		g.free()
+
+
 func _test_retreat() -> void:
 	print("retreat")
 	var p := Progress.new()
@@ -280,6 +300,9 @@ func _test_retreat() -> void:
 	expect(dj.retreat.inside(0).is_empty() and dj.leave_cave(0, t0 + 1.0e6).is_empty(), "出關後不能再領一次")
 	p.file.set_value("retreat", "cave1", {"id": "nobody", "key": "bat", "since": t0})
 	expect(dj.leave_cave(1, t0 + 1.0e6).is_empty() and dj.retreat.inside(1).is_empty(), "不在了的卡片直接清掉")
+	p.file.set_value("retreat", "cave1", {"id": "nobody", "key": "bat", "since": t0})
+	dj.tidy_caves()
+	expect(dj.retreat.inside(1).is_empty(), "打開修煉場時清掉不在了的球員")
 	p.file.set_value("retreat", "cave1", "壞掉")
 	expect(dj.retreat.inside(1).is_empty(), "存檔壞掉當作空的")
 
