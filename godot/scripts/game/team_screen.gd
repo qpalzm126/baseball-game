@@ -5,6 +5,7 @@ extends CanvasLayer
 signal opened
 signal closed
 signal growth_requested(id: String)     # 打開這位球員的養成頁
+signal clubhouse_requested              # 打開休息室
 
 const Roster := preload("res://scripts/cards/roster.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
@@ -292,9 +293,12 @@ func _build_header(page: VBoxContainer) -> void:
 		_changed()
 		_message = "自由模式：所有球員卡都能用" if roster.all_open else "收藏模式：只能用收藏到的球員卡，每場比賽後可以挑一張新卡"
 		_rebuild())
+	var waiting := roster.clubhouse.invites + int(not roster.clubhouse.story.is_empty())
+	var club := _button("休息室" + (" ●%d" % waiting if waiting > 0 else ""), func() -> void: clubhouse_requested.emit())
+	club.name = "Clubhouse"
 	if _portrait:
 		var row := _hbox(8)
-		for b: Button in [back, auto, free]:
+		for b: Button in [back, auto, club, free]:
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b.add_theme_font_size_override("font_size", 17)
 			row.add_child(b)
@@ -305,6 +309,7 @@ func _build_header(page: VBoxContainer) -> void:
 		row.add_child(back)
 		row.add_child(_label("我的球隊", 34))
 		row.add_child(bar)
+		row.add_child(club)
 		row.add_child(auto)
 		row.add_child(free)
 		page.add_child(row)

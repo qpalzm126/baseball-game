@@ -3,6 +3,7 @@ extends RefCounted
 
 const Rules := preload("res://scripts/cards/card_rules.gd")
 const Growth := preload("res://scripts/cards/growth.gd")
+const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
 
 const SAVE_PATH := "user://team.cfg"
 ## 一開始就有的卡：全部 N 卡，加上這幾張。
@@ -24,6 +25,7 @@ var owned := {}                 # id → true
 var levels := {}                # id → 特訓等級（0 不記）
 var custom: Array = []          # 自創球員卡，包含退休的
 var growth := Growth.new()      # 修煉點、調子、覺醒、羈絆
+var clubhouse := Clubhouse.new(growth)      # 休息室故事、交情、紀念品
 var all_open := false           # 自由模式：不管收藏，所有卡都能用
 var slots := {}                 # BAT_SLOTS + PIT_SLOTS → 卡片 id（"" = 空）
 var order: Array[String] = []   # 打序：九個 BAT_SLOTS
@@ -79,6 +81,7 @@ func retire(id: String) -> void:
 		if c["id"] == id:
 			c["retired"] = true
 	owned.erase(id)
+	clubhouse.forget(id)
 	for s: String in slots_of(id):
 		slots[s] = ""
 
@@ -148,6 +151,15 @@ func problem() -> String:
 	if cost() > Rules.COST_CAP:
 		return "cost 超過上限 %d" % (cost() - Rules.COST_CAP)
 	return ""
+
+
+## 陣容裡的球員（二刀流只算一次）。
+func members() -> Array:
+	var out := []
+	for id: String in slots.values():
+		if id != "" and not id in out:
+			out.append(id)
+	return out
 
 
 func slots_of(id: String) -> Array:
@@ -376,6 +388,7 @@ func save(path := SAVE_PATH) -> void:
 	f.set_value("team", "slots", slots)
 	f.set_value("team", "order", order)
 	growth.write(f)
+	clubhouse.write(f)
 	f.save(path)
 
 
@@ -413,6 +426,7 @@ func load_from(path := SAVE_PATH) -> void:
 		if not Rules.card(str(id)).is_empty():
 			levels[str(id)] = int(saved_levels[id])
 	growth.read(f)
+	clubhouse.read(f)
 	all_open = f.get_value("team", "all_open", false) == true
 	var saved: Variant = f.get_value("team", "slots", {})
 	if not saved is Dictionary:

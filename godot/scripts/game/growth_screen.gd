@@ -164,6 +164,10 @@ func _build_profile(c: Dictionary) -> Control:
 	treat.name = "Treat"
 	treat.disabled = m >= 2 or career.coins() < Growth.TREAT_COST
 	mood_col.add_child(treat)
+	var club := roster.clubhouse
+	if club.met.has(_id):
+		var p: Dictionary = Roster.Clubhouse.Data.PERSONALITIES[Roster.Clubhouse.personality(_id)]
+		mood_col.add_child(label("個性　%s　♥ %s" % [p["name"], Roster.Clubhouse.level_name(club.level(_id))], 17, p["color"], true))
 	col.add_child(panel(mood_col, Color(1, 1, 1, 0.06), 12))
 	var lv := roster.level(_id)
 	var train: Button

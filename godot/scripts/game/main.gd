@@ -39,6 +39,7 @@ const Career := preload("res://scripts/modes/career.gd")
 const CareerScreen := preload("res://scripts/game/career_screen.gd")
 const LegendScreen := preload("res://scripts/game/legend_screen.gd")
 const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
+const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
 const SeasonScreen := preload("res://scripts/game/season_screen.gd")
@@ -268,6 +269,7 @@ var pref_pitcher_hand := 0     # 自己的投手（打擊練習時是電腦投�
 var roster := Roster.new()
 var team_screen: TeamScreen
 var growth_screen: GrowthScreen
+var clubhouse_screen: ClubhouseScreen
 var legend_screen: LegendScreen
 var _offers: Array = []          # 比賽結束後還沒挑的卡
 var _offers_title := ""
@@ -658,6 +660,12 @@ func _ready() -> void:
 	add_child(growth_screen)          # 最後加：Esc 先由最上層的畫面處理
 	team_screen.growth_requested.connect(growth_screen.open)
 	growth_screen.changed.connect(team_screen.refresh)
+	growth_screen.closed.connect(_show_story)
+	clubhouse_screen = ClubhouseScreen.new()
+	clubhouse_screen.setup(roster, career)
+	add_child(clubhouse_screen)
+	team_screen.clubhouse_requested.connect(clubhouse_screen.open)
+	clubhouse_screen.closed.connect(team_screen.refresh)
 	menu.set_team(roster)
 	hud.reliever_chosen.connect(_bring_in)
 	hud.pause_pressed.connect(func() -> void:
@@ -705,6 +713,15 @@ func _ready() -> void:
 		for h: Dictionary in roster.hitters():
 			fake[h["card"]["id"]] = {"pa": 4, "hits": rng.randi() % 4, "hr": int(rng.randf() < 0.3), "xbh": rng.randi() % 2, "sb": int(rng.randf() < 0.2)}
 		growth_screen.show_report(roster.growth.after_match(fake, {roster.slots["SP"]: {"pa": 13, "k": 7}}, [], roster.slots, true, rng))
+	if "--screen=clubhouse" in OS.get_cmdline_user_args():
+		clubhouse_screen.open()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--story="):     # 截圖用：--story=故事,主角,另一位,選第幾個（後兩個可省略）
+			var part := arg.trim_prefix("--story=").split(",")
+			roster.clubhouse.story = {"id": part[0], "a": part[1], "b": part[2] if part.size() > 2 else ""}
+			clubhouse_screen.open()
+			if part.size() > 3:
+				(clubhouse_screen.find_child("Option" + part[3], true, false) as Button).pressed.emit()
 	if "--screen=career" in OS.get_cmdline_user_args():
 		career_screen.open()
 	if "--screen=tour" in OS.get_cmdline_user_args():
@@ -747,6 +764,7 @@ func _apply_layout() -> void:
 	season_screen.apply_layout(portrait)
 	career_screen.apply_layout(portrait)
 	growth_screen.apply_layout(portrait)
+	clubhouse_screen.apply_layout(portrait)
 	legend_screen.apply_layout(portrait)
 	_refresh_hud()
 	if state == State.WAIT and role == Role.PITCH:
@@ -3028,7 +3046,7 @@ func _game_over(walkoff: bool) -> void:
 		if not first_win:
 			kicker = "解鎖強敵 Lv %d：更難，獎勵也更多" % (rival + 1)
 	records.save(RECORDS_PATH)
-	var coins := roundi((WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1) * (1.0 + RIVAL_COINS * rival))
+	var coins := roundi((WIN_COINS if res > 0 else LOSS_COINS) * (2 if game.innings >= 6 else 1) * (1.0 + RIVAL_COINS * rival)) + (roster.clubhouse.win_coins() if res > 0 else 0)
 	career.earn(coins)
 	_career("win", int(res > 0))
 	progress.save()
@@ -3137,6 +3155,9 @@ func _grow(won: bool, full: bool, bonus := 1.0) -> void:
 	_log("growth %s" % [report])
 	if autoplay:
 		return
+	if full:
+		roster.clubhouse.after_match(roster.members(), won, rng)
+		_story_due = true
 	roster.save()
 	_growth_report = report
 	if not victory.active:        # 贏球要先慶祝，等成績單出來再一起看
@@ -3148,6 +3169,17 @@ func _show_growth() -> void:
 		var report := _growth_report
 		_growth_report = {}
 		growth_screen.show_report(report)
+		if not growth_screen.visible:      # 沒有報告可看，直接說故事
+			_show_story()
+
+
+var _story_due := false          # 剛打完比賽，看完成長報告就說故事
+
+
+func _show_story() -> void:
+	if _story_due:
+		_story_due = false
+		clubhouse_screen.open_story()
 
 
 func _today_text(team: int, slot: int) -> String:

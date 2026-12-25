@@ -53,6 +53,7 @@ var points := {}        # id → {"bat": 五項累積修煉點, "pit": 五項}
 var moods := {}         # id → -2..2（0 不記）
 var awake := {}         # id → 第二能力（TRAITS 的 key）
 var bonds := {}         # 羈絆 id → 一起出賽幾場
+var loyal := {}         # id → true：交情到死忠，調子不會低於普通（由 clubhouse.gd 設定，不另外存）
 
 
 # ---------------------------------------------------------------- 修煉點
@@ -170,7 +171,7 @@ func mood(id: String) -> int:
 
 
 func set_mood(id: String, v: int) -> void:
-	v = clampi(v, -2, 2)
+	v = clampi(v, 0 if loyal.has(id) else -2, 2)
 	if v == 0:
 		moods.erase(id)
 	else:

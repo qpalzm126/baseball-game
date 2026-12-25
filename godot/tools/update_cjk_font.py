@@ -14,7 +14,7 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FONTS = ROOT / "fonts"
-MAX_FILES = 3          # keep in sync with ui_font.gd
+MAX_FILES = 4          # keep in sync with ui_font.gd
 CHUNK = 520            # characters per request; ~4.7 KB of URL after percent-encoding
 
 ascii_chars = set(chr(i) for i in range(32, 127))
