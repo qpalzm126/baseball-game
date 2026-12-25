@@ -5,6 +5,7 @@ signal opened
 signal closed
 
 const UiFont := preload("res://scripts/game/ui_font.gd")
+const Look := preload("res://scripts/game/ui_look.gd")
 const ACCENT := Color("f59e0b")
 const DIM := Color(0.72, 0.78, 0.87)
 const BAD := Color("f87171")
@@ -17,15 +18,9 @@ var _root: Control
 func _ready() -> void:
 	layer = 11
 	visible = false
-	var theme := Theme.new()
-	theme.default_font = UiFont.make(700)
-	theme.default_font_size = 20
-	for st: Array in [["normal", 0.1], ["hover", 0.2], ["pressed", 0.3], ["disabled", 0.04]]:
-		theme.set_stylebox(st[0], "Button", flat(Color(1, 1, 1, st[1])))
-	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.theme = theme
+	_root.theme = Look.theme(UiFont.make(700))
 	add_child(_root)
 
 
@@ -41,6 +36,8 @@ func open_page() -> void:
 	visible = true
 	opened.emit()
 	rebuild()
+	if _root.get_child_count() > 1:
+		Look.enter(_root.get_child(1))
 
 
 func close() -> void:
@@ -70,10 +67,7 @@ func rebuild() -> void:
 	for c in _root.get_children():
 		_root.remove_child(c)
 		c.queue_free()
-	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.06, 0.11)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.add_child(bg)
+	_root.add_child(Look.backdrop())
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side: String in ["left", "right", "top", "bottom"]:
@@ -122,11 +116,7 @@ static func button(text: String, cb: Callable, on := false, font_size := 20) -> 
 	b.custom_minimum_size = Vector2(0, 50)
 	b.add_theme_font_size_override("font_size", font_size)
 	if on:
-		b.add_theme_stylebox_override("normal", flat(ACCENT))
-		b.add_theme_stylebox_override("hover", flat(ACCENT.lightened(0.15)))
-		b.add_theme_stylebox_override("pressed", flat(ACCENT.darkened(0.15)))
-		for c: String in ["font_color", "font_hover_color", "font_pressed_color"]:
-			b.add_theme_color_override(c, Color(0.1, 0.07, 0.02))
+		Look.dress(b, ACCENT, Look.INK)
 	b.pressed.connect(cb)
 	return b
 
@@ -137,10 +127,10 @@ static func tile(cb: Callable, color: Color, border := Color.TRANSPARENT) -> Arr
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_filter = Control.MOUSE_FILTER_PASS    # 在清單裡按住拖曳時，讓外層可以捲動
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_stylebox_override("normal", flat(color, 12, 14, border))
-	b.add_theme_stylebox_override("hover", flat(color.lightened(0.08), 12, 14, border))
-	b.add_theme_stylebox_override("pressed", flat(color.lightened(0.16), 12, 14, border))
-	b.add_theme_stylebox_override("disabled", flat(Color(color, color.a * 0.6), 12, 14, border))
+	b.add_theme_stylebox_override("normal", Look.panel(color, 12, 14, border))
+	b.add_theme_stylebox_override("hover", Look.panel(color.lightened(0.08), 12, 14, border))
+	b.add_theme_stylebox_override("pressed", Look.panel(color.lightened(0.16), 12, 14, border))
+	b.add_theme_stylebox_override("disabled", Look.panel(Color(color, color.a * 0.6), 12, 14, border))
 	b.pressed.connect(cb)
 	var m := MarginContainer.new()
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -161,7 +151,7 @@ static func tile(cb: Callable, color: Color, border := Color.TRANSPARENT) -> Arr
 
 static func panel(content: Control, color := Color(1, 1, 1, 0.06), margin := 18, border := Color.TRANSPARENT) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", flat(color, 12, margin, border))
+	p.add_theme_stylebox_override("panel", Look.panel(color, 12, margin, border))
 	p.add_child(content)
 	return p
 

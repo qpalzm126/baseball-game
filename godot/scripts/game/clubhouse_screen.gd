@@ -5,7 +5,10 @@ const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
 const Career := preload("res://scripts/modes/career.gd")
-const CardView := preload("res://scripts/game/card_view.gd")
+
+const Avatar := preload("res://scripts/game/avatar.gd")
+const KeepsakeIcon := preload("res://scripts/game/keepsake_icon.gd")
+const Stage := preload("res://scripts/game/story_stage.gd")
 
 signal staff_requested
 
@@ -105,6 +108,10 @@ func _build_home(page: VBoxContainer) -> void:
 		people.add_child(_person(id))
 	if ids.is_empty():
 		people.add_child(label("陣容裡還沒有人。", 18, DIM))
+	if _portrait and not club.keepsakes.is_empty():      # 直式：故事放在名單後面，才不會把球員擠下去
+		var tales := vbox(8)
+		_keepsake_tales(tales)
+		people.add_child(panel(tales, Color(1, 1, 1, 0.06), 16))
 	for part: Control in [shelf, people] if _portrait else [people, shelf]:
 		body.add_child(part)
 
@@ -113,7 +120,9 @@ func _person(id: String) -> Control:
 	var club := roster.clubhouse
 	var c := CardRules.card(id)
 	var row := hbox(12)
+	row.add_child(Avatar.new(c, 58))
 	var who := vbox(0)
+	who.alignment = BoxContainer.ALIGNMENT_CENTER
 	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var name := hbox(10)
 	name.add_child(label(c["name"], 21))
@@ -166,17 +175,27 @@ func _build_shelf() -> Control:
 	var col := vbox(8)
 	col.add_child(label("紀念品架　%d / %d" % [club.keepsakes.size(), Clubhouse.Data.KEEPSAKES.size()], 22, ACCENT))
 	col.add_child(label("每一件讓贏球多拿 %d 球探幣，現在 +%d。" % [Clubhouse.KEEP_COINS, club.win_coins()], 16, DIM, true))
+	var icons := GridContainer.new()
+	icons.columns = 8 if _portrait else 4
+	icons.add_theme_constant_override("h_separation", 6 if _portrait else 12)
+	icons.add_theme_constant_override("v_separation", 12)
+	col.add_child(icons)
 	for k: String in Clubhouse.Data.KEEPSAKES:
-		var d: Dictionary = Clubhouse.Data.KEEPSAKES[k]
 		var on: bool = k in club.keepsakes
-		if _portrait and not on:        # 直式放在最上面，只列拿到的，球員名單才不會被擠下去
-			continue
-		var item := vbox(0)
-		item.add_child(label("★ " + d["name"] if on else "？？？", 19, GOLD if on else DIM))
-		if on:
-			item.add_child(label(d["story"], 15, DIM, true))
-		col.add_child(item)
+		icons.add_child(KeepsakeIcon.new(k, on, 52.0 if _portrait else 76.0))
+	if not _portrait:
+		_keepsake_tales(col)
 	return panel(col, Color(1, 1, 1, 0.06), 16)
+
+
+## 已經拿到的紀念品：名字和一句故事。
+func _keepsake_tales(col: VBoxContainer) -> void:
+	for k: String in roster.clubhouse.keepsakes:
+		var d: Dictionary = Clubhouse.Data.KEEPSAKES[k]
+		var item := vbox(0)
+		item.add_child(label(d["name"], 19, GOLD))
+		item.add_child(label(d["story"], 15, DIM, true))
+		col.add_child(item)
 
 
 # ---------------------------------------------------------------- 故事
@@ -185,16 +204,11 @@ func _build_story(page: VBoxContainer) -> void:
 	var club := roster.clubhouse
 	var s := Clubhouse.story_of(club.story["id"])
 	var col := centered(page, 860)
-	col.add_child(label(club.text(s["title"]), 30 if _portrait else 38, ACCENT, true, true))
-	var cast := hbox(18)
-	cast.alignment = BoxContainer.ALIGNMENT_CENTER
-	for id: String in [club.story["a"], club.story["b"]]:
-		if id != "":
-			cast.add_child(_actor(id, id == club.story["a"]))
-	col.add_child(cast)
-	col.add_child(label(club.text(s["text"]), 21, Color.WHITE, true, true))
+	var ids := [club.story["a"], club.story["b"]].filter(func(id: String) -> bool: return id != "")
+	var words := _scene(col, ids, club.text(s["title"]), ACCENT)
+	words.add_child(label(club.text(s["text"]), 21, Color.WHITE, true))
 	if club.met.has(club.story["a"]):
-		col.add_child(label("%s：%s" % [CardRules.card(club.story["a"])["name"], Clubhouse.Data.PERSONALITIES[Clubhouse.personality(club.story["a"])]["hint"]], 17, DIM, true, true))
+		words.add_child(label("%s：%s" % [CardRules.card(club.story["a"])["name"], Clubhouse.Data.PERSONALITIES[Clubhouse.personality(club.story["a"])]["hint"]], 17, DIM, true))
 	for i in s["options"].size():
 		var o: Dictionary = s["options"][i]
 		var cost := int(o.get("cost", 0))
@@ -205,19 +219,38 @@ func _build_story(page: VBoxContainer) -> void:
 		col.add_child(b)
 
 
-func _actor(id: String, lead: bool) -> Control:
-	var col := vbox(2)
-	var w := 118.0 if lead else 96.0
-	var v := CardView.new(CardRules.card(id), Vector2(w, w * CardView.BASE.y / CardView.BASE.x))
-	v.show_growth(roster)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	col.alignment = BoxContainer.ALIGNMENT_END
-	col.add_child(v)
-	var p := _personality(id, 17)
-	p.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(p)
-	return col
+## 場景加上對話框，回傳對話框裡放文字的那一欄。
+func _scene(col: VBoxContainer, ids: Array, title: String, color: Color) -> VBoxContainer:
+	var box := vbox(0)
+	col.add_child(box)
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", Look.panel(Color(0.02, 0.03, 0.06, 0.9), 12, 3))
+	frame.add_child(Stage.new(ids, 250.0 if _portrait else 270.0))
+	box.add_child(frame)
+	var words := vbox(8)
+	var head := label(title, 27 if _portrait else 32, color, true)
+	head.name = "Title"
+	words.add_child(head)
+	var names := HFlowContainer.new()
+	names.add_theme_constant_override("h_separation", 8)
+	for id: String in ids:
+		names.add_child(_name_tag(id))
+	words.add_child(names)
+	box.add_child(panel(words, Color(0.09, 0.13, 0.21, 0.95), 18, Color(color, 0.45)))
+	return words
+
+
+## 「陳金蜂　熱血」的小名牌，前面是頭像。
+func _name_tag(id: String) -> Control:
+	var row := hbox(7)
+	var c := CardRules.card(id)
+	row.add_child(Avatar.new(c, 30))
+	row.add_child(label(c["name"], 18))
+	row.add_child(_personality(id, 16))
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Look.panel(Color(1, 1, 1, 0.06), 19, 10))
+	p.add_child(row)
+	return p
 
 
 func _choose(i: int, cost: int) -> void:
@@ -236,13 +269,8 @@ func _build_result(page: VBoxContainer) -> void:
 	var who: String = CardRules.card(id)["name"]
 	var col := centered(page, 760)
 	var g: Array = GRADES[r["grade"]]
-	var title := label(g[0], 32 if _portrait else 42, g[1], false, true)
-	col.add_child(title)
-	var cast := hbox(0)
-	cast.alignment = BoxContainer.ALIGNMENT_CENTER
-	cast.add_child(_actor(id, true))
-	col.add_child(cast)
-	col.add_child(label(r["text"], 22, Color.WHITE, true, true))
+	var words := _scene(col, [id], g[0], g[1])
+	words.add_child(label(r["text"], 21, Color.WHITE, true))
 	var rows := vbox(6)
 	if r["learned"]:
 		var p: Dictionary = Clubhouse.Data.PERSONALITIES[Clubhouse.personality(id)]
@@ -272,5 +300,3 @@ func _build_result(page: VBoxContainer) -> void:
 	var ok := button("繼續", _next, true, 24)
 	ok.name = "Ok"
 	col.add_child(ok)
-	title.modulate.a = 0.0
-	create_tween().tween_property(title, "modulate:a", 1.0, 0.25)
