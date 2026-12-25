@@ -7,6 +7,7 @@ signal closed
 signal growth_requested(id: String)     # 打開這位球員的養成頁
 signal album_requested                  # 打開球員圖鑑
 signal pact_requested                   # 打開結拜
+signal card_revealed(rarity: String)    # 獎勵卡翻開了一張，main.gd 配音效
 signal clubhouse_requested              # 打開休息室
 signal import_requested(id: String)     # 匯入人物；id 是要修改的那位，空字串是清單
 
@@ -290,7 +291,9 @@ func _rebuild() -> void:
 		margin.add_child(_build_reward())
 		if _revealing:
 			for i in _reward.size():
-				(_root.find_child("Reward_" + str(_reward[i]), true, false) as CardView).flip(0.35 + 0.28 * i)
+				var v := _root.find_child("Reward_" + str(_reward[i]), true, false) as CardView
+				v.revealed.connect(func() -> void: card_revealed.emit(CardRules.rarity_of(v.card)))
+				v.flip(0.35 + 0.28 * i)
 		return
 	var page := _vbox(12)
 	margin.add_child(page)

@@ -687,6 +687,11 @@ func _ready() -> void:
 	clubhouse_screen = ClubhouseScreen.new()
 	clubhouse_screen.setup(roster, career)
 	add_child(clubhouse_screen)
+	team_screen.card_revealed.connect(func(rarity: String) -> void:
+		sfx.play_whoosh()
+		if rarity in ["SSR", "SR"]:        # 好卡：觀眾也跟著叫
+			sfx.play_crack(1.0 if rarity == "SSR" else 0.5)
+			sfx.cheer(1.0 if rarity == "SSR" else 0.5))
 	team_screen.clubhouse_requested.connect(clubhouse_screen.open)
 	clubhouse_screen.closed.connect(team_screen.refresh)
 	staff_screen = StaffScreen.new()

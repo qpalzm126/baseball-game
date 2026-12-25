@@ -60,10 +60,36 @@ static func panel(color: Color, p_radius := 12.0, margin := 18.0, border := Colo
 	return _make(Color(color.lightened(0.15), minf(1.0, color.a * 1.7)), Color(color, color.a * 0.75), border if own else Color(0.75, 0.86, 1.0, 0.13), p_radius, margin, 0.0, 2 if own else 1)
 
 
+## 比賽畫面上的深色玻璃底，後面是球場也看得清楚字。
+static func glass(p_radius := 12.0, margin := 14.0) -> StyleBox:
+	return _make(Color(0.10, 0.15, 0.25, 0.84), Color(0.025, 0.045, 0.09, 0.80), Color(0.75, 0.86, 1.0, 0.20), p_radius, margin)
+
+
+## 量表：深色溝槽加上有光澤的填色。
+static func bar(to: RID, rect: Rect2, value: float, color: Color) -> void:
+	var r := rect.size.y * 0.5
+	gradient(to, rect.grow(1.5), r + 1.5, Color(0, 0, 0, 0.75), Color(0.30, 0.38, 0.52, 0.75))
+	gradient(to, rect, r, Color(0.02, 0.03, 0.06, 0.95), Color(0.07, 0.10, 0.16, 0.95))
+	if value > 0.0:
+		var full := Rect2(rect.position, Vector2(maxf(rect.size.y, rect.size.x * minf(value, 1.0)), rect.size.y))
+		gradient(to, full, r, color.lightened(0.35), color.darkened(0.22))
+
+
+## 上下漸層的圓角矩形。
+static func gradient(to: RID, rect: Rect2, r: float, from: Color, until: Color) -> void:
+	if rect.size.x < 1.0 or rect.size.y < 1.0:      # 版面還沒排好
+		return
+	var pts := rounded(rect, r)
+	var colors := PackedColorArray()
+	for p in pts:
+		colors.append(from.lerp(until, (p.y - rect.position.y) / rect.size.y))
+	RenderingServer.canvas_item_add_polygon(to, pts, colors)
+
+
 ## 把一顆按鈕換成這個顏色。
-static func dress(b: Button, color: Color, ink := Color.WHITE) -> void:
+static func dress(b: Button, color: Color, ink := Color.WHITE, margin := 14.0) -> void:
 	for st: String in ["normal", "hover", "pressed", "disabled"]:
-		b.add_theme_stylebox_override(st, button(color, st))
+		b.add_theme_stylebox_override(st, button(color, st, 11.0, margin))
 	for c: String in ["font_color", "font_hover_color", "font_pressed_color"]:
 		b.add_theme_color_override(c, ink)
 
@@ -108,7 +134,7 @@ static func enter(content: Control) -> void:
 
 ## 圓角矩形的頂點。
 static func rounded(rect: Rect2, r: float) -> PackedVector2Array:
-	r = minf(r, minf(rect.size.x, rect.size.y) * 0.5)
+	r = minf(r, minf(rect.size.x, rect.size.y) * 0.48)      # 剛好一半時相鄰的角會重疊，多邊形畫不出來
 	var pts := PackedVector2Array()
 	var corners := [rect.position + Vector2(r, r), Vector2(rect.end.x - r, rect.position.y + r), rect.end - Vector2(r, r), Vector2(rect.position.x + r, rect.end.y - r)]
 	for i in 4:
@@ -124,9 +150,5 @@ func _draw(to: RID, rect: Rect2) -> void:
 	if lip > 0.0:
 		_base.draw(to, rect)
 		face.size.y -= lip
-	var pts := rounded(face.grow(-0.5), radius)
-	var colors := PackedColorArray()
-	for p in pts:
-		colors.append(top.lerp(bottom, (p.y - face.position.y) / face.size.y))
-	RenderingServer.canvas_item_add_polygon(to, pts, colors)
+	gradient(to, face.grow(-0.5), radius, top, bottom)
 	_edge.draw(to, face)

@@ -4,6 +4,7 @@ extends Control
 signal focus_pressed
 signal guess_pressed
 
+const Look := preload("res://scripts/game/ui_look.gd")
 const Extras := preload("res://scripts/game/batting_extras.gd")
 const TINT := Color(0.15, 0.4, 1.0, 0.16)
 
@@ -70,14 +71,12 @@ func sync(at_plate: bool, can_guess: bool, x: Extras, real_dt: float) -> void:
 	_shown = now
 	var full := x.focus >= 1.0
 	_focus.text = "專注：下一球" if x.armed else (("專注！" + ("（F）" if _keys else "")) if full else "專注 %d%%" % now[0])
-	_style(_focus, Color(0.1, 0.45, 1.0, 0.95) if x.armed else (Color(0.1, 0.3, 0.75, 0.92) if full else Color(0.04, 0.07, 0.12, 0.72)))
+	_style(_focus, Color(0.1, 0.45, 1.0) if x.armed else (Color(0.1, 0.3, 0.75) if full else Look.NEUTRAL))
 	_guess.text = "猜：%s%s" % [Extras.GUESS_NAMES[x.guess], "（V）" if _keys else ""]
-	_style(_guess, Color(0.5, 0.2, 0.65, 0.92) if x.guess > 0 else Color(0.04, 0.07, 0.12, 0.72))
+	_style(_guess, Color(0.5, 0.2, 0.65) if x.guess > 0 else Look.NEUTRAL)
 
 
 func _style(b: Button, color: Color) -> void:
-	for st: String in ["normal", "hover", "pressed"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = color.lightened(0.12) if st == "hover" else color
-		sb.set_corner_radius_all(12)
-		b.add_theme_stylebox_override(st, sb)
+	if b.get_meta("tint", Color.TRANSPARENT) != color:
+		b.set_meta("tint", color)
+		Look.dress(b, color)
