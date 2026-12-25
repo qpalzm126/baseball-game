@@ -8,6 +8,8 @@ const Scoreboard := preload("res://scripts/game/scoreboard.gd")
 const StandsShader := preload("res://shaders/stands.gdshader")
 const BackdropShader := preload("res://shaders/backdrop.gdshader")
 const FloodlightShader := preload("res://shaders/floodlight.gdshader")
+const WallShader := preload("res://shaders/wall.gdshader")
+const CrowdShader := preload("res://shaders/crowd.gdshader")
 const Ads := preload("res://assets/stadium/wall_ads.png")
 
 enum Part { TREAD, RISER, PLAIN, RIBBON, ROOF, GLASS }
@@ -21,7 +23,10 @@ const UPPER_FROM := 57.5           # 這個角度以外（界外側到本壘後�
 const EYE_HALF := 7.5              # 打者之眼：中外野這個角度以內不坐人
 const CONCRETE := Color(0.42, 0.44, 0.48)
 const SEAT := Color(0.07, 0.20, 0.42)
-const SHIRTS := [Color("e2e8f0"), Color("1e3a8a"), Color("b91c1c"), Color("f59e0b"), Color("0f172a"), Color("f8fafc"), Color("047857"), Color("7c3aed"), Color("fb7185")]
+## 球迷的衣服：主隊區、客隊區，和兩邊都有的便服。便服刻意灰一點，看台才不會像彩色紙屑。
+const HOME_SHIRTS := [Color("1f4fc4"), Color("f8fafc"), Color("3b82f6"), Color("eef3fa"), Color("1e3a8a")]
+const AWAY_SHIRTS := [Color("dc2626"), Color("fbf5ee"), Color("b91c1c"), Color("ef5a47")]
+const PLAIN_SHIRTS := [Color("64748b"), Color("cbd5e1"), Color("1f2937"), Color("e7c98f"), Color("4d9068"), Color("f0a53a"), Color("c26a8c"), Color("6fb3c9")]
 const TOWERS := [-152.0, -100.0, -30.0, 30.0, 100.0, 152.0]
 
 var crowd_material: ShaderMaterial
@@ -149,7 +154,7 @@ static func _vertex_material(rough := 0.75) -> StandardMaterial3D:
 
 func _build_wall() -> void:
 	var st := _start()
-	var green := Color(0.05, 0.22, 0.14)
+	var green := Color(0.12, 0.38, 0.26)
 	var a := -180.0
 	var k := 0
 	while a < 180.0:
@@ -162,7 +167,10 @@ func _build_wall() -> void:
 		_band(st, a, b, Vector2(-0.05, h + 0.1), Vector2(0.35, h + 0.1), Color(0.98, 0.80, 0.12), Part.PLAIN, 0.0, 1.0)
 		a = b
 		k += 1
-	_mesh(st, _vertex_material(0.7))
+	var m := ShaderMaterial.new()
+	m.shader = WallShader
+	m.set_shader_parameter("noise_tex", FieldBuilder.GroundNoise)
+	_mesh(st, m)
 
 
 func _build_ads() -> void:
@@ -171,7 +179,7 @@ func _build_ads() -> void:
 	for x in [15.5, 28.2, 34.2, 40.2]:
 		spots.append(Vector2(-x, 9.4))
 		spots.append(Vector2(x, 9.4))
-	for x in [58.0, 66.0, 74.0, 84.0]:
+	for x in [58.0, 66.0, 74.0, 84.0, 157.0, 169.5]:      # 最後兩個在本壘正後方，投球視角看得到
 		spots.append(Vector2(-x, 4.2))
 		spots.append(Vector2(x, 4.2))
 	for i in spots.size():
@@ -234,7 +242,7 @@ func _section(st: SurfaceTool, a: float, b: float, u0: float, u1: float, upper: 
 		_band(st, a, b, Vector2(d, y), Vector2(d, top), seat, Part.PLAIN if eye else Part.RISER, u0, u1)
 		_band(st, a, b, Vector2(d, top), Vector2(d + ROW_DEPTH, top), floor_color, Part.PLAIN if eye else Part.TREAD, u0, u1)
 		if not eye:
-			_fill_row(a, b, d + 0.62, top, 0.22)
+			_fill_row(a, b, d + 0.62, top, 0.12)
 		d += ROW_DEPTH
 		y = top
 	if not upper:
@@ -254,7 +262,7 @@ func _section(st: SurfaceTool, a: float, b: float, u0: float, u1: float, upper: 
 			_band(st, a, b, Vector2(d, y), Vector2(d, top), seat, Part.RISER, u0, u1)
 			y = top
 		_band(st, a, b, Vector2(d, y), Vector2(d + ROW_DEPTH, y), floor_color, Part.TREAD, u0, u1)
-		_fill_row(a, b, d + 0.62, y, 0.4)
+		_fill_row(a, b, d + 0.62, y, 0.25)
 		d += ROW_DEPTH
 	_band(st, a, b, Vector2(d, y), Vector2(d, y + 5.6), CONCRETE * 0.6, Part.PLAIN, u0, u1)
 	_band(st, a, b, Vector2(d + 1.0, y + 5.4), Vector2(front + 1.0, y + 7.4), Color(0.26, 0.29, 0.33), Part.ROOF, u0, u1)
@@ -280,8 +288,15 @@ func _fill_row(a: float, b: float, depth: float, y: float, empty: float) -> void
 		if randf() < empty:
 			continue
 		var at := p.lerp(q, (float(k) + 0.5) / n)
-		_seats.append(Transform3D(Basis.from_scale(Vector3(1.0, randf_range(0.85, 1.15), 1.0)), at + Vector3(0.0, 0.35, 0.0)))
-		_shirts.append(SHIRTS[randi() % SHIRTS.size()])
+		var child := randf() < 0.12
+		var tall := randf_range(0.80, 0.92) if child else randf_range(1.06, 1.24)
+		_seats.append(Transform3D(Basis.from_scale(Vector3(1.0, tall, 1.0)), at + Vector3(0.0, 0.35, 0.0)))
+		# 三壘側是客隊球迷，越往中間越混在一起
+		var away := randf() < smoothstep(20.0, 55.0, -a) * (1.0 - smoothstep(120.0, 150.0, -a)) * 0.9 + 0.05
+		var fans: Array = PLAIN_SHIRTS if randf() < 0.34 else (AWAY_SHIRTS if away else HOME_SHIRTS)
+		var shirt: Color = fans[randi() % fans.size()].darkened(randf() * 0.15).srgb_to_linear()
+		shirt.a = 0.0 if away else 1.0
+		_shirts.append(shirt)
 
 
 func _build_crowd() -> void:
@@ -299,8 +314,7 @@ func _build_crowd() -> void:
 	_seats.clear()
 	_shirts.clear()
 	crowd_material = ShaderMaterial.new()
-	crowd_material.shader = Shader.new()
-	crowd_material.shader.code = FieldBuilder.CROWD_SHADER
+	crowd_material.shader = CrowdShader
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = crowd_material

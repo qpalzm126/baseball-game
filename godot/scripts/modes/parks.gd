@@ -47,12 +47,11 @@ static func apply_look(root: Node3D, park: Dictionary) -> void:
 	var env: Environment = (root.find_children("*", "WorldEnvironment", false, false)[0] as WorldEnvironment).environment
 	var sun: DirectionalLight3D = root.find_children("*", "DirectionalLight3D", false, false)[0]
 	var sky := env.sky.sky_material as ProceduralSkyMaterial
-	var grass: ShaderMaterial = root.get_meta("grass_material")
-	var dirt: Material = root.get_meta("dirt_material")
+	var ground: ShaderMaterial = root.get_meta("ground_material")
 	if _defaults.is_empty():
-		_defaults = {"dirt": _dirt_color(dirt), "top": sky.sky_top_color, "horizon": sky.sky_horizon_color, "sun": sun.light_energy, "sun_color": sun.light_color,
+		_defaults = {"dirt": ground.get_shader_parameter("base"), "top": sky.sky_top_color, "horizon": sky.sky_horizon_color, "sun": sun.light_energy, "sun_color": sun.light_color,
 			"ambient": env.ambient_light_energy, "fog": env.fog_light_color, "fog_density": env.fog_density,
-			"grass_a": _param(grass, "grass_a", Color(0.19, 0.43, 0.15)), "grass_b": _param(grass, "grass_b", Color(0.24, 0.52, 0.18))}
+			"grass_a": ground.get_shader_parameter("grass_a"), "grass_b": ground.get_shader_parameter("grass_b")}
 	var look: Dictionary = _defaults.merged(park.get("look", {}), true)
 	sky.sky_top_color = look["top"]
 	sky.sky_horizon_color = look["horizon"]
@@ -66,27 +65,15 @@ static func apply_look(root: Node3D, park: Dictionary) -> void:
 	env.ambient_light_color = Color(0.36, 0.4, 0.5)
 	env.fog_light_color = look["fog"]
 	env.fog_density = look["fog_density"]
-	if dirt is ShaderMaterial:
-		(dirt as ShaderMaterial).set_shader_parameter("base", look["dirt"])
-	else:
-		(dirt as StandardMaterial3D).albedo_color = look["dirt"]
+	ground.set_shader_parameter("base", look["dirt"])
+	ground.set_shader_parameter("dry", 0.0 if park.get("look", {}).has("grass_a") else 1.0)
 	var wet: float = look.get("grass", 1.0)
-	grass.set_shader_parameter("grass_a", (look["grass_a"] as Color) * Color(wet, wet, wet))
-	grass.set_shader_parameter("grass_b", (look["grass_b"] as Color) * Color(wet, wet, wet))
+	ground.set_shader_parameter("grass_a", (look["grass_a"] as Color) * Color(wet, wet, wet))
+	ground.set_shader_parameter("grass_b", (look["grass_b"] as Color) * Color(wet, wet, wet))
 	sky.sky_cover = _stars() if dark else null
 	sky.sky_cover_modulate = Color(1, 1, 1, look.get("stars", 0.0))
 	_toggle(root, "Earth", look.get("earth", false), _make_earth)
 	_toggle(root, "Rain", park.get("rain", false), _make_rain)
-
-
-## 紅土可能是一般材質，也可能是有紋理的 shader（顏色參數叫 base）。
-static func _dirt_color(m: Material) -> Color:
-	return _param(m, "base", Color(0.60, 0.42, 0.28)) if m is ShaderMaterial else (m as StandardMaterial3D).albedo_color
-
-
-static func _param(m: ShaderMaterial, key: String, fallback: Color) -> Color:
-	var v: Variant = m.get_shader_parameter(key)
-	return v if v is Color else fallback
 
 
 static func _toggle(root: Node3D, id: String, on: bool, make: Callable) -> void:

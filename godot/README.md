@@ -187,7 +187,7 @@ scripts/game/      遊戲層
   radar.gd           能力雷達圖
   menu.gd            主選單、暫停、比賽結束畫面
   ui_font.gd         介面字型（網頁版用打包的中文子集）
-  field_builder.gd   球場裡面：天空、燈光、草皮、紅土、壘包
+  field_builder.gd   球場裡面：天空、燈光、草皮、紅土、壘包（地面和粉筆線都畫在 shaders/ground.gdshader）
   stadium.gd         球場外圈：牆與廣告、雙層看台、觀眾、燈塔、旗子、雲和城市（天色暗了會自動開燈）
   scoreboard.gd      中外野的大計分板
   victory.gd         贏球後全隊衝進場慶祝
