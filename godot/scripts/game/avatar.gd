@@ -17,6 +17,7 @@ const BONES := {
 	"IndexProximal": "index_01_{s}", "IndexIntermediate": "index_02_{s}", "IndexDistal": "index_03_{s}",
 	"MiddleProximal": "middle_01_{s}", "MiddleIntermediate": "middle_02_{s}", "MiddleDistal": "middle_03_{s}",
 	"RingProximal": "ring_01_{s}", "RingIntermediate": "ring_02_{s}", "RingDistal": "ring_03_{s}",
+	"ThumbMetacarpal": "thumb_01_{s}", "ThumbProximal": "thumb_02_{s}", "ThumbIntermediate": "thumb_03_{s}", "ThumbDistal": "thumb_04_{s}",
 	"LittleProximal": "pinky_01_{s}", "LittleIntermediate": "pinky_02_{s}", "LittleDistal": "pinky_03_{s}",
 }
 ## 沒有這些骨頭就擺不出動作。
