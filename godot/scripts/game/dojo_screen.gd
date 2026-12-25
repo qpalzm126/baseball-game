@@ -7,7 +7,7 @@ const Drill := preload("res://scripts/dojo/drill.gd")
 const CardView := preload("res://scripts/game/card_view.gd")
 const Rules := Dojo.Roster.Rules
 
-enum Page { HOME, PICK, PLAY, RESULT }
+enum Page { HOME, PICK, PLAY, RESULT, SKILLS }
 
 var dojo: Dojo
 var sound: DojoSfx
@@ -84,6 +84,8 @@ func _build(page: VBoxContainer) -> void:
 			_build_pick(page)
 		Page.RESULT:
 			_build_result(page)
+		Page.SKILLS:
+			_build_skills(page)
 
 
 func _header(page: VBoxContainer, title: String, back: String) -> void:
@@ -183,6 +185,13 @@ func _realm_panel() -> Control:
 	if r > 0:
 		row.add_child(label("修煉點 +%d%%" % roundi(r * Dojo.REALM_BONUS * 100), 17, GOOD))
 	v.add_child(row)
+	if r > 0:
+		var now := dojo.skill()
+		var sk := button("功法：%s" % (now["name"] if not now.is_empty() else "沒有帶"), func() -> void: _go(Page.SKILLS), false, 18)
+		sk.name = "Skills"
+		sk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sk.custom_minimum_size.y = 44
+		v.add_child(sk)
 	if dojo.top_realm():
 		v.add_child(label("已經沒有人能教你了。", 17, DIM, true))
 		return panel(v, Color(1, 1, 1, 0.06), 14)
@@ -195,6 +204,32 @@ func _realm_panel() -> Control:
 	else:
 		v.add_child(label("修為 %d / %d，滿了就能渡劫突破到「%s」" % [dojo.power(), info["need"], Dojo.REALMS[r + 1]["name"]], 16, DIM, true))
 	return panel(v, Color(1, 1, 1, 0.06), 14, Color("fde047") if dojo.ready_to_break() else Color.TRANSPARENT)
+
+
+# ---------------------------------------------------------------- 功法
+
+func _build_skills(page: VBoxContainer) -> void:
+	_header(page, "功法", "修煉場")
+	page.add_child(label("每突破一個境界學會一招，一次帶一招進一般比賽和球季。挑戰和闖關不能用。", 18, DIM, true))
+	var scroll := scroller()
+	page.add_child(scroll)
+	var list := vbox(10)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var now := dojo.skill()
+	for i in Dojo.SKILLS.size():
+		var s: Dictionary = Dojo.SKILLS[i]
+		var known := dojo.skill_open(i)
+		var on: bool = now.get("id", "") == s["id"]
+		var t := tile(func() -> void:
+			dojo.equip(-1 if on else i)
+			sound.play("pluck", 1.0 if on else 1.5)
+			rebuild(), Color(ACCENT, 0.22) if on else Color(1, 1, 1, 0.07), ACCENT if on else Color.TRANSPARENT)
+		(t[0] as Button).disabled = not known
+		(t[0] as Button).name = "Skill%d" % i
+		t[1].add_child(label(s["name"] + ("　✓ 帶著" if on else ""), 23, Color.WHITE if known else DIM))
+		t[1].add_child(label(s["desc"] if known else "突破到「%s」學會" % Dojo.REALMS[i + 1]["name"], 17, GOOD if known else DIM, true))
+		list.add_child(t[0])
 
 
 # ---------------------------------------------------------------- 挑弟子與難度
@@ -367,6 +402,8 @@ func _tribulation_result(col: VBoxContainer, o: Dictionary) -> void:
 		col.add_child(label("突破成功！", 30, GOOD, false, true))
 		col.add_child(label(realm_name, 84, Color("fde047"), false, true))
 		col.add_child(label("修煉點 +%d%%　球探幣 +%d" % [roundi(o["realm"] * Dojo.REALM_BONUS * 100), o["coins"]], 21, Color.WHITE, true, true))
+		var learned: Dictionary = Dojo.SKILLS[o["realm"] - 1]
+		col.add_child(panel(label("學會功法「%s」\n%s" % [learned["name"], learned["desc"]], 21, GOOD, true, true)))
 		for lv: Dictionary in Dojo.LEVELS:
 			if lv["realm"] == o["realm"]:
 				col.add_child(label("開放新難度「%s」：修煉點 ×%s" % [lv["name"], str(lv["bonus"])], 20, ACCENT.lightened(0.25), true, true))

@@ -7,6 +7,7 @@ const Progress := preload("res://scripts/modes/progress.gd")
 const Career := preload("res://scripts/modes/career.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const Drill := preload("res://scripts/dojo/drill.gd")
+const Perks := preload("res://scripts/modes/perks.gd")
 const DojoSfx := preload("res://scripts/dojo/dojo_sfx.gd")
 
 const DT := 1.0 / 60.0
@@ -35,6 +36,13 @@ func expect(cond: bool, msg: String) -> void:
 
 func _test_data() -> void:
 	print("data")
+	expect(Dojo.SKILLS.size() == Dojo.REALMS.size() - 1, "每次突破都學一招")
+	var known := {}
+	for p: Dictionary in Perks.LIST:
+		known.merge(p.get("mul", {}))
+		known.merge(p.get("add", {}))
+	for s: Dictionary in Dojo.SKILLS:
+		expect((s.get("mul", {}).keys() + s.get("add", {}).keys()).all(func(k: String) -> bool: return known.has(k)), "功法 %s 的規則比賽認得" % s["name"])
 	for key: String in ["bat", "pit"]:
 		var got := Dojo.DRILLS.map(func(d: Dictionary) -> int: return d[key]).filter(func(i: int) -> bool: return i >= 0)
 		got.sort()
@@ -77,6 +85,11 @@ func _test_rules() -> void:
 	var coins := career.coins()
 	f = dojo.finish_tribulation(true)
 	expect(f["passed"] and dojo.realm() == 1 and dojo.power() == 0 and career.coins() == coins + 100, "突破到練氣並拿到獎勵")
+	expect(dojo.skill()["id"] == "breath", "學會第一招並自動帶上")
+	dojo.equip(1)
+	expect(dojo.skill()["id"] == "breath", "還沒學會的不能帶")
+	dojo.equip(-1)
+	expect(dojo.skill().is_empty(), "可以不帶")
 	expect(dojo.level_open(1) and is_equal_approx(dojo.bonus("chop", 1, "d1"), 1.25 * 1.05), "開放進階難度，修煉點多 5%")
 	for _i in 60:
 		o = dojo.finish(chop, 0, "peng", "bat", 1.0, "d1")

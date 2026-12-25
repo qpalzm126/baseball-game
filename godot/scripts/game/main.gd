@@ -251,7 +251,9 @@ var progress := Progress.new()
 var challenge_screen: ChallengeScreen
 var career: Career
 var career_screen: CareerScreen
+var dojo: Dojo
 var dojo_screen: DojoScreen
+var skill := {}                  # 這場帶的功法（Dojo.SKILLS），沒有就是空的
 var tour: Tour
 var tour_screen: TourScreen
 var season: Season
@@ -589,7 +591,8 @@ func _ready() -> void:
 	career_screen.opened.connect(menu.set_covered.bind(true))
 	career_screen.closed.connect(_open_main_menu)
 	dojo_screen = DojoScreen.new()
-	dojo_screen.setup(Dojo.new(progress, career, roster))
+	dojo = Dojo.new(progress, career, roster)
+	dojo_screen.setup(dojo)
 	add_child(dojo_screen)
 	menu.dojo_requested.connect(dojo_screen.open)
 	dojo_screen.opened.connect(menu.set_covered.bind(true))
@@ -930,7 +933,15 @@ func _set_park() -> void:
 
 ## 特殊比賽加的倍率，沒有就是 default。
 func _rule(key: String, default := 1.0) -> float:
-	return float(session.rules.get(key, default)) if session else default
+	var v := float(session.rules.get(key, default)) if session else default
+	if not skill.is_empty():
+		v = v * float(skill.get("mul", {}).get(key, 1.0)) + float(skill.get("add", {}).get(key, 0.0))
+	return v
+
+
+## 開場字幕最後加上這場帶的功法。
+func _skill_note() -> String:
+	return "" if skill.is_empty() else "\n功法「%s」：%s" % [skill["name"], skill["desc"]]
 
 
 func _new_game() -> void:
@@ -939,6 +950,8 @@ func _new_game() -> void:
 	hud.hide_bullpen()
 	batter_override = 0
 	_reset_stats()
+	# 功法只在一般比賽和球季有效，挑戰和闖關有自己的平衡
+	skill = dojo.skill() if kind == GameKind.GAME and (session == null or session is SeasonSession) else {}
 	var opp := session.opponent() if session else opponent
 	teams_def = [OPPONENTS[opp], HOME_TEAM]
 	if session:
@@ -1018,15 +1031,15 @@ func _new_game() -> void:
 	_refresh_hud()
 	if session:
 		var intro := session.intro()
-		hud.show_banner(intro[0], Color("fbbf24"), intro[1], true)
+		hud.show_banner(intro[0], Color("fbbf24"), intro[1] + _skill_note(), true)
 	elif game and teams_def[0].has("guest"):
 		var star := CardRules.card(teams_def[0]["guest"])
 		hud.show_banner("明星來襲！", Color("fbbf24"), "%s請來%s打第四棒%s%s" % [teams_def[0]["name"], star["name"],
 			"" if roster.owned.has(star["id"]) else "，贏球就能挖角",
-			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]], true)
+			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]] + _skill_note(), true)
 	elif game:
 		hud.show_banner("PLAY BALL!", Color("fbbf24"), "%s（客・%s）vs %s（主）　%d 局制%s" % [teams_def[0]["name"], teams_def[0]["style"], teams_def[1]["name"], innings,
-			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]], true)
+			"" if park_def == Parks.LIST[0] else "\n%s球場：%s" % [park_def["name"], park_def["desc"]]] + _skill_note(), true)
 	elif kind == GameKind.DERBY:
 		hud.show_banner("全壘打大賽", Color("fbbf24"), "熱氣球、飛碟都能打！黃金球 %d 分，%d 出局結束" % [DERBY_GOLD_POINTS, DERBY_OUTS], true)
 

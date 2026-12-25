@@ -41,6 +41,17 @@ const REALMS := [
 	{"name": "大乘", "need": 1100, "reward": 550},
 	{"name": "棒球之神", "need": 0, "reward": 800},
 ]
+
+## 功法：第 n 個在第 n + 1 個境界學會，一次帶一個進一般比賽和球季。mul／add 的 key 跟 perks.gd 一樣，由 main.gd 的 _rule() 使用。
+const SKILLS := [
+	{"id": "breath", "name": "吐納法", "desc": "控球誤差 -15%", "mul": {"pitch_miss": 0.85}},
+	{"id": "iron", "name": "鐵布衫", "desc": "對手的擊球初速 -2%", "mul": {"pitch_ev": 0.98}},
+	{"id": "light", "name": "水上飄", "desc": "全隊跑壘速度 +2%", "mul": {"run_speed": 1.02}},
+	{"id": "dragon", "name": "降龍棒法", "desc": "擊球初速 +2.5%", "mul": {"bat_power": 1.025}},
+	{"id": "eye", "name": "天眼通", "desc": "碰得到球的範圍 +15%", "mul": {"bat_contact": 1.15}},
+	{"id": "step", "name": "凌波微步", "desc": "野手跑得更快，飛撲接到的機率 +15%", "mul": {"field_range": 1.03}, "add": {"field_dive": 0.15}},
+	{"id": "thunder", "name": "雷霆萬鈞", "desc": "打到球時有兩成機率爆擊：初速 +10%", "add": {"crit": 0.2}},
+]
 const REALM_BONUS := 0.05        # 每個境界修煉點多 5%
 const DAILY_BONUS := 2.0         # 每個小遊戲每天第一次加倍
 const FAIL_LOSS := 0.1           # 渡劫失敗掉一成修為
@@ -157,6 +168,8 @@ func finish_tribulation(passed: bool) -> Dictionary:
 		var next := realm() + 1
 		progress.file.set_value("dojo", "realm", next)
 		progress.file.set_value("dojo", "power", 0)
+		if skill().is_empty():
+			equip(next - 1)      # 還沒帶功法時，學會的那一招直接帶上
 		career.earn(REALMS[next]["reward"])
 		return {"passed": true, "realm": next, "coins": REALMS[next]["reward"], "lost": 0}
 	var lost := roundi(int(REALMS[realm()]["need"]) * FAIL_LOSS)
@@ -187,6 +200,28 @@ func finish_trial(score: float, date := Career.today()) -> Dictionary:
 	progress.file.set_value("dojo", "trial", date)
 	career.earn(TRIAL_COINS)
 	return {"passed": true, "coins": TRIAL_COINS, "power": gain}
+
+
+# ---------------------------------------------------------------- 功法
+
+func skill_open(i: int) -> bool:
+	return realm() > i
+
+
+## 現在帶的功法，沒有就回傳空的。
+func skill() -> Dictionary:
+	var id: Variant = progress.file.get_value("dojo", "skill", "")
+	for i in SKILLS.size():
+		if SKILLS[i]["id"] == id and skill_open(i):
+			return SKILLS[i]
+	return {}
+
+
+## 帶上第 i 個功法，-1 是不帶。
+func equip(i: int) -> void:
+	if i < 0 or skill_open(i):
+		progress.file.set_value("dojo", "skill", "" if i < 0 else SKILLS[i]["id"])
+		progress.save()
 
 
 # ---------------------------------------------------------------- 弟子
