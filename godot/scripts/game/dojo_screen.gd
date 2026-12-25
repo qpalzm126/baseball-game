@@ -165,7 +165,7 @@ func _realm_panel() -> Control:
 		return panel(v, Color(1, 1, 1, 0.06), 14)
 	v.add_child(_bar(float(dojo.power()) / info["need"], Color("fde047")))
 	if dojo.ready_to_break():
-		var b := button("⚡ 渡劫：突破到「%s」" % Dojo.REALMS[r + 1]["name"], func() -> void: _play(Dojo.TRIBULATION), true, 22)
+		var b := button("渡劫：突破到「%s」" % Dojo.REALMS[r + 1]["name"], func() -> void: _play(Dojo.TRIBULATION), true, 22)
 		b.name = "Tribulation"
 		v.add_child(b)
 		v.add_child(label(Dojo.TRIBULATION["text"], 16, DIM, true))
@@ -261,7 +261,7 @@ func _play(game: Dictionary) -> void:
 	drill.cue.connect(sound.play)
 	drill.finished.connect(_finish)
 	_root.add_child(drill)
-	var quit := button("✕", _back, false, 24)
+	var quit := button("×", _back, false, 24)
 	quit.name = "Quit"
 	quit.add_theme_stylebox_override("normal", flat(Color(0, 0, 0, 0.45)))
 	quit.position = Vector2(8, 8)
@@ -313,7 +313,7 @@ func _build_result(page: VBoxContainer) -> void:
 	v.add_child(label("修為 +%d　球探幣 +%d" % [o["power"], o["coins"]], 19, ACCENT.lightened(0.25), true, true))
 	col.add_child(panel(v))
 	if dojo.ready_to_break():
-		col.add_child(button("⚡ 修為滿了，去渡劫！", func() -> void: _play(Dojo.TRIBULATION), true, 22))
+		col.add_child(button("修為滿了，去渡劫！", func() -> void: _play(Dojo.TRIBULATION), true, 22))
 	var again := button("▶  再練一次", func() -> void: _play(_game), not dojo.ready_to_break(), 22)
 	again.name = "Again"
 	col.add_child(again)
