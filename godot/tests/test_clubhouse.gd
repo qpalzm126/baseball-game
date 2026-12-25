@@ -4,6 +4,7 @@ extends SceneTree
 const Rules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const Clubhouse := preload("res://scripts/cards/clubhouse.gd")
+const Quotes := preload("res://scripts/cards/quotes.gd")
 const Data := preload("res://scripts/cards/clubhouse_data.gd")
 
 var failures := 0
@@ -13,6 +14,7 @@ var rng := RandomNumberGenerator.new()
 func _init() -> void:
 	rng.seed = 7
 	_test_data()
+	_test_quotes()
 	_test_choose()
 	_test_loyal()
 	_test_flow()
@@ -74,6 +76,18 @@ func _test_data() -> void:
 	want.sort()
 	expect(kept == want, "每件紀念品都有故事拿得到")
 	expect(Rules.Data.CARDS.all(func(c: Dictionary) -> bool: return Data.PERSONALITIES.has(Data.PERSONALITY_OF.get(c["id"], ""))), "每張卡都有個性")
+
+
+func _test_quotes() -> void:
+	print("比賽中的台詞")
+	var bad := []
+	for p: String in Data.PERSONALITIES:
+		for e: String in Quotes.CHANCE:
+			for l: String in Quotes.LINES.get(p, {}).get(e, [""]):
+				if l == "" or l.length() > 16:      # 特寫放得下兩行
+					bad.append("%s %s %s" % [p, e, l])
+	expect(bad.is_empty(), "每種個性、每種時機都有放得下的台詞 %s" % [bad])
+	expect(Quotes.pick("peng", "hr", false, rng) in Quotes.LINES["shy"]["hr"] and Quotes.pick("peng", "hr", true, rng) in Quotes.LOYAL_HR, "死忠的全壘打台詞不一樣")
 
 
 func _test_choose() -> void:

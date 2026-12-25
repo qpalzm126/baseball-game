@@ -583,9 +583,22 @@ func _ready() -> void:
 
 ## 特殊能力發動的特寫。
 func show_trait(roster: CutIn.CardView.Roster, card: Dictionary, trait_id: String) -> void:
-	# 橫式放在雷達圖和球種清單中間；大字還在的時候等它收掉再出來
-	var busy := _banner_tween != null and _banner_tween.is_running()
-	cut_in.show_trait(roster, card, trait_id, 250.0 if _portrait else 418.0, BANNER_WAIT if busy else 0.0)
+	cut_in.show_trait(roster, card, trait_id, _cut_in_y(), _cut_in_wait())
+
+
+## 球員說一句話。
+func show_quote(roster: CutIn.CardView.Roster, card: Dictionary, text: String) -> void:
+	cut_in.show_quote(roster, card, text, _cut_in_y(), _cut_in_wait())
+
+
+## 橫式放在雷達圖和球種清單中間。
+func _cut_in_y() -> float:
+	return 250.0 if _portrait else 418.0
+
+
+## 大字還在的時候等它收掉再出來。
+func _cut_in_wait() -> float:
+	return BANNER_WAIT if _banner_tween != null and _banner_tween.is_running() else 0.0
 
 
 ## 直式（手機）與橫式的排版。portrait：畫面比寬還高；touch：有觸控螢幕，改顯示觸控說明與暫停鍵。

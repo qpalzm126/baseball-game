@@ -40,6 +40,7 @@ const CareerScreen := preload("res://scripts/game/career_screen.gd")
 const LegendScreen := preload("res://scripts/game/legend_screen.gd")
 const GrowthScreen := preload("res://scripts/game/growth_screen.gd")
 const AlbumScreen := preload("res://scripts/game/album_screen.gd")
+const Quotes := preload("res://scripts/cards/quotes.gd")
 const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
 const Season := preload("res://scripts/modes/season.gd")
 const SeasonSession := preload("res://scripts/modes/season_session.gd")
@@ -3131,6 +3132,10 @@ func _tally(key: String) -> void:
 		var line: Dictionary = today.get(who, {})
 		line[key] = int(line.get(key, 0)) + 1
 		today[who] = line
+		if role == Role.BAT and key in ["hr", "k"]:
+			_quote.call_deferred(my_hitters[game.current_batter()]["card"], key)     # 等結果的大字先出來
+		elif role == Role.PITCH and key == "k":
+			_quote.call_deferred(_my_pitcher()["card"], "whiff")
 		if role == Role.PITCH:
 			var arm: Dictionary = pitch_lines.get(my_arm, {})
 			arm[key] = int(arm.get(key, 0)) + 1
@@ -3884,6 +3889,18 @@ func _announce_traits() -> void:
 			hud.show_trait(roster, who["card"], t)
 			sfx.play_whoosh()
 			return
+	if bat and not _announced.has("clutch") and ctx["last"] and (game.bases[1] >= 0 or game.bases[2] >= 0) and game.score[GameState.HOME] <= game.score[GameState.AWAY]:
+		_announced["clutch"] = true
+		_quote(who["card"], "clutch")
+
+
+## 球員開口說話（不一定每次都說）。
+func _quote(card: Dictionary, event: String) -> void:
+	if autoplay:
+		return
+	var text := Quotes.pick(card["id"], event, roster.growth.loyal.has(card["id"]), rng)
+	if text != "":
+		hud.show_quote(roster, card, text)
 
 
 ## 投手特殊能力看的局面。

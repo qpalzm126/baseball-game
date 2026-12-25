@@ -1,9 +1,10 @@
 extends Control
-## 能力發動特寫：特殊能力在目前局面觸發時，球員卡從左邊衝進來，停一下再衝出去。不擋操作，也不會停住比賽。
+## 球員特寫：特殊能力觸發或球員開口說話時，球員卡從左邊衝進來，停一下再衝出去。不擋操作，也不會停住比賽。
 
 const CardView := preload("res://scripts/game/card_view.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 const HOLD := 1.1
+const QUOTE_HOLD := 1.7
 const SIZE := Vector2(400, 128)
 
 var _tween: Tween
@@ -33,9 +34,20 @@ class Slash:
 
 ## y：畫面上的高度。delay：等幾秒才進來。
 func show_trait(roster: CardView.Roster, card: Dictionary, trait_id: String, y: float, delay := 0.0) -> void:
-	clear()
 	var t: Dictionary = CardRules.Data.TRAITS[trait_id]
 	var tint: Color = Color("fbbf24") if roster.growth.awake.get(card["id"], "") == trait_id else (CardRules.RARITY_COLORS[CardRules.rarity_of(card)] as Color).lightened(0.3)
+	_slide(roster, card, tint, [[card["name"], 18, Color.WHITE, 22.0], ["★ %s" % t["name"], 30, tint, 42.0], [t["desc"], 14, Color(0.85, 0.9, 0.96), 84.0]], y, delay, HOLD)
+
+
+## 球員說一句話。
+func show_quote(roster: CardView.Roster, card: Dictionary, text: String, y: float, delay := 0.0) -> void:
+	var tint := (CardRules.RARITY_COLORS[CardRules.rarity_of(card)] as Color).lightened(0.3)
+	_slide(roster, card, tint, [[card["name"], 16, tint, 20.0], ["「%s」" % text, 21, Color.WHITE, 42.0]], y, delay, QUOTE_HOLD)
+
+
+## lines：[文字, 字級, 顏色, 高度]。只有兩行時（名字和一句話），第二行太長會折行。
+func _slide(roster: CardView.Roster, card: Dictionary, tint: Color, lines: Array, y: float, delay: float, hold: float) -> void:
+	clear()
 	_box = Slash.new()
 	_box.tint = tint
 	_box.size = SIZE
@@ -46,15 +58,18 @@ func show_trait(roster: CardView.Roster, card: Dictionary, trait_id: String, y: 
 	view.position = Vector2(10, 3)
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_box.add_child(view)
-	for l: Array in [[card["name"], 18, Color.WHITE, 22.0], ["★ %s" % t["name"], 30, tint, 42.0], [t["desc"], 14, Color(0.85, 0.9, 0.96), 84.0]]:
+	for l: Array in lines:
 		var label := Label.new()
 		label.text = l[0]
 		label.add_theme_font_size_override("font_size", l[1])
 		label.add_theme_color_override("font_color", l[2])
 		label.position = Vector2(116, l[3])
 		label.size = Vector2(240, 20)
-		label.clip_text = true
-		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		if lines.size() == 2 and l == lines[-1]:
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		else:
+			label.clip_text = true
+			label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_box.add_child(label)
 	_box.position = Vector2(-SIZE.x - 30, y)
@@ -62,7 +77,7 @@ func show_trait(roster: CardView.Roster, card: Dictionary, trait_id: String, y: 
 	if delay > 0.0:
 		_tween.tween_interval(delay)
 	_tween.tween_property(_box, "position:x", 0.0, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(_box, "position:x", 10.0, HOLD)
+	_tween.tween_property(_box, "position:x", 10.0, hold)
 	_tween.tween_property(_box, "position:x", -SIZE.x - 30, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_tween.tween_callback(clear)
 
