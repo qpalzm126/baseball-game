@@ -1,6 +1,8 @@
 extends Button
 ## 一張球員卡（也用來畫空的守備位置）。所有尺寸以 BASE 為準，依實際大小縮放。
 
+signal revealed            # 從卡背翻到正面的那一刻
+
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 const Portraits := preload("res://scripts/game/portraits.gd")
@@ -69,7 +71,9 @@ func flip(delay := 0.0) -> void:
 			t.tween_property(self, "rotation", 0.05 if i % 2 == 0 else -0.05, 0.06)
 		t.tween_property(self, "rotation", 0.0, 0.05)
 	t.tween_property(self, "scale", Vector2(0.02, 1.08), 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	t.tween_callback(set_face_down.bind(false))
+	t.tween_callback(func() -> void:
+		set_face_down(false)
+		revealed.emit())
 	t.tween_property(self, "scale", Vector2(1.06, 1.06), 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	t.tween_property(self, "scale", Vector2.ONE, 0.12)
 	t.parallel().tween_property(self, "_flash", 0.0, 0.5 if strong else 0.3).from(1.0)
