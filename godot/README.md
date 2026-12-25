@@ -210,6 +210,7 @@ scripts/game/      遊戲層
   batting_extras.gd  專注力與猜球的規則
   bat_buttons.gd     專注與猜球按鈕
   camera_rig.gd      鏡頭的平滑移動與追球（轉速有上限，不會亂轉）
+  play_frame.gd      球打進場內後鏡頭要框住誰：處理球的人、要傳的壘包
   squad.gd           兩隊 26 名球員的擺位與動作播放
   team_screen.gd     組隊畫面與賽後選卡
   legend_screen.gd   草根傳奇的畫面（規則在 scripts/modes/legend.gd，事件與出身在 legend_data.gd）
@@ -248,7 +249,7 @@ tests/test_play_sim.gd   守備與跑壘測試
 tests/test_cards.gd      球員卡與組隊規則測試
 tests/test_growth.gd     球員養成測試
 tests/test_legend.gd     草根傳奇測試與平衡模擬
-tests/test_camera.gd     追球鏡頭測試
+tests/test_camera.gd     追球與守備鏡頭測試（轉動和變焦的速度、球有沒有在畫面裡、人物夠不夠大）
 tests/test_poses.gd      球員動作測試
 tests/test_imports.gd    匯入人物測試（make_vrm.gd 用內建的 CC0 人形產生測試用的 VRM）
 tests/test_modes.gd      特殊模式的規則測試
