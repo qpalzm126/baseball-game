@@ -33,6 +33,8 @@ const GUESSES := {
 	"foot": "foot", "ankle": "foot", "toebase": "ball", "toe": "ball", "toes": "ball", "ball": "ball",
 }
 
+const Motion := preload("res://scripts/game/secondary_motion.gd")
+
 static var _cache := {}
 
 
@@ -52,7 +54,7 @@ static func forget(path: String) -> void:
 	_cache.erase(path)
 
 
-## 回傳 {"error": 給玩家看的原因}，或 {"scene": PackedScene, "bones": 遊戲骨名 → 骨頭名字, "norm": 骨架空間 → 標準空間, "place": 模型根節點 → 標準空間}。
+## 回傳 {"error": 給玩家看的原因}，或 {"scene": PackedScene, "bones": 遊戲骨名 → 骨頭名字, "norm": 骨架空間 → 標準空間, "place": 模型根節點 → 標準空間, "motion": 會擺動的骨頭（見 secondary_motion.gd）}。
 static func parse(bytes: PackedByteArray) -> Dictionary:
 	if bytes.size() > MAX_BYTES:
 		return {"error": "檔案太大了，請用 %d MB 以內的模型" % (MAX_BYTES / 1048576)}
@@ -132,7 +134,7 @@ static func _prepare(root: Node, state: GLTFState, json: Dictionary) -> Dictiona
 	_own(root, root)
 	if pack.pack(root) != OK:
 		return {"error": "讀不出這個模型"}
-	return {"scene": pack, "bones": bones, "norm": norm, "place": norm * chain.affine_inverse()}
+	return {"scene": pack, "bones": bones, "norm": norm, "place": norm * chain.affine_inverse(), "motion": Motion.read(sk, state, json)}
 
 
 static func _complete(bones: Dictionary) -> bool:

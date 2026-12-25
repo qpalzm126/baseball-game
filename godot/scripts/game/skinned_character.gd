@@ -16,6 +16,7 @@ const HEAD_SHADER := preload("res://shaders/player_head.gdshader")
 const ATLAS := preload("res://assets/characters/uniform_atlas.png")
 const FOLDS := preload("res://assets/characters/cloth_folds.png")
 const Parts := preload("res://scripts/game/player_parts.gd")
+const Motion := preload("res://scripts/game/secondary_motion.gd")
 const Eyewear := preload("res://scripts/game/eyewear.gd")
 const Look := preload("res://scripts/game/player_look.gd")
 const Poses := preload("res://scripts/game/poses.gd")
@@ -28,6 +29,7 @@ const ANIME_FACES := ["face_a", "face_c"]
 const ANIME_HAIRS := {Parts.Hair.BOB: "bob", Parts.Hair.SPIKY: "spiky", Parts.Hair.STRAIGHT: "straight", Parts.Hair.TWIN: "twin", Parts.Hair.PONY: "pony", Parts.Hair.CROP: "crop"}
 ## 臉部網格的表情順序是 Fun、Angry、Joy、Sorrow、Close；每種心情各用多少。
 const MOOD_FACES := {Mood.SMILE: [0.6, 0.0, 0.0, 0.0], Mood.FOCUS: [0.0, 0.45, 0.0, 0.0], Mood.HAPPY: [0.0, 0.0, 1.0, 0.0], Mood.SAD: [0.0, 0.0, 0.0, 1.0]}
+const HAIR_LENGTH := 0.30
 const ANIME_DROP := -0.014           # 動漫的下巴比較短，頭放低一點才接得上脖子
 const BLINK_EVERY := 4.3
 ## Head 骨頭到頭中心（骨架靜止姿勢，公尺）。
@@ -90,6 +92,10 @@ var _head_mat: ShaderMaterial
 var _face: MeshInstance3D            # 動漫臉，匯入的人物才有
 var _hair: MeshInstance3D
 var _glasses: MeshInstance3D
+var _hair_tip := Vector3.INF         # 髮尾現在的位置和速度（世界座標）
+var _hair_speed := Vector3.ZERO
+var _hair_root := Vector3.ZERO
+var _hair_usec := 0
 var _anime_mat: ShaderMaterial
 var _blink := 0.0
 var blinks := true           # 拍照時關掉，才不會剛好閉眼
@@ -98,6 +104,8 @@ var _look := {}
 var _mood := Mood.SMILE
 var _flap := -1
 var _mitts := {}
+var _motion: Motion          # 匯入模型的頭髮和裙子，內建的模型是 null
+var sway_dt := -1.0         # 測試用：每次 apply_pose 算過了幾秒，負的是看時鐘
 var _model: Node3D
 var _rigs := {}             # 換過的模型留著：路徑（"" 是內建的）→ RIG 各變數的值
 var _rig := ""
@@ -105,7 +113,7 @@ var _cast := {}             # 現在扮演的匯入人物，空的是一般球�
 var _layers := 0
 
 ## 換模型時要一起換的變數。
-const RIG := ["_model", "_sk", "_kb", "_kbi", "_k", "_parent", "_outer", "_order", "_norm", "_grip", "_rest", "_rg", "_local", "_g", "_done", "_bone", "_rf", "_len", "_mitts"]
+const RIG := ["_model", "_sk", "_kb", "_kbi", "_k", "_parent", "_outer", "_order", "_norm", "_grip", "_rest", "_rg", "_local", "_g", "_done", "_bone", "_rf", "_len", "_mitts", "_motion"]
 
 
 ## kind = "batter"（頭盔、打擊手套）、"pitcher"（球帽、手套，野手也用這個）或 "catcher"（護具），"umpire" 是裁判（沒有手套和背號）。
@@ -227,6 +235,10 @@ func _build_avatar(a: Dictionary) -> void:
 		if s.find_bone(a["bones"]["pelvis"]) >= 0 and s.find_bone(a["bones"]["Head"]) >= 0:
 			_sk = s
 	_read_avatar(a["bones"])
+	_motion = Motion.new()
+	_motion.setup(a["motion"], _sk, _rest, _parent, _bone.values(), _norm.basis.get_scale().x)
+	if _motion.is_empty():
+		_motion = null
 	if kind == "pitcher" or kind == "catcher":
 		for s: String in ["l", "r"]:
 			_mitts[s] = _add_mitt(s)
@@ -467,6 +479,49 @@ func _settle(i: int) -> void:
 	_done[i] = 1
 
 
+## 動漫髮型的髮尾：一個掛在後腦勺下面、有慣性的點，著色器照它的位置把頭髮彎過去。
+func _swing_hair(head: Basis) -> void:
+	var usec := Time.get_ticks_usec()
+	var dt := sway_dt if sway_dt >= 0.0 else (usec - _hair_usec) * 0.000001 * Engine.time_scale
+	_hair_usec = usec
+	var world := (global_basis if is_inside_tree() else basis).orthonormalized() * head
+	var root := head_center()
+	# 頭低下或歪的時候，頭髮還是大致往下垂
+	var rest := (Vector3.DOWN * 0.6 - world.y * 0.4).normalized() * HAIR_LENGTH
+	var moved := root - _hair_root
+	_hair_root = root
+	if _hair_tip == Vector3.INF or dt > 0.5 or moved.length() > 0.6:
+		_hair_tip = root + rest
+		_hair_speed = Vector3.ZERO
+	else:
+		_hair_tip += moved * 0.35
+		for k in clampi(ceili(dt * 60.0), 1, 3):
+			var h := minf(dt, 0.05) / clampi(ceili(dt * 60.0), 1, 3)
+			_hair_speed += ((root + rest - _hair_tip) * 130.0 - _hair_speed * 9.0) * h
+			_hair_tip += _hair_speed * h
+	var off := world.inverse() * (_hair_tip - root) + Vector3(0, HAIR_LENGTH, 0)
+	off = off.limit_length(0.17)
+	off.z = maxf(off.z, -0.03)          # 往前會穿過脖子
+	_anime_mat.set_shader_parameter("sway", off)
+
+
+## 匯入模型的頭髮、裙子和輔助骨頭：照順序從根部往末端擺。
+func _settle_loose() -> void:
+	for alias: String in _bone:
+		_settle(_bone[alias])
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var eye: Variant = cam.global_position if cam else null
+	_motion.begin((global_transform if is_inside_tree() else transform) * _k, _g, eye, sway_dt)
+	for i in _order:
+		if not _done[i]:
+			if _motion.has(i):
+				_g[i] = _motion.settle(i, (_norm if _parent[i] < 0 else _g[_parent[i]]) * _local[i], _g)
+				_done[i] = 1
+			else:
+				_settle(i)
+	_motion.finish()
+
+
 func _pos(name: String) -> Vector3:
 	return _g[_bone[name]].origin
 
@@ -599,6 +654,8 @@ func apply_pose(wanted: Dictionary) -> void:
 			continue
 		hand_pos[s] = to_global(_to_char(h.origin + (h.basis * (_grip[s] as Vector3)).normalized() * PALM))
 
+	if _motion:
+		_settle_loose()
 	for i in _order:
 		_settle(i)
 	for i in _order:
@@ -608,6 +665,9 @@ func apply_pose(wanted: Dictionary) -> void:
 		var l := (_norm if p < 0 else _g[p]).affine_inverse() * _g[i]
 		_sk.set_bone_pose_position(i, l.origin)
 		_sk.set_bone_pose_rotation(i, l.basis.get_rotation_quaternion())
+
+	if _hair != null and _hair.visible and _rig == "":
+		_swing_hair(hb)
 
 	if not _mitts.is_empty():
 		var glove: String = pose.get("glove_hand", "")
@@ -672,6 +732,9 @@ func _blend_in(pose: Dictionary) -> Dictionary:
 func cut_pose() -> void:
 	_shown = {}
 	_mix = 1.0
+	_hair_tip = Vector3.INF
+	if _motion:
+		_motion.restart()
 
 
 func _look_around(pose: Dictionary) -> Dictionary:

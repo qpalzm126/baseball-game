@@ -8,6 +8,7 @@ const Avatar := preload("res://scripts/game/avatar.gd")
 const Character := preload("res://scripts/game/skinned_character.gd")
 const BatterMotion := preload("res://scripts/game/batter_motion.gd")
 const Look := preload("res://scripts/game/player_look.gd")
+const Motion := preload("res://scripts/game/secondary_motion.gd")
 const Device := preload("res://scripts/game/device.gd")
 const MakeVrm := preload("res://tests/make_vrm.gd")
 const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
@@ -28,6 +29,7 @@ func _run() -> void:
 	_test_picture()
 	_test_bad_files()
 	_test_models()
+	_test_motion()
 	_test_anime()
 	_test_font()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
@@ -191,6 +193,47 @@ func _character(kind: String, model: String) -> Character:
 	if model == "":
 		c.scale = Vector3.ONE
 	return c
+
+
+## 頭髮和裙子：靜止時不動、突然移動會落後、停下來會回到原位、不會鑽進碰撞球、長度不變。
+func _test_motion() -> void:
+	print("匯入模型的頭髮擺動")
+	var sk := Skeleton3D.new()
+	var rest := []
+	for n: Array in [["Head", -1, Vector3(0, 1.5, 0)], ["hair", 0, Vector3(0, 0, 0.1)], ["hair_tip", 1, Vector3(0, -0.2, 0)], ["arm", 0, Vector3(0.2, 0, 0)], ["sleeve", 0, Vector3(0.2, 0, 0)], ["hand", 3, Vector3(0.3, 0, 0)], ["bust", 0, Vector3.ZERO]]:
+		sk.add_bone(n[0])
+		sk.set_bone_parent(sk.get_bone_count() - 1, n[1])
+		rest.append(Transform3D(Basis(), n[2]))
+	var out := {"joints": [], "balls": [["Head", Vector3(0, -0.2, -0.05), 0.1, null]], "links": [{"bone": "sleeve", "source": "hand", "kind": "aim", "weight": 1.0, "axis": Vector3.RIGHT}]}
+	Motion._add_joint(out, "hair", "hair_tip", 1.0, Vector3.ZERO, 0.4, 0.02, [0])
+	Motion._add_joint(out, "bust", "", 1.0, Vector3.ZERO, 0.4, 0.02, [])
+	expect(out["joints"].size() == 1, "只有頭髮和衣服會擺動")
+	var m := Motion.new()
+	m.setup(out, sk, rest, PackedInt32Array([-1, 0, 1, 0, 0, 3, 0]), [0, 3, 5], 1.0)
+	var low := 0.0
+	var long := 0.0
+	var deep := 9.0
+	var still := 0.0
+	var last := 0.0
+	for k in 240:
+		var x := 0.0 if k < 30 else minf((k - 30) * 0.03, 0.45)
+		var g := [Transform3D(Basis(), Vector3(x, 1.5, 0)), null, null, Transform3D(Basis(), Vector3(x + 0.2, 1.5, 0)), null, Transform3D(Basis(), Vector3(x + 0.2, 1.2, 0)), null]
+		m.begin(Transform3D(), g, null, 1.0 / 60.0)
+		var h: Transform3D = m.settle(1, g[0] * rest[1], g)
+		m.finish()
+		var tip: Vector3 = h * (rest[2] as Transform3D).origin
+		long = maxf(long, absf(tip.distance_to(h.origin) - 0.2))
+		deep = minf(deep, tip.distance_to(g[0] * Vector3(0, -0.2, -0.05)))
+		last = tip.x - x
+		if k < 30:
+			still = maxf(still, absf(last))
+		low = minf(low, last)
+		if k == 239:
+			var cuff := m.settle(4, g[0] * rest[4], g)
+			expect((cuff.basis * Vector3.RIGHT).distance_to(Vector3.DOWN) < 0.01, "袖子指著手的方向")
+	expect(still < 0.002 and low < -0.02 and absf(last) < 0.005, "頭髮靜止時不動，移動時落後 %.0f 公分，停下來回到原位" % (-low * 100.0))
+	expect(long < 0.001 and deep > 0.119, "頭髮長度不變，也不會鑽進頭裡")
+	sk.free()
 
 
 ## 每種帽子、髮型、臉型都有網格，換回一般球員時動漫頭要收起來。

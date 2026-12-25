@@ -18,6 +18,7 @@ uniform float brow_drop = 0.008;    // 眉毛放低一點，帽簷才不會整�
 uniform float jaw;              // −1 尖、1 圓
 uniform float blush;
 uniform int mark;               // 1 雀斑、2 淚痣、3 眼黑、4 鼻貼
+uniform vec3 sway;              // 往下 30 公分的髮尾現在偏了多少（頭的座標），skinned_character.gd 算
 uniform vec4 tip : source_color = vec4(0.0);    // 髮尾顏色，a 是多明顯
 
 const vec2 EYE = vec2(0.043, 0.002);
@@ -28,6 +29,10 @@ varying vec3 at;
 void vertex() {
 	part = UV2;
 	at = VERTEX;
+	if (part.x > 5.5) {
+		float down = clamp((0.02 - VERTEX.y) / 0.30, 0.0, 1.0);
+		VERTEX += sway * down * sqrt(down);
+	}
 	if (part.x < 5.5) {
 		float side = VERTEX.x < 0.0 ? -1.0 : 1.0;
 		vec2 q = vec2(abs(VERTEX.x), VERTEX.y);
