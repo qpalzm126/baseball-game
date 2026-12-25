@@ -1,6 +1,7 @@
 shader_type spatial;
 // 棒球：兩條紅色縫線。用球面上到縫線曲線的距離畫，轉起來看得出旋轉方向。
 
+uniform float golden = 0.0;   // 1 = 全壘打大賽的黃金球
 varying vec3 n;
 
 void vertex() { n = normalize(VERTEX); }
@@ -21,7 +22,7 @@ void fragment() {
 	}
 	float w = fwidth(seam) + 0.01;
 	float red = 1.0 - smoothstep(0.075, 0.075 + w, seam);
-	ALBEDO = mix(vec3(0.95, 0.94, 0.90), vec3(0.72, 0.06, 0.06), red);
-	EMISSION = ALBEDO * 0.35;
+	ALBEDO = mix(mix(vec3(0.95, 0.94, 0.90), vec3(0.97, 0.52, 0.02), golden), vec3(0.72, 0.06, 0.06), red);
+	EMISSION = ALBEDO * mix(0.35, 0.9, golden);
 	ROUGHNESS = 0.45;
 }

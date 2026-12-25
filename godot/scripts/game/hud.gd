@@ -6,6 +6,13 @@ class Reticle:
 	var rect := Rect2()
 	var hint_pos := Vector2.ZERO
 	var hint_visible := false
+	var hint_strike := true        # 進壘點提示：好球金色、壞球藍色
+	## 時機圈：ring_left 1 → 0 是離該揮棒還剩多少，負的代表已經過了。
+	var ring_visible := false
+	var ring_left := 1.0
+	var ring_ready := false
+	const RING_INNER := 38.0
+	const RING_TRAVEL := 120.0
 	var reticle_visible := true
 	var locked := false
 	var power := false
@@ -24,7 +31,7 @@ class Reticle:
 				draw_line(Vector2(zr.position.x, fy), Vector2(zr.end.x, fy), Color(1, 1, 1, 0.22), 1.0)
 			draw_rect(zr, Color(1, 1, 1, 0.75), false, 2.0)
 		if hint_visible:
-			draw_arc(hint_pos, 9.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.2, 0.85), 2.0, true)
+			draw_arc(hint_pos, 9.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.2, 0.9) if hint_strike else Color(0.45, 0.75, 1.0, 0.9), 3.0, true)
 		if not reticle_visible:
 			return
 		var c := Color(1.0, 0.35, 0.25, 0.95) if locked else (Color(1.0, 0.72, 0.2, 0.95) if power else Color(1.0, 1.0, 1.0, 0.85))
@@ -38,6 +45,11 @@ class Reticle:
 		draw_polyline(pts, c, 2.0, true)
 		draw_line(center - Vector2(6, 0), center + Vector2(6, 0), c, 2.0, true)
 		draw_line(center - Vector2(0, 6), center + Vector2(0, 6), c, 2.0, true)
+		if ring_visible and ring_left > -0.25:
+			var rc := Color(0.45, 1.0, 0.5) if ring_ready else Color(1.0, 0.9, 0.3)
+			draw_arc(center, RING_INNER, 0.0, TAU, 40, Color(rc, 0.95), 4.0 if ring_ready else 2.5, true)
+			if ring_left > 0.0:
+				draw_arc(center, RING_INNER + RING_TRAVEL * ring_left, 0.0, TAU, 56, Color(1, 1, 1, 0.85), 3.0, true)
 
 
 ## 本打席的配球圖：從捕手後方看的好球帶，每一球標上順序，顏色代表結果。
@@ -241,6 +253,8 @@ var _stamina: StaminaBar
 var _radar: Radar
 var _bullpen_panel: PanelContainer
 var _bullpen_box: VBoxContainer
+const BatButtons := preload("res://scripts/game/bat_buttons.gd")
+var bat_buttons: BatButtons
 var reticle: Reticle
 var _meter: Meter
 var _timing: TimingBar
@@ -336,6 +350,15 @@ func _ready() -> void:
 	_matchup_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	_matchup_label.add_theme_constant_override("outline_size", 6)
 	_matchup_label.visible = false
+	# 後面可能是記分大螢幕或觀眾，墊一塊半透明底才看得清楚
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.03, 0.05, 0.1, 0.62)
+	back.set_corner_radius_all(6)
+	back.expand_margin_left = 2.0
+	back.expand_margin_right = 8.0
+	back.expand_margin_top = 2.0
+	back.expand_margin_bottom = 2.0
+	_matchup_label.add_theme_stylebox_override("normal", back)
 	root.add_child(_matchup_label)
 	_stamina = StaminaBar.new()
 	_stamina.size = Vector2(230, 18)
@@ -544,6 +567,9 @@ func _ready() -> void:
 	_bullpen_panel.add_child(_bullpen_box)
 	_bullpen_panel.visible = false
 
+	bat_buttons = BatButtons.new()
+	root.add_child(bat_buttons)
+
 	_chart = PitchChart.new()
 	_chart.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -614,6 +640,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 		_bunt_button.offset_right = -m
 		_bunt_button.offset_top = -92.0
 		_bunt_button.offset_bottom = -40.0
+	bat_buttons.apply_layout(portrait, touch)
 	_chart.offset_left = -m - 140.0
 	_chart.offset_right = -m
 	_chart.offset_top = 110.0
@@ -695,7 +722,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	_meter.offset_bottom = _meter.offset_top + 60.0
 	_timing.offset_left = -190.0
 	_timing.offset_right = 190.0
-	_timing.offset_top = _meter.offset_top - 20.0
+	_timing.offset_top = -400.0 if portrait else _meter.offset_top - 20.0    # 直式：放在右下那排按鈕上面
 	_timing.offset_bottom = _timing.offset_top + 58.0
 
 	# 球種選單
@@ -727,18 +754,28 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	set_role(_pitching)
 
 
-const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　H 進壘點提示　Z 好球帶　R 重置統計　Esc 暫停"
-const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　E / 右鍵 觸擊　G 盜壘　WASD 移動站位\n守備時點一下快轉　1 / 2 / 3 難度　H 進壘點提示　Z 好球帶　Esc 暫停"
+const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　F 專注　V 猜球　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　T 打擊方式　H 提示　Z 好球帶　R 重置統計　Esc 暫停"
+const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　F 專注　V 猜球　E / 右鍵 觸擊　G 盜壘　WASD 移動站位\n守備時點一下快轉　1 / 2 / 3 難度　T 打擊方式　H 提示　Z 好球帶　Esc 暫停"
 const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時點一下快轉　Z 好球帶　Esc 暫停"
-const HELP_BAT_TOUCH := "按住畫面拖曳瞄準（瞄準框在手指上方），手指放開的瞬間揮棒\n右上「暫停」可以換難度、左右打與投手"
+const HELP_TIMING := "球飛進來時準星會自己對準，外圈縮到內圈的瞬間%s揮棒\n右上「暫停」可以換打擊方式與難度"
+const HELP_BAT_TOUCH := "按住畫面拖曳瞄準（瞄準框在手指上方），手指放開的瞬間揮棒\n右上「暫停」可以換打擊方式、難度與左右打"
 const HELP_PITCH_TOUCH := "點左下選球種　點畫面瞄準進壘點並開始投球\n時機條跑到綠色區再點一下出手　右上「暫停」可換設定"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
+
+
+## 打擊方式（見 batting_assist.gd 的 Style），只影響操作說明。
+var _bat_style := 1
+
+
+func set_bat_style(style: int) -> void:
+	_bat_style = style
+	set_role(_pitching)
 
 
 func set_role(pitching: bool) -> void:
 	_pitching = pitching
 	if _touch:
-		_help_label.text = HELP_PITCH_TOUCH if pitching else HELP_BAT_TOUCH
+		_help_label.text = HELP_PITCH_TOUCH if pitching else (HELP_TIMING % "點一下" if _bat_style == 0 else HELP_BAT_TOUCH)
 	else:
 		if _game:
 			_help_label.text = HELP_GAME_PITCH if pitching else HELP_GAME_BAT
@@ -769,6 +806,31 @@ func show_timing(ms: float, perfect_ms: float) -> void:
 	_timing_tween = create_tween().set_ignore_time_scale()
 	_timing_tween.tween_interval(1.5)
 	_timing_tween.tween_property(_timing, "modulate:a", 0.0, 0.3)
+
+
+var _tip: Label
+
+
+## 教練的一句話建議，顯示在揮棒時機條上方。
+func show_tip(text: String) -> void:
+	if _tip == null:
+		_tip = Label.new()
+		_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_tip.add_theme_color_override("font_color", Color("fde68a"))
+		_tip.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_tip.add_theme_constant_override("outline_size", 8)
+		_tip.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_root.add_child(_tip)
+	_tip.text = text
+	_tip.add_theme_font_size_override("font_size", 26 if _portrait else 30)
+	_tip.offset_left = -270.0
+	_tip.offset_right = 270.0
+	_tip.offset_top = _timing.offset_top - 58.0
+	_tip.offset_bottom = _tip.offset_top + 44.0
+	_tip.modulate.a = 1.0
+	var tw := _tip.create_tween().set_ignore_time_scale()
+	tw.tween_interval(1.6)
+	tw.tween_property(_tip, "modulate:a", 0.0, 0.3)
 
 
 func set_pitch_menu_visible(show: bool) -> void:
@@ -1247,6 +1309,7 @@ func popup(text: String, color: Color) -> void:
 	l.add_theme_constant_override("outline_size", 10)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	l.grow_horizontal = Control.GROW_DIRECTION_BOTH    # 長的句子往兩邊延伸，不會偏右
 	l.offset_left = -200
 	l.offset_right = 200
 	var y := (300.0 if _portrait else 150.0) + _popup_y
