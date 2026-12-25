@@ -7,6 +7,7 @@ const Poses := preload("res://scripts/game/poses.gd")
 const PlaySim := preload("res://scripts/sim/play_sim.gd")
 const Umpires := preload("res://scripts/game/umpires.gd")
 const Dust := preload("res://scripts/game/dust.gd")
+const Footwork := preload("res://scripts/game/footwork.gd")
 
 const RUBBER_Z := -18.44
 const CATCHER_POS := Vector3(0.0, 0.0, 1.2)
@@ -21,6 +22,7 @@ const CATCH_UP_MAX := 30.0
 const CATCH_UP_SPEED := 13.0
 const CATCH_UP_WATCH := 0.3   # allow_catch_up 之後多久內的跳動算數（秒）
 
+const ASIDE := 1.3
 const TURN_SPEED := 14.0      # 轉身的速度（rad/s）
 ## 滑壘：到壘前 SLIDE_TIME 秒坐下去，身體停在壘包前 SLIDE_SHORT 公尺（腳碰壘），躺 SLIDE_REST 秒再站起來。
 const SLIDE_TIME := 0.42
@@ -38,6 +40,7 @@ var _catch_up_watch := 0.0
 var _chasing := {}
 var _phase := {}
 var _last := {}
+var _gait := {}          # 跑步的人現在的 {v 速度, yaw 方向, lean 前後傾, bank 左右傾}
 var _dust: Array[Dust] = []
 var umpires: Umpires
 var _mood := {"kind": "", "t": 0.0}
@@ -65,6 +68,7 @@ func rebuild_team(t: int, def: Dictionary) -> void:
 	for c in chars:
 		_last.erase(c)
 		_phase.erase(c)
+		_gait.erase(c)
 		(c as Node).queue_free()
 	teams[t] = _make_team(def)
 	set_teams(fielding, batting)
@@ -245,6 +249,23 @@ func _advance_phase(c: Character, p: Vector3, delta: float) -> float:
 	return moved / maxf(delta, 0.0001)
 
 
+## 跑步的姿勢：起跑時身體往前壓、煞車時往後坐、轉彎時往內側傾。
+func run_pose(c: Character, speed: float, top: float, glove: bool, delta: float) -> Dictionary:
+	var g: Dictionary = _gait.get(c, {})
+	if g.is_empty() or absf(speed - float(g["v"])) > 6.0:
+		g = {"v": speed, "yaw": c.rotation.y, "lean": 0.0, "bank": 0.0}
+		_gait[c] = g
+	var dt := maxf(delta, 0.001)
+	var w := 1.0 - exp(-dt * 9.0)
+	var push := clampf((speed - float(g["v"])) / dt * 0.035, -0.26, 0.24)
+	var turn := clampf(angle_difference(float(g["yaw"]), c.rotation.y) / dt * speed / 9.81 * 0.7, -0.32, 0.32)
+	g["lean"] = lerpf(float(g["lean"]), push, w)
+	g["bank"] = lerpf(float(g["bank"]), turn, w)
+	g["v"] = speed
+	g["yaw"] = c.rotation.y
+	return Poses.lean(Poses.run(_phase[c], clampf(speed / top, 0.35, 1.0), glove), g["lean"], g["bank"])
+
+
 # ---------------------------------------------------------------- 兩球之間
 
 ## 待機：野手在守備位置準備，捕手蹲捕，跑者離壘。crouch：投手投球時野手壓低重心。
@@ -315,7 +336,7 @@ func run_runner(run: Dictionary, t: float, delta: float) -> void:
 	_put(c, p, PlaySim.base_path_pos(from, dist + 1.0))
 	c.watch = null
 	if speed > 0.6:
-		c.apply_pose(Poses.run(_phase[c], clampf(speed / 8.0, 0.35, 1.0), false))
+		c.apply_pose(run_pose(c, speed, 8.0, false, delta))
 
 
 # ---------------------------------------------------------------- 播放一個 play
@@ -350,8 +371,15 @@ func animate_play(play: Dictionary, t: float, delta: float, rate := 1.0) -> void
 		var from: Vector3 = m["from"]
 		var to: Vector3 = m["to"]
 		var k: Dictionary = PlaySim.fielder_def(i)
+		var aside := _aside(play, i, m, t)
+		to += (Vector3(0, 0, RUBBER_Z) - to).normalized() * Vector3(1, 0, 1) * aside
 		var total := Vector2(to.x - from.x, to.z - from.z).length()
 		var dist := minf(total, PlaySim.run_dist(t - float(m["start"]), k["vmax"], k["acc"]))
+		if _can_ease(play, i, m):
+			var v := PlaySim.run_dist(float(m["arrive"]) - float(m["start"]), k["vmax"], k["acc"]) - PlaySim.run_dist(float(m["arrive"]) - float(m["start"]) - 0.1, k["vmax"], k["acc"])
+			var left := Footwork.brake(float(m["arrive"]) - t, v / 0.1)
+			if left >= 0.0:
+				dist = maxf(0.0, total - left)
 		var p := from.lerp(to, dist / total) if total > 0.001 else to
 		var touch := _dive_time(play, i, m)
 		if touch >= 0.0 and t > touch - DIVE_TIME and t < touch + DIVE_REST + 0.3:
@@ -364,18 +392,44 @@ func animate_play(play: Dictionary, t: float, delta: float, rate := 1.0) -> void
 		var speed := _advance_phase(c, p, delta)
 		if moving:
 			_put(c, p, p + (to - from))
-			var pose := Poses.run(_phase[c], clampf(speed / 7.5, 0.35, 1.0))
+			var pose := run_pose(c, speed, 7.5, true, delta)
 			var ft: float = play["field_time"]
 			if m["role"] == "field" and t < ft + 0.1 and ft - t < 0.45:
 				var w := clampf(1.0 - (ft - t) / 0.45, 0.0, 1.0)
 				pose = Poses.blend(pose, Poses.catch_ball(c.to_local(ball_on_path(play, ft)), 1.0), w)
 			c.apply_pose(pose)
 			continue
+		if speed > 0.8 and aside > 0.0 and aside < ASIDE:   # 從旁邊走回壘上
+			_put(c, p, ball_now)
+			c.apply_pose(run_pose(c, speed, 7.5, true, delta))
+			continue
 		_fielder_action(play, i, c, p, m, t, ball_now)
 	_animate_runners(play, t, delta, rate)
 	_base_calls(play, t, delta * rate)
 	_ball_marks(play, t, delta * rate)
 	umpires.update(delta, t, ball_now, 0.0)
+
+
+## 補壘的人沒有球要接的時候，往內野站開多遠，讓路給跑者；球快傳來了再踩回壘上。
+func _aside(play: Dictionary, i: int, m: Dictionary, t: float) -> float:
+	if m["role"] != "cover" or _bag_near(m["to"] - ((Vector3(0, 0, RUBBER_Z) - m["to"]).normalized() * 0.6)) == Vector3.INF:
+		return 0.0
+	var away := 1.0
+	for th in play["throws"]:
+		if th["to_fielder"] == i or th["by"] == i:
+			away = minf(away, maxf(smoothstep(1.0, 1.7, float(th["t0" if th["by"] == i else "t1"]) - t), smoothstep(1.0, 1.7, t - float(th["t1"]))))
+	return ASIDE * away
+
+
+## 這個野手跑到定位之後還有空檔，可以慢慢停下來（不用一到就接球）。
+func _can_ease(play: Dictionary, i: int, m: Dictionary) -> bool:
+	var free := float(m["arrive"]) + 0.8
+	if m["role"] == "dive" or m["role"] == "carry" or m["role"] == "field" and float(play["field_time"]) < free:
+		return false
+	for th in play["throws"]:
+		if th["to_fielder"] == i and float(th["t1"]) < free or th["by"] == i and m["role"] != "field" and float(th["t0"]) < free:
+			return false
+	return true
 
 
 ## 壘審的手勢：出局敲拳，驚險的安全上壘雙手一劃。
@@ -450,7 +504,11 @@ func _fielder_action(play: Dictionary, i: int, c: Character, p: Vector3, m: Dict
 			incoming = th
 	if not my_throw.is_empty() and t >= float(my_throw["t0"]) - 0.45:
 		_put(c, p, my_throw["to"])
-		c.apply_pose(Poses.throw_ball((t - (float(my_throw["t0"]) - 0.4)) / 0.65))
+		var u := (t - (float(my_throw["t0"]) - 0.4)) / 0.65
+		if u < 1.15:
+			c.apply_pose(Poses.throw_ball(u))
+		else:   # 收尾之後站起來，看球傳到了沒有
+			c.apply_pose(_eased(Poses.ready(0.12, t * 2.0), "after_throw", 0.4))
 		return
 	if role == "field" and t < ft + 0.25:
 		var target := ball_on_path(play, ft)
@@ -464,8 +522,15 @@ func _fielder_action(play: Dictionary, i: int, c: Character, p: Vector3, m: Dict
 		c.apply_pose(Poses.ready(0.2, t * 2.0))
 		return
 	if not incoming.is_empty() and t >= float(incoming["t0"]):
-		_put(c, p, incoming["from"])
 		var w := clampf(1.0 - (float(incoming["t1"]) - t) / 0.45, 0.0, 1.0)
+		var bag := _bag_near(incoming["to"])
+		if role == "cover" and bag != Vector3.INF and not _throws_again(play, i, incoming):
+			# 一腳踩著壘包，往球來的方向伸展出去接
+			var way := ((incoming["from"] as Vector3) - bag) * Vector3(1, 0, 1)
+			_put(c, p.lerp(bag + way.normalized() * 0.42, smoothstep(0.0, 0.8, w)), incoming["from"])
+			c.apply_pose(Poses.stretch(smoothstep(0.1, 1.0, w)))
+			return
+		_put(c, p, incoming["from"])
 		c.apply_pose(Poses.catch_ball(c.to_local(incoming["to"]), w))
 		return
 	_put(c, p, ball_now)
@@ -476,6 +541,28 @@ func _fielder_action(play: Dictionary, i: int, c: Character, p: Vector3, m: Dict
 		c.apply_pose(Poses.cheer(0, done + 0.6))
 		return
 	c.apply_pose(Poses.ready(0.35, t * 2.0 + i))
+
+
+func _bag_near(p: Vector3) -> Vector3:
+	for b in range(1, 4):
+		var bag := PlaySim.base_pos(b)
+		if Vector2(p.x - bag.x, p.z - bag.z).length() < 0.6:
+			return bag
+	return Vector3.INF
+
+
+func _throws_again(play: Dictionary, i: int, incoming: Dictionary) -> bool:
+	for th in play["throws"]:
+		if th["by"] == i and float(th["t0"]) >= float(incoming["t1"]):
+			return true
+	return false
+
+
+## 換上標籤，讓角色花 mix 秒慢慢換到這個姿勢。
+static func _eased(pose: Dictionary, tag: String, mix: float) -> Dictionary:
+	pose["tag"] = tag
+	pose["mix"] = mix
+	return pose
 
 
 ## 最後拿到球的野手。
@@ -514,36 +601,18 @@ func _animate_runners(play: Dictionary, t: float, delta: float, rate: float) -> 
 			c.apply_pose(Poses.run(_phase[c], 0.5, false) if back_speed > 0.6 else Poses.ready(0.3, t))
 			continue
 		var to: int = r["to"]
-		var lead: float = r.get("lead", 0.0)
 		var total := (to - from) * PlaySim.BASE_DIST
-		var dist := _runner_dist(r, t, total, lead)   # 出局了也繼續跑完，不會在半路定住
-		var p := PlaySim.base_path_pos(from, dist)
-		var ahead := PlaySim.base_path_pos(from, minf(dist + 0.5, total + 0.5))
-		if dist >= total - 0.01:
-			ahead = p + (PlaySim.base_path_pos(from, total) - PlaySim.base_path_pos(from, total - 1.0))
-		if r.has("back"):
-			dist = _back_dist(r, t)
-			p = PlaySim.base_path_pos(from, dist)
-			var returning := t >= float(r["turn"])
-			ahead = PlaySim.base_path_pos(from, dist + (-0.5 if returning else 0.5))
 		var slide := _slide_state(play, r, t)
-		if slide >= 0.0:
-			p = PlaySim.base_path_pos(from, minf(dist, total - SLIDE_SHORT))
-			ahead = PlaySim.base_path_pos(from, total - 0.001)
-		var gone := false
-		if r["out"] and t > maxf(float(r["out_time"]) + 1.4, float(r["arrive"]) + 0.6):
-			gone = true
-		if r["scored"] and t > float(r["arrive"]) + 1.6:
-			gone = true
-		if r["scored"] and t > float(r["arrive"]) and slide < 0.0:
-			var side := 1.0 if batting == 0 else -1.0   # 客隊休息區在一壘側
-			p = Vector3(0, 0, 0) + Vector3(side, 0, 0.6).normalized() * (t - float(r["arrive"]) - (SLIDE_REST if r.get("_slide", false) else 0.0)) * 3.0
-			ahead = p + Vector3(side, 0, 0.6)
-			if not r["out"]:
-				c.set_mood(Character.Mood.HAPPY)
-		c.visible = not gone
-		if gone:
+		var p := _runner_spot(play, r, t)
+		var ahead := _runner_spot(play, r, t + 0.12)
+		if slide >= 0.0 or ahead.distance_to(p) < 0.06:
+			ahead = p + Footwork.on_path(from, to, total) - Footwork.on_path(from, to, total - 1.0) if to > from else p
+		var off_field: bool = (r["out"] or r["scored"]) and p.distance_to(Footwork.dugout(_bench_side())) < 1.0
+		c.visible = not off_field
+		if off_field:
 			continue
+		if r["scored"] and not r["out"] and t > float(r["arrive"]):
+			c.set_mood(Character.Mood.HAPPY)
 		p = _catch_up(c, p, delta, rate)
 		var speed := _advance_phase(c, p, delta)
 		_put(c, p, ahead)
@@ -555,17 +624,43 @@ func _animate_runners(play: Dictionary, t: float, delta: float, rate: float) -> 
 				_puff(p + (ahead - p) * 0.5)
 				c.soil(0.35)
 		elif speed > 0.6:
-			var pose := Poses.run(_phase[c], clampf(speed / 8.0, 0.35, 1.0), false)
+			var pose := run_pose(c, speed, 8.0, false, delta)
 			if play["result"] == "hr" and from == 0 and t > float(play["path"]["hr_index"]) * PlaySim.DT:
 				_home_run_trot(c, pose, t)
 			c.apply_pose(pose)
-		elif play.get("hit", false) and not r["out"] and from == 0 and t > float(r["arrive"]) + 0.5:
+		elif play.get("hit", false) and not r["out"] and from == 0 and t > float(r["arrive"]) + (2.6 if to == 1 else 0.5):
 			# 安打上壘：對著休息區比一下
 			c.set_mood(Character.Mood.HAPPY)
-			c.apply_pose(Poses.cheer(2 if to > 1 else 0, t - float(r["arrive"]) - 0.5))
+			c.apply_pose(Poses.cheer(2 if to > 1 else 0, t - float(r["arrive"]) - (2.6 if to == 1 else 0.5)))
 		else:
 			c.watch = ball_on_path(play, t)
-			c.apply_pose(Poses.ready(0.2, t))
+			c.apply_pose(_eased(Poses.waiting(1, t), "on_base", 0.35))
+
+
+## 攻方的休息區在哪一邊：客隊在一壘側。
+func _bench_side() -> float:
+	return 1.0 if batting == 0 else -1.0
+
+
+## 跑者在 t 秒的位置。
+func _runner_spot(play: Dictionary, r: Dictionary, t: float) -> Vector3:
+	var from: int = r["from"]
+	var to: int = r["to"]
+	var total := (to - from) * PlaySim.BASE_DIST
+	var lead: float = r.get("lead", 0.0)
+	if r.has("back"):
+		return PlaySim.base_path_pos(from, _back_dist(r, t))
+	var dist := func(at: float) -> float: return _runner_dist(r, at, total, lead)
+	_slide_state(play, r, t)
+	if r["_slide"]:
+		var up := t - float(r["arrive"]) - SLIDE_REST
+		if up <= 0.0:
+			return Footwork.on_path(from, to, minf(dist.call(t), total - SLIDE_SHORT))
+		var bag := Footwork.on_path(from, to, total - SLIDE_SHORT * (1.0 - smoothstep(0.0, 0.45, up)))
+		return Footwork.go_back(bag, Footwork.jog(up - 0.5), _bench_side()) if r["out"] or r["scored"] else bag
+	if to <= from or r.has("speed") and not r["scored"]:
+		return Footwork.on_path(from, to, dist.call(t))
+	return Footwork.runner(play, r, t, dist, _bench_side())
 
 
 ## 滑壘的進度：-1 沒有在滑、0 剛往下坐 – 1 貼地。只有會被觸殺或封殺的驚險場面才滑。
@@ -679,6 +774,9 @@ func ball_pos(play: Dictionary, t: float) -> Vector3:
 			var hold := fielder(int(th["by"]))
 			if hold.visible:
 				a = hold.hand_pos["r"]
+			var taker := fielder(int(th["to_fielder"]))
+			if taker.visible and taker.hand_pos["l"].distance_to(b) < 1.6:
+				b = b.lerp(taker.hand_pos["l"], smoothstep(0.3, 0.9, u))   # 飛進手套，不是飛到壘包正上方
 			var arc := 9.81 * pow(t1 - t0, 2.0) / 8.0 * 4.0 * u * (1.0 - u)
 			return a.lerp(b, u) + Vector3(0, arc * 0.5, 0)
 		holder = th["to_fielder"]

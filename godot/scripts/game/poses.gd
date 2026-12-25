@@ -282,6 +282,17 @@ static func run(phase: float, amount: float, glove := true) -> Dictionary:
 	return pose
 
 
+## 跑步時身體往前（fwd 正）、往後坐（負），或往左（bank 正）、右傾，單位是弧度。腳留在原地，重心移過去。
+static func lean(pose: Dictionary, fwd: float, bank: float) -> Dictionary:
+	pose["chest_tilt"] = float(pose["chest_tilt"]) + fwd
+	pose["chest_roll"] = float(pose["chest_roll"]) - bank
+	pose["pelvis"] += Vector3(-bank * 0.55, -absf(fwd) * 0.10 - absf(bank) * 0.08, -fwd * 0.25)
+	for s: String in ["hand_l", "hand_r", "elbow_l", "elbow_r"]:
+		pose[s] += Vector3(-bank * 0.85, -absf(fwd) * 0.10, -fwd * 0.55)
+	pose["head_pitch"] = float(pose["head_pitch"]) - fwd * 0.4
+	return pose
+
+
 ## 一條腿的步伐：a = 0 腳在最前面落地，0–PI 踩地往後推，PI–TAU 收腿往前擺（腳跟先往臀部踢，再抬膝）。
 static func _stride(pose: Dictionary, s: String, a: float, amount: float, x: float) -> void:
 	var f := cos(a)
@@ -407,6 +418,21 @@ static func catch_ball(glove: Vector3, amount: float) -> Dictionary:
 	p["hand_l"] = (base["hand_l"] as Vector3).lerp(glove, amount)
 	p["hand_r"] = (base["hand_r"] as Vector3).lerp(glove + Vector3(0.12, 0.05, 0.05), amount * 0.8)
 	p["elbow_l"] = Vector3(-0.6, glove.y - 0.2, 0.2)
+	return p
+
+
+## 補壘的人伸展接傳球：右腳踩著後面的壘包，左腳往球來的方向跨出去，手套伸到最前面。
+static func stretch(amount: float) -> Dictionary:
+	var p := ready(0.1, 0.0)
+	var goal := {
+		"pelvis": Vector3(0.0, 0.70, -0.20), "chest_tilt": 0.42, "chest_yaw": -0.45, "pelvis_yaw": -0.35, "head_pitch": 0.10,
+		"foot_l": Vector3(-0.10, 0.0, -0.86), "foot_r": Vector3(0.10, 0.08, 0.40), "heel_r": 0.10,
+		"toe_l": Vector3(-0.1, 0, -1), "toe_r": Vector3(0.9, 0, -0.6),
+		"hand_l": Vector3(-0.12, 1.24, -1.02), "hand_r": Vector3(0.34, 1.02, -0.12),
+		"elbow_l": Vector3(-0.5, 1.0, -0.4), "elbow_r": Vector3(0.7, 0.9, 0.2),
+	}
+	p = blend(p, goal.merged(p), amount)
+	p["tag"] = "stretch"
 	return p
 
 
