@@ -383,7 +383,7 @@ var pitch_aim := Vector2(0.0, 0.78) # 玩家瞄準的進壘點（本壘板平面
 var meter_value := 0.0
 var meter_locked := -1.0
 var meter_quality := 0.0
-var last_pitch_mph := 0.0
+var last_pitch_mph := 0.0      # 這個打席上一球的球速，0 = 這位打者還沒看過球
 var last_cross := Vector2.INF   # 這個打席上一球的進壘點
 var batter_zones := PackedInt32Array()   # 現在這位電腦打者的冷熱區，見 PitchPlan.zones
 var special := SpecialPitch.new()   # 投手的氣勢
@@ -3609,8 +3609,10 @@ func _enter(s: int) -> void:
 				pickoffs_pa = 0
 				pa_pitches = []
 				last_cross = Vector2.INF
+				last_pitch_mph = 0.0
 				batter_zones = PitchPlan.zones("%s/%d" % [teams_def[0].get("name", "") if game else "practice", _batter_slot()]) if role == Role.PITCH else PackedInt32Array()
 				hud.set_pitch_chart(pa_pitches, PLATE_HALF, Vector2(ZONE_BOTTOM, ZONE_TOP))
+				_refresh_hud()
 			if tutorial:
 				tutorial.prepare(extras)
 				balls = 0
@@ -3713,8 +3715,9 @@ func _refresh_hud() -> void:
 		var items: Array = []
 		for k: String in _pitch_keys():
 			var item := _my_pitch(k)
-			item["note"] = PitchPlan.pitch_note(player_recent, k, AI_MEMORY, float(item["mph"]), last_pitch_mph)
-			item["gap"] = float(item["mph"]) - last_pitch_mph
+			var seen_mph := 0.0 if pa_new else last_pitch_mph    # 下一位打者沒看過上一球
+			item["note"] = PitchPlan.pitch_note(player_recent, k, AI_MEMORY, float(item["mph"]), seen_mph)
+			item["gap"] = float(item["mph"]) - seen_mph
 			items.append(item)
 		hud.set_pitch_menu(items, sel_pitch)
 	else:
@@ -4427,7 +4430,7 @@ func _update_pitch_overlay(r) -> void:
 	r.zone_heat = batter_zones
 	r.zone_flipped = z0.x > z1.x
 	hud.set_chart_heat(batter_zones, r.zone_flipped)
-	r.aim_note = PitchPlan.location_note(last_cross, pitch_aim) if r.reticle_visible and not r.locked else 0
+	r.aim_note = PitchPlan.location_note(last_cross, pitch_aim) if r.reticle_visible and not r.locked and not pa_new else 0
 	r.queue_redraw()
 	hud.set_pitcher_side(float(pitcher_hand))
 	hud.set_meter(state == State.WINDUP, meter_value, meter_locked, METER_SWEET)
