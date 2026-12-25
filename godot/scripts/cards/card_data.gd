@@ -36,6 +36,14 @@ const TRAITS := {
 	"warmup": {"name": "越投越猛", "desc": "投滿 15 球之後，球速和球質 +10"},
 	"closer": {"name": "守護神", "desc": "最後一局（含延長賽）球速和控球 +12"},
 	"burst": {"name": "火力全開", "desc": "上場後的前 15 球，球速 +12"},
+	# 只有覺醒才拿得到（growth.gd 的 AWAKE_BAT／AWAKE_PIT）
+	"loaded": {"name": "滿壘狂熱", "desc": "滿壘時，力量和接觸 +20"},
+	"opener": {"name": "開局爆衝", "desc": "第一局，力量和接觸 +10"},
+	"finale": {"name": "最後一搏", "desc": "最後一局（含延長賽），力量和接觸 +12"},
+	"patient": {"name": "選球達人", "desc": "壞球比好球多時，力量 +12"},
+	"ambush": {"name": "先聲奪人", "desc": "每個打席的第一球，球速和控球 +12"},
+	"wall": {"name": "絕境之壁", "desc": "得點圈有人時，球速和球質 +12"},
+	"guard": {"name": "領先護航", "desc": "球隊領先時，控球和變化 +10"},
 }
 
 const CARDS := [
