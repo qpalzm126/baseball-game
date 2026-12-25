@@ -1,6 +1,9 @@
 extends CanvasLayer
 ## 畫面上的介面：球數、球種與球速、擊球數據、結果大字、瞄準框、操作說明。
 
+const Look := preload("res://scripts/game/ui_look.gd")
+
+
 class Reticle:
 	extends Control
 	var rect := Rect2()
@@ -66,10 +69,7 @@ class PitchChart:
 		return Vector2(r.position.x + (clampf(p.x, -0.6, 0.6) + 0.6) / 1.2 * r.size.x, r.position.y + (1.5 - p.y) / 1.35 * r.size.y)
 
 	func _draw() -> void:
-		var bg := StyleBoxFlat.new()
-		bg.bg_color = Color(0.04, 0.07, 0.12, 0.72)
-		bg.set_corner_radius_all(10)
-		draw_style_box(bg, Rect2(Vector2.ZERO, size))
+		draw_style_box(Look.glass(10.0), Rect2(Vector2.ZERO, size))
 		var a := _map(Vector2(-plate_half, zone.y))
 		var b := _map(Vector2(plate_half, zone.x))
 		draw_rect(Rect2(a, b - a), Color(1, 1, 1, 0.7), false, 1.5)
@@ -96,15 +96,15 @@ class Meter:
 		var w := size.x
 		var h := 18.0
 		var y := size.y - h
-		draw_rect(Rect2(0, y, w, h), Color(0.03, 0.06, 0.11, 0.75))
-		var good := Rect2(w * (sweet - 0.12), y, w * 0.24, h)
-		draw_rect(good, Color(0.2, 0.75, 0.35, 0.75))
-		draw_rect(Rect2(w * (sweet - 0.03), y, w * 0.06, h), Color(0.55, 1.0, 0.55, 0.95))
-		draw_rect(Rect2(0, y, w, h), Color(1, 1, 1, 0.5), false, 2.0)
+		var ci := get_canvas_item()
+		Look.bar(ci, Rect2(0, y, w, h), 0.0, Color.WHITE)
+		Look.gradient(ci, Rect2(w * (sweet - 0.12), y, w * 0.24, h), 4.0, Color(0.36, 0.88, 0.50, 0.9), Color(0.10, 0.50, 0.24, 0.9))
+		Look.gradient(ci, Rect2(w * (sweet - 0.03), y, w * 0.06, h), 3.0, Color(0.88, 1.0, 0.86), Color(0.45, 0.95, 0.45))
 		var v := clampf(locked if locked >= 0.0 else value, 0.0, 1.0)
 		var x := w * v
 		var c := Color(1.0, 0.85, 0.25) if locked >= 0.0 else Color.WHITE
-		draw_rect(Rect2(x - 3, y - 8, 6, h + 16), c)
+		Look.gradient(ci, Rect2(x - 4.5, y - 9.5, 9, h + 19), 4.5, Color(0, 0, 0, 0.7), Color(0, 0, 0, 0.7))
+		Look.gradient(ci, Rect2(x - 3, y - 8, 6, h + 16), 3.0, c.lightened(0.4), c.darkened(0.1))
 		draw_string(get_theme_default_font(), Vector2(0, y - 14), "出手時機", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
 
 
@@ -118,11 +118,9 @@ class StaminaBar:
 		draw_string_outline(font, Vector2(0, 14), "體力", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.85))
 		draw_string(font, Vector2(0, 14), "體力", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.9))
 		var r := Rect2(38, 3, size.x - 38, 12)
-		draw_rect(r, Color(0.03, 0.06, 0.11, 0.8))
 		var c := Color("4ade80") if value > 0.5 else Color("ef4444").lerp(Color("facc15"), value * 2.0)
-		draw_rect(Rect2(r.position, Vector2(r.size.x * value, r.size.y)), c)
+		Look.bar(get_canvas_item(), r, value, c)
 		draw_line(Vector2(r.get_center().x, r.position.y), Vector2(r.get_center().x, r.end.y), Color(1, 1, 1, 0.6), 1.5)
-		draw_rect(r, Color(1, 1, 1, 0.5), false, 1.5)
 
 
 class MomentRing:
@@ -151,25 +149,23 @@ class TimingBar:
 	var perfect_ms := 0.0
 
 	func _draw() -> void:
-		var bg := StyleBoxFlat.new()
-		bg.bg_color = Color(0.04, 0.07, 0.12, 0.78)
-		bg.set_corner_radius_all(10)
-		draw_style_box(bg, Rect2(Vector2(-16, -8), size + Vector2(32, 20)))
+		draw_style_box(Look.glass(10.0), Rect2(Vector2(-16, -8), size + Vector2(32, 20)))
 		var w := size.x
 		var h := 16.0
 		var y := size.y - h
 		var font := get_theme_default_font()
-		draw_rect(Rect2(0, y, w, h), Color(0.0, 0.0, 0.0, 0.5))
+		var ci := get_canvas_item()
+		Look.bar(ci, Rect2(0, y, w, h), 0.0, Color.WHITE)
 		var half := w * 0.5 * SWEET_MS / RANGE_MS
-		draw_rect(Rect2(w * 0.5 - half, y, half * 2.0, h), Color(0.2, 0.75, 0.35, 0.85))
+		Look.gradient(ci, Rect2(w * 0.5 - half, y, half * 2.0, h), 4.0, Color(0.36, 0.88, 0.50, 0.95), Color(0.10, 0.50, 0.24, 0.95))
 		var core := w * 0.5 * perfect_ms / RANGE_MS
-		draw_rect(Rect2(w * 0.5 - core, y, core * 2.0, h), Color(1.0, 0.88, 0.25, 0.95))
-		draw_rect(Rect2(0, y, w, h), Color(1, 1, 1, 0.5), false, 2.0)
+		Look.gradient(ci, Rect2(w * 0.5 - core, y, core * 2.0, h), 3.0, Color(1.0, 0.96, 0.70), Color(0.98, 0.72, 0.12))
 		var good := absf(ms) <= SWEET_MS
 		var perfect := absf(ms) <= perfect_ms
 		var c := Color(1.0, 0.88, 0.25) if perfect else (Color(0.55, 1.0, 0.55) if good else Color(1.0, 0.85, 0.25))
 		var x := w * (0.5 + 0.5 * clampf(ms / RANGE_MS, -1.0, 1.0))
-		draw_rect(Rect2(x - 3, y - 7, 6, h + 14), c)
+		Look.gradient(ci, Rect2(x - 4.5, y - 8.5, 9, h + 17), 4.5, Color(0, 0, 0, 0.7), Color(0, 0, 0, 0.7))
+		Look.gradient(ci, Rect2(x - 3, y - 7, 6, h + 14), 3.0, c.lightened(0.4), c.darkened(0.1))
 		draw_string(font, Vector2(0, y - 12), "早", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.75))
 		draw_string(font, Vector2(w - 40, y - 12), "晚", HORIZONTAL_ALIGNMENT_RIGHT, 40, 18, Color(1, 1, 1, 0.75))
 		var text := "完美時機！" if perfect else "時機剛好"
@@ -191,13 +187,14 @@ class Scorebug:
 		var font := get_theme_default_font()
 		var w := size.x
 		var h := size.y
-		draw_rect(Rect2(0, 0, w, h), Color(0.03, 0.05, 0.1, 0.82))
-		draw_rect(Rect2(0, 0, w, h), Color(1, 1, 1, 0.12), false, 1.5)
+		draw_style_box(Look.glass(10.0), Rect2(0, 0, w, h))
 		var batting: int = data["batting"]
 		for t in 2:
 			var y := 8.0 + t * 40.0
 			var col: Color = data["colors"][t]
-			draw_rect(Rect2(10, y, 44, 34), col)
+			if t == batting:       # 進攻的那一隊整條亮起來
+				draw_polygon(PackedVector2Array([Vector2(30, y), Vector2(122, y), Vector2(122, y + 34), Vector2(30, y + 34)]), PackedColorArray([Color(col, 0.75), Color(col, 0.0), Color(col, 0.0), Color(col, 0.75)]))
+			Look.gradient(get_canvas_item(), Rect2(10, y, 44, 34), 6.0, col.lightened(0.18), col.darkened(0.22))
 			draw_string(font, Vector2(10, y + 26), data["short"][t], HORIZONTAL_ALIGNMENT_CENTER, 44, 22, Color.WHITE)
 			if t == batting:
 				draw_colored_polygon(PackedVector2Array([Vector2(58, y + 11), Vector2(66, y + 17), Vector2(58, y + 23)]), Color("fbbf24"))
@@ -225,11 +222,14 @@ class Scorebug:
 				var on: bool = k < int(rows[i][1])
 				var pc := Vector2(x + 28 + k * 20, y - 6)
 				if on:
-					draw_circle(pc, 7.0, rows[i][3])
+					draw_circle(pc, 9.5, Color(rows[i][3], 0.28), true, -1.0, true)
+					draw_circle(pc, 7.0, rows[i][3], true, -1.0, true)
+					draw_circle(pc + Vector2(-2, -2), 2.2, Color(1, 1, 1, 0.65), true, -1.0, true)
 				else:
 					draw_arc(pc, 7.0, 0.0, TAU, 20, Color(1, 1, 1, 0.4), 1.5, true)
 
 
+const CutIn := preload("res://scripts/game/cut_in.gd")
 const UiFont := preload("res://scripts/game/ui_font.gd")
 
 ## 橫式時盜壘按鈕離畫面垂直中線的距離。
@@ -351,13 +351,9 @@ func _ready() -> void:
 	_matchup_label.add_theme_constant_override("outline_size", 6)
 	_matchup_label.visible = false
 	# 後面可能是記分大螢幕或觀眾，墊一塊半透明底才看得清楚
-	var back := StyleBoxFlat.new()
-	back.bg_color = Color(0.03, 0.05, 0.1, 0.62)
-	back.set_corner_radius_all(6)
-	back.expand_margin_left = 2.0
-	back.expand_margin_right = 8.0
-	back.expand_margin_top = 2.0
-	back.expand_margin_bottom = 2.0
+	var back := Look.glass(10.0, 10.0)
+	back.content_margin_top = 4
+	back.content_margin_bottom = 5
 	_matchup_label.add_theme_stylebox_override("normal", back)
 	root.add_child(_matchup_label)
 	_stamina = StaminaBar.new()
@@ -483,13 +479,7 @@ func _ready() -> void:
 	_pause_button.text = "暫停"
 	_pause_button.focus_mode = Control.FOCUS_NONE
 	_pause_button.add_theme_font_size_override("font_size", 22)
-	for st: String in ["normal", "hover", "pressed"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.04, 0.07, 0.12, 0.85 if st == "pressed" else 0.72)
-		sb.set_corner_radius_all(12)
-		sb.content_margin_left = 16
-		sb.content_margin_right = 16
-		_pause_button.add_theme_stylebox_override(st, sb)
+	Look.dress(_pause_button, Look.NEUTRAL, Color.WHITE, 16.0)
 	_pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_pause_button.pressed.connect(func() -> void: pause_pressed.emit())
 	root.add_child(_pause_button)
@@ -497,15 +487,8 @@ func _ready() -> void:
 	_steal_button = Button.new()
 	_steal_button.focus_mode = Control.FOCUS_NONE
 	_steal_button.add_theme_font_size_override("font_size", 22)
-	for st: String in ["normal", "hover", "pressed", "disabled"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.72, 0.45, 0.04, 0.9) if st != "disabled" else Color(0.2, 0.5, 0.25, 0.85)
-		if st == "hover":
-			sb.bg_color = sb.bg_color.lightened(0.15)
-		sb.set_corner_radius_all(12)
-		sb.content_margin_left = 18
-		sb.content_margin_right = 18
-		_steal_button.add_theme_stylebox_override(st, sb)
+	Look.dress(_steal_button, Color("c97a0a"), Color.WHITE, 18.0)
+	_steal_button.add_theme_stylebox_override("disabled", Look.button(Color(0.16, 0.50, 0.26), "normal", 11.0, 18.0))
 	_steal_button.add_theme_color_override("font_disabled_color", Color.WHITE)
 	_steal_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_steal_button.pressed.connect(func() -> void: steal_pressed.emit())
@@ -524,13 +507,7 @@ func _ready() -> void:
 	_bullpen_button = Button.new()
 	_bullpen_button.focus_mode = Control.FOCUS_NONE
 	_bullpen_button.add_theme_font_size_override("font_size", 20)
-	for st: String in ["normal", "hover", "pressed"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.12, 0.3, 0.6, 0.9) if st != "hover" else Color(0.18, 0.4, 0.75, 0.92)
-		sb.set_corner_radius_all(12)
-		sb.content_margin_left = 14
-		sb.content_margin_right = 14
-		_bullpen_button.add_theme_stylebox_override(st, sb)
+	Look.dress(_bullpen_button, Color("1f4f9e"))
 	_bullpen_button.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_bullpen_button.pressed.connect(func() -> void: bullpen_pressed.emit())
 	_bullpen_button.visible = false
@@ -546,13 +523,7 @@ func _ready() -> void:
 	_pickoff_button = Button.new()
 	_pickoff_button.focus_mode = Control.FOCUS_NONE
 	_pickoff_button.add_theme_font_size_override("font_size", 20)
-	for st: String in ["normal", "hover", "pressed"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.04, 0.07, 0.12, 0.78) if st != "hover" else Color(0.1, 0.14, 0.22, 0.85)
-		sb.set_corner_radius_all(12)
-		sb.content_margin_left = 14
-		sb.content_margin_right = 14
-		_pickoff_button.add_theme_stylebox_override(st, sb)
+	Look.dress(_pickoff_button, Look.NEUTRAL)
 	_pickoff_button.pressed.connect(func() -> void: pickoff_pressed.emit())
 	_pickoff_button.visible = false
 	root.add_child(_pickoff_button)
@@ -575,7 +546,29 @@ func _ready() -> void:
 	_chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chart.visible = false
 	root.add_child(_chart)
+	cut_in = CutIn.new()
+	_root.add_child(cut_in)
 	apply_layout(false, false)
+
+
+## 特殊能力發動的特寫。
+func show_trait(roster: CutIn.CardView.Roster, card: Dictionary, trait_id: String) -> void:
+	cut_in.show_trait(roster, card, trait_id, _cut_in_y(), _cut_in_wait())
+
+
+## 球員說一句話。
+func show_quote(roster: CutIn.CardView.Roster, card: Dictionary, text: String) -> void:
+	cut_in.show_quote(roster, card, text, _cut_in_y(), _cut_in_wait())
+
+
+## 橫式放在雷達圖和球種清單中間。
+func _cut_in_y() -> float:
+	return 250.0 if _portrait else 418.0
+
+
+## 大字還在的時候等它收掉再出來。
+func _cut_in_wait() -> float:
+	return BANNER_WAIT if _banner_tween != null and _banner_tween.is_running() else 0.0
 
 
 ## 直式（手機）與橫式的排版。portrait：畫面比寬還高；touch：有觸控螢幕，改顯示觸控說明與暫停鍵。
@@ -853,9 +846,13 @@ func set_pitch_menu(items: Array, selected: int) -> void:
 	head.modulate = Color(0.75, 0.8, 0.88)
 	_pitch_menu_box.add_child(head)
 	var empty := StyleBoxEmpty.new()
+	empty.content_margin_left = 8
+	empty.content_margin_right = 12
 	var hover := StyleBoxFlat.new()
 	hover.bg_color = Color(1, 1, 1, 0.1)
-	hover.set_corner_radius_all(6)
+	hover.set_corner_radius_all(8)
+	hover.content_margin_left = 8
+	hover.content_margin_right = 12
 	for i in items.size():
 		var def: Dictionary = items[i]
 		var b := Button.new()
@@ -869,8 +866,12 @@ func set_pitch_menu(items: Array, selected: int) -> void:
 		var fc := col.lerp(Color.WHITE, 0.25) if sel else Color(0.8, 0.83, 0.88, 0.85)
 		for k: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(k, fc)
-		b.add_theme_stylebox_override("normal", empty)
-		b.add_theme_stylebox_override("hover", hover)
+		var on := Look.panel(Color(col, 0.30), 8.0, 8.0, Color(col, 0.75))
+		on.content_margin_right = 12
+		on.content_margin_top = 2
+		on.content_margin_bottom = 2
+		b.add_theme_stylebox_override("normal", on if sel else empty)
+		b.add_theme_stylebox_override("hover", on if sel else hover)
 		b.add_theme_stylebox_override("pressed", hover)
 		b.add_theme_stylebox_override("focus", empty)
 		b.pressed.connect(func() -> void: pitch_selected.emit(i))
@@ -879,11 +880,7 @@ func set_pitch_menu(items: Array, selected: int) -> void:
 
 func _panel(parent: Control) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.07, 0.12, 0.72)
-	sb.set_corner_radius_all(12)
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
+	var sb := Look.glass(12.0, 16.0)
 	sb.content_margin_top = 10
 	sb.content_margin_bottom = 12
 	p.add_theme_stylebox_override("panel", sb)
@@ -925,21 +922,18 @@ func set_derby(score: int, hr: int, outs: int, max_outs: int, longest: float, be
 	_stats_label.text = "最遠 %s　最佳紀錄 %d 分" % ["--" if longest <= 0.0 else "%d ft" % roundi(longest), best]
 
 
+var _power_on := -1
+
+
 ## 強力揮棒開關：visible = 現在是玩家打擊，on = 已經開啟。
 func set_power(visible: bool, on: bool) -> void:
 	_power_button.visible = visible
 	reticle.power = on
 	var keys := "" if _touch or _portrait else "（Q）"
 	_power_button.text = ("強打：開" if on else "強打：關") + keys
-	for st: String in ["normal", "hover", "pressed"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.85, 0.42, 0.05, 0.92) if on else Color(0.04, 0.07, 0.12, 0.72)
-		if st == "hover":
-			sb.bg_color = sb.bg_color.lightened(0.12)
-		sb.set_corner_radius_all(12)
-		sb.content_margin_left = 14
-		sb.content_margin_right = 14
-		_power_button.add_theme_stylebox_override(st, sb)
+	if _power_on != int(on):
+		_power_on = int(on)
+		Look.dress(_power_button, Color("d9690f") if on else Look.NEUTRAL)
 
 
 ## 配球圖：pitches 見 PitchChart；直式畫面沒有空間就不顯示。
@@ -965,15 +959,7 @@ func set_bunt(visible: bool, on: bool) -> void:
 		return
 	_bunt_style = int(on)
 	_bunt_button.text = ("觸擊中" if on else "觸擊") + ("" if _touch or _portrait else "（E）")
-	for st: String in ["normal", "hover", "pressed"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.05, 0.45, 0.55, 0.92) if on else Color(0.04, 0.07, 0.12, 0.72)
-		if st == "hover":
-			sb.bg_color = sb.bg_color.lightened(0.12)
-		sb.set_corner_radius_all(12)
-		sb.content_margin_left = 14
-		sb.content_margin_right = 14
-		_bunt_button.add_theme_stylebox_override(st, sb)
+	Look.dress(_bunt_button, Color("0e7f98") if on else Look.NEUTRAL)
 
 
 func set_pickoff(visible: bool) -> void:
@@ -1016,7 +1002,7 @@ func show_bullpen(items: Array) -> void:
 		for i in 5:
 			grades.append("%s %s" % [CardRules.Data.PIT_STATS[i], CardRules.grade(st[i])])
 		b.text = "%s　%s　%s\n%s" % [card["name"], "右投" if int(card["hand"]) > 0 else "左投",
-			CardRules.Data.TRAITS[card["trait"]]["name"] if card.has("trait") else "", "　".join(grades)]
+			"、".join(item["traits"].map(func(t: String) -> String: return CardRules.Data.TRAITS[t]["name"])), "　".join(grades)]
 		b.pressed.connect(func() -> void: reliever_chosen.emit(int(item["index"])))
 		_bullpen_box.add_child(b)
 	var cancel := Button.new()
@@ -1154,10 +1140,10 @@ class MomentumBar:
 		draw_string_outline(font, Vector2(0, 14), "氣勢", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.85))
 		draw_string(font, Vector2(0, 14), "氣勢", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.9))
 		var r := Rect2(38, 3, size.x - 38, 12)
-		draw_rect(r, Color(0.03, 0.06, 0.11, 0.8))
 		var c := color if value >= 1.0 else color.darkened(0.25)
-		draw_rect(Rect2(r.position, Vector2(r.size.x * value, r.size.y)), c)
-		draw_rect(r, Color.WHITE if value >= 1.0 else Color(1, 1, 1, 0.5), false, 2.0 if value >= 1.0 else 1.5)
+		if value >= 1.0:           # 集滿：外面一圈光
+			Look.gradient(get_canvas_item(), r.grow(4.0), 10.0, Color(color.lightened(0.5), 0.7), Color(color, 0.7))
+		Look.bar(get_canvas_item(), r, value, c)
 
 
 var _momentum: MomentumBar
@@ -1191,17 +1177,7 @@ func set_special(show: bool, value := 0.0, ready := false, armed := false, title
 		return
 	_special_state = key
 	_special_button.text = ("%s 準備！" if armed else "必殺・%s") % title + ("" if _touch or _portrait else "（V）")
-	for st: String in ["normal", "hover", "pressed"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(color.darkened(0.1 if armed else 0.62), 0.94)
-		sb.border_color = color
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(12)
-		sb.content_margin_left = 14
-		sb.content_margin_right = 14
-		_special_button.add_theme_stylebox_override(st, sb)
-	_special_button.add_theme_color_override("font_color", Color(0.08, 0.05, 0.02) if armed else Color.WHITE)
-	_special_button.add_theme_color_override("font_hover_color", Color(0.08, 0.05, 0.02) if armed else Color.WHITE)
+	Look.dress(_special_button, color if armed else color.darkened(0.45), Color(0.08, 0.05, 0.02) if armed else Color.WHITE)
 	_special_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT if _portrait else Control.PRESET_CENTER_RIGHT)
 	_special_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_special_button.offset_right = _bullpen_button.offset_right
@@ -1217,10 +1193,7 @@ class WindArrow:
 	var flip := false
 
 	func _draw() -> void:
-		var bg := StyleBoxFlat.new()
-		bg.bg_color = Color(0.04, 0.07, 0.12, 0.72)
-		bg.set_corner_radius_all(10)
-		draw_style_box(bg, Rect2(Vector2.ZERO, size))
+		draw_style_box(Look.glass(10.0), Rect2(Vector2.ZERO, size))
 		var d := Vector2(wind.x, wind.z).normalized() * (-1.0 if flip else 1.0)
 		var c := Vector2(size.x * 0.5, 34)
 		var side := d.orthogonal()
@@ -1252,6 +1225,7 @@ func turn_wind(flip: bool) -> void:
 		_wind.queue_redraw()
 
 
+const GOAL_NARROW := 166.0
 var _goal_label: Label
 
 
@@ -1262,12 +1236,7 @@ func set_goal(text: String) -> void:
 		_goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_goal_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_goal_label.add_theme_color_override("font_color", Color("fde68a"))
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.04, 0.07, 0.12, 0.78)
-		sb.set_corner_radius_all(10)
-		sb.set_content_margin_all(8)
-		sb.content_margin_left = 18
-		sb.content_margin_right = 18
+		var sb := Look.glass(10.0, 12.0)
 		_goal_label.add_theme_stylebox_override("normal", sb)
 		_goal_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 		_goal_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1275,6 +1244,12 @@ func set_goal(text: String) -> void:
 	_goal_label.visible = text != ""
 	_goal_label.text = text
 	_goal_label.add_theme_font_size_override("font_size", 19 if _portrait else 24)
+	# 直式只剩記分板右邊的一小塊，字太長就折行
+	_goal_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_goal_label.custom_minimum_size.x = 0
+	if _portrait and _goal_label.get_minimum_size().x > GOAL_NARROW:
+		_goal_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+		_goal_label.custom_minimum_size.x = GOAL_NARROW
 	_goal_label.reset_size()
 	_goal_label.position = Vector2(_root.size.x - _goal_label.size.x - 16.0, 78.0) if _portrait else Vector2((_root.size.x - _goal_label.size.x) * 0.5, 18.0)
 
@@ -1304,6 +1279,10 @@ func set_radar(names: Array, stats: Array) -> void:
 
 
 ## 畫面上方跳出一行短提示（出局、得分），往上飄後消失。同時跳好幾個會往下排。
+const BANNER_WAIT := 1.9
+var cut_in: CutIn
+
+
 func popup(text: String, color: Color) -> void:
 	var l := Label.new()
 	l.text = text
@@ -1336,10 +1315,9 @@ func show_line_score(data: Dictionary, duration: float) -> void:
 	for c in _line_holder.get_children():
 		c.queue_free()
 	var panel := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.03, 0.05, 0.1, 0.85)
-	sb.set_corner_radius_all(10)
-	sb.set_content_margin_all(14)
+	var sb := Look.glass(12.0, 16.0)
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
 	panel.add_theme_stylebox_override("panel", sb)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(line_score_grid(data, 20 if not _portrait else 15))

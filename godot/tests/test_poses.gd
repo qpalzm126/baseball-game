@@ -6,6 +6,7 @@ const Character := preload("res://scripts/game/skinned_character.gd")
 const Poses := preload("res://scripts/game/poses.gd")
 const BatterMotion := preload("res://scripts/game/batter_motion.gd")
 const BatModel := preload("res://scripts/physics/bat_model.gd")
+const BatMesh := preload("res://scripts/game/bat_mesh.gd")
 const COLORS := {
 	"jersey": Color.WHITE, "pants": Color.WHITE, "socks": Color.BLUE, "trim": Color.BLUE, "shoe": Color.BLACK, "hat": Color.BLUE,
 }
@@ -23,6 +24,7 @@ func _process(_delta: float) -> bool:
 	_batting()
 	_blending()
 	_looks()
+	_bat_turn()
 	print("\n%s (%d failures)" % ["ALL PASSED" if fails == 0 else "FAILED", fails])
 	quit(1 if fails > 0 else 0)
 	return true
@@ -163,3 +165,15 @@ func _batting() -> void:
 	check(jump < 0.06, "揮棒時手沒有跳開（1/240 秒最多 %.1f 公分）" % (jump * 100.0))
 	check(miss < 0.10, "擊球前後畫面上的球棒跟物理模型最多差 %.1f 公分" % (miss * 100.0))
 	check(low > -0.001, "打者的腳沒有陷進地裡")
+
+
+## 球棒停在固定姿勢（觸擊、三振後垂下）時每一格都會再轉向同一個方向，不能因為太接近就出錯。
+func _bat_turn() -> void:
+	print("球棒轉向")
+	for goal: Vector3 in [Vector3(-0.32, 0.9, 0.42).normalized(), Vector3(0.25, -0.95, -0.2).normalized(), Vector3.UP]:
+		var dir := Vector3(0.32, 0.9, 0.42).normalized()
+		var unit := true
+		for i in 600:
+			dir = BatMesh.turn(dir, goal, 0.11)
+			unit = unit and dir.is_normalized()
+		check(unit and dir.distance_to(goal) < 0.001, "轉到 %s 並停住" % goal)
