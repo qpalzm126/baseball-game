@@ -20,6 +20,8 @@ uniform float pinstripe = 0.0;
 uniform float long_pants = 0.0;          // 1 = 褲管蓋到鞋子，0 = 露出長襪
 uniform float catcher = 0.0;
 uniform float bulk = 0.0;                // 體型：正的比較壯，負的比較瘦（公尺）
+uniform float arm_bulk = 0.0;            // 手臂、腿再粗一點或細一點（公尺）
+uniform float leg_bulk = 0.0;
 uniform float gender = 0.0;              // 1 = 男、-1 = 女、0 = 中性（以前捏的人物）。只有動漫造型用
 uniform float dirt = 0.0;                // 0–1，滑壘或飛撲之後弄髒
 uniform vec2 digits = vec2(1.0, 7.0);    // 十位、個位；十位是 -1 就只有一個數字
@@ -43,6 +45,9 @@ void vertex() {
 	float shin = step(ax, 0.3) * smoothstep(0.08, 0.12, rp.y) * smoothstep(0.6, 0.55, rp.y) * smoothstep(-0.03, 0.02, rp.z - leg_z(rp.y));
 	float chest = smoothstep(1.0, 1.04, rp.y) * smoothstep(1.5, 1.46, rp.y) * smoothstep(0.19, 0.16, ax) * smoothstep(-0.03, 0.01, rp.z);
 	push += catcher * (shin * 0.022 + chest * 0.026);
+	// 手掌和腳掌不跟著變，手套和鞋子才合
+	float whole_leg = step(ax, 0.3) * smoothstep(0.10, 0.20, rp.y) * smoothstep(0.98, 0.88, rp.y);
+	push += arm_bulk * arm + leg_bulk * whole_leg;
 #ifdef ANIME
 	// 底模是壯漢：脖子、肩膀、手臂、手掌收細，才配得上動漫臉
 	float neck = smoothstep(1.47, 1.53, rp.y) * smoothstep(0.13, 0.08, ax);
