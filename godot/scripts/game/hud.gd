@@ -759,8 +759,8 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 
 
 const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　F 專注　V 猜球　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　T 打擊方式　H 提示　Z 好球帶　R 重置統計　Esc 暫停"
-const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　F 專注　V 猜球　E / 右鍵 觸擊　G 盜壘　WASD 移動站位\n守備時點一下快轉　1 / 2 / 3 難度　T 打擊方式　H 提示　Z 好球帶　Esc 暫停"
-const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時點一下快轉　Z 好球帶　Esc 暫停"
+const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　F 專注　V 猜球　E / 右鍵 觸擊　G 盜壘　WASD 移動站位\n守備時連點兩下 / Tab 快轉　1 / 2 / 3 難度　T 打擊方式　H 提示　Z 好球帶　Esc 暫停"
+const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時連點兩下 / Tab 快轉　Z 好球帶　Esc 暫停"
 const HELP_TIMING := "球飛進來時準星會自己對準，外圈縮到內圈的瞬間%s揮棒\n右上「暫停」可以換打擊方式與難度"
 const HELP_BAT_TOUCH := "按住畫面拖曳瞄準（瞄準框在手指上方），手指放開的瞬間揮棒\n右上「暫停」可以換打擊方式、難度與左右打"
 const HELP_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nB 換左右打　P 換左右投　Z 好球帶　R 重置統計　Esc 暫停"
