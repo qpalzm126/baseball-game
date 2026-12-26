@@ -7,6 +7,8 @@ const PlaySim := preload("res://scripts/sim/play_sim.gd")
 const PlayFrame := preload("res://scripts/game/play_frame.gd")
 const Squad := preload("res://scripts/game/squad.gd")
 
+const Trail := preload("res://scripts/game/ball_trail.gd")
+
 const START := Vector3(0.32, 1.78, 4.1)          # 打擊視角
 const START_LOOK := Vector3(0.12, 0.92, -18.44)
 const DT := 1.0 / 60.0
@@ -19,6 +21,8 @@ func _init() -> void:
 	_test_uneven_frames()
 	_test_cut()
 	_test_plays()
+	await process_frame
+	_test_trail()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
 	quit(1 if failures > 0 else 0)
 
@@ -163,3 +167,47 @@ func _test_plays() -> void:
 		expect(worst_zoom < CameraRig.MAX_ZOOM * 1.05, "zooms smoothly")
 		expect(seen > frames * 0.97, "the ball stays in view")
 		expect(mid > 0.10, "the fielder is big enough to read")
+
+
+## 高飛球過最高點時軌跡在畫面上會對折：看得見的部分只能在淡掉的那一下子是折的，上升時整條都要在。
+func _test_trail() -> void:
+	print("\n[trail]")
+	for fps: float in [60.0, 20.0]:
+		var folded := [0.0, 0.0]     # 沒開、有開 hide_bend 時，一顆球的軌跡最久有幾秒是對折的（頭尾差超過 90 度）
+		var rising := 1.0
+		for hide in 2:
+			for spray: float in [-20.0, -12.0, 3.0, 15.0]:
+				var cam := Camera3D.new()
+				root.add_child(cam)
+				var trail := Trail.new()
+				root.add_child(trail)
+				trail.hide_bend = hide == 1
+				var rig := CameraRig.new()
+				rig.snap(START, START_LOOK, 40.0)
+				var path := _path(95.0, 45.0, spray)
+				var t := 0.0
+				var time := 0.0
+				while t < 4.5:
+					var ball := path[int(t / PlaySim.DT)]
+					rig.follow(ball, 1.0 / fps)
+					cam.position = rig.pos
+					cam.look_at(rig.pos + rig.direction())
+					cam.fov = rig.fov
+					trail.add_point(ball)
+					trail.rebuild(cam, 1.0 / fps)
+					if hide == 1 and t < 1.0:
+						rising = minf(rising, trail._shown.min())
+					# 頭尾方向差多少（只看還看得見的點）
+					var seen: Array[Vector2] = []
+					for i in trail._points.size():
+						if trail._shown[i] > 0.35 and not cam.is_position_behind(trail._points[i]):
+							seen.append(cam.unproject_position(trail._points[i]))
+					if seen.size() > 3 and absf((seen[1] - seen[0]).angle_to(seen[-1] - seen[-2])) > PI * 0.5:
+						time += 1.0 / fps
+					t += 1.0 / fps
+				folded[hide] = maxf(folded[hide], time)
+				trail.free()
+				cam.free()
+		print("  %d fps: trail folded over for %.2f s, %.2f s without fading" % [fps, folded[1], folded[0]])
+		expect(folded[0] > 0.8 and folded[1] < 0.25, "a fly ball's trail does not fold over at the top")
+		expect(rising > 0.95, "the whole trail shows while the ball rises")
