@@ -157,7 +157,7 @@ func _build_home(page: VBoxContainer) -> void:
 # ---------------------------------------------------------------- 創角
 
 func _new_def() -> void:
-	_def = {"name": Legend.random_name(legend.rng), "no": legend.rng.randi_range(1, 99), "key": "bat", "origin": "market", "side": 1, "pos": "CF", "pitch": "SL"}
+	_def = {"name": Legend.random_name(legend.rng), "no": legend.rng.randi_range(1, 99), "key": "bat", "origin": "market", "gender": ["M", "F"][legend.rng.randi() % 2], "side": 1, "pos": "CF", "pitch": "SL"}
 	_mentors = []
 
 
@@ -194,6 +194,7 @@ func _build_create(page: VBoxContainer) -> void:
 	who.add_child(roll)
 	col.add_child(who)
 	var bat: bool = _def["key"] == "bat"
+	col.add_child(_choices("gender", [["M", "男生"], ["F", "女生"]]))
 	col.add_child(_choices("key", [["bat", "野手"], ["pit", "投手"]]))
 	col.add_child(_choices("side", [[1, "右打" if bat else "右投"], [-1, "左打" if bat else "左投"]]))
 	if bat:

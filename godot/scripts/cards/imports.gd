@@ -34,6 +34,7 @@ const SKINS := [Color("fbe3d2"), Color("f3cfb3"), Color("dba67c"), Color("a86f4a
 const FACES := [[0, "柔和"], [1, "俐落"]]
 ## 其他造型選項：look 的欄位 → [[值, 名字], …]，值直接給 skinned_character.gd 用。新人物用 DEFAULTS，舊的卡沒有這些欄位也能用。
 const OPTIONS := {
+	"gender": [["M", "男生"], ["F", "女生"]],
 	"eye_size": [[-1.0, "細長"], [0.0, "標準"], [1.0, "圓大"]],
 	"eye_tilt": [[-1.0, "下垂"], [0.0, "標準"], [1.0, "上揚"]],
 	"brow_tilt": [[-1.0, "溫和"], [0.0, "自然"], [1.0, "英氣"]],
@@ -82,6 +83,7 @@ static func blank(custom: Array, rng: RandomNumberGenerator) -> Dictionary:
 	var free := free_numbers()
 	var look := {"skin": SKINS[0], "hair": HAIRS[rng.randi() % HAIRS.size()][0], "hair_color": HAIR_COLORS[rng.randi() % HAIR_COLORS.size()], "eye_color": EYE_COLORS[rng.randi() % EYE_COLORS.size()], "leather": LEATHERS[0]}
 	look["face"] = 1 if look["hair"] in [Parts.Hair.SPIKY, Parts.Hair.CROP] else 0
+	look["gender"] = "M" if look["face"] == 1 else "F"
 	look.merge(DEFAULTS)
 	return {"id": next_id(custom), "name": "", "no": free[rng.randi() % free.size()] if not free.is_empty() else 0, "league": "JP", "build": "slugger", "tier": "R", "side": 1, "pos": "CF", "trait": "perfect",
 		"look": look}
@@ -93,6 +95,7 @@ static func random_look(rng: RandomNumberGenerator) -> Dictionary:
 	var look := {"skin": pick.call(SKINS), "hair": pick.call(HAIRS)[0], "face": pick.call(FACES)[0], "hair_color": pick.call(HAIR_COLORS), "eye_color": pick.call(EYE_COLORS), "leather": pick.call(LEATHERS)}
 	for k: String in OPTIONS:
 		look[k] = pick.call(OPTIONS[k])[0]
+	look["face"] = 1 if look["gender"] == "M" else 0
 	# 腮紅、記號、眼鏡、髮尾不要每個人都有
 	for k: String in ["blush", "mark", "glasses"]:
 		if rng.randf() < 0.6:

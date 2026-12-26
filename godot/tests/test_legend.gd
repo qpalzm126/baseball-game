@@ -129,6 +129,10 @@ func _test_save() -> void:
 	print("存檔")
 	var path := "user://test_legend.cfg"
 	var g := Legend.new()
+	var girl := _def("bat", "farm")
+	girl["gender"] = "F"
+	g.start(girl, _mentors("bat"))
+	expect(g.card("my_9").get("gender") == "F", "創角選的性別會寫在卡片上")
 	g.start(_def("pit", "farm"), _mentors("pit"))
 	g.train(0)
 	g.save(path)

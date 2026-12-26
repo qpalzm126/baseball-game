@@ -427,9 +427,9 @@ func _build_face(col: VBoxContainer) -> void:
 
 
 func _build_body(col: VBoxContainer) -> void:
-	_look_choices(col, [["height", "身高"], ["bulk", "體格"], ["sleeves", "袖套"], ["long_pants", "褲子"]])
+	_look_choices(col, [["gender", "性別"], ["height", "身高"], ["bulk", "胖瘦"], ["sleeves", "袖套"], ["long_pants", "褲子"]])
 	_section(col, "手套顏色", _swatches("leather", Imports.LEATHERS))
-	col.add_child(label("身高和體格只影響外觀，不影響能力。", 15, DIM, true))
+	col.add_child(label("性別、身高和胖瘦只影響外觀，不影響能力。", 15, DIM, true))
 
 
 func _look_choices(col: VBoxContainer, keys: Array) -> void:
