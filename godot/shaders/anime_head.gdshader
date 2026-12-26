@@ -15,13 +15,21 @@ uniform float eye_size;         // −1 細長、1 圓大
 uniform float eye_tilt;         // −1 下垂、1 上揚
 uniform float brow_tilt;        // −1 溫和、1 英氣
 uniform float brow_drop = 0.008;    // 眉毛放低一點，帽簷才不會整條遮掉
+uniform float eye_gap;          // −1 靠近、1 分開
+uniform float eye_height;       // −1 低、1 高
+uniform float brow_height;      // −1 低、1 高
+uniform float mouth_size;       // −1 小、1 大
+uniform float mouth_height;     // −1 低、1 高
 uniform float jaw;              // −1 尖、1 圓
+uniform float cheek;            // −1 削瘦、1 圓潤
 uniform float blush;
 uniform int mark;               // 1 雀斑、2 淚痣、3 眼黑、4 鼻貼
 uniform vec3 sway;              // 往下 30 公分的髮尾現在偏了多少（頭的座標），skinned_character.gd 算
 uniform vec4 tip : source_color = vec4(0.0);    // 髮尾顏色，a 是多明顯
 
 const vec2 EYE = vec2(0.043, 0.002);
+const vec2 MOUTH = vec2(0.0, -0.057);
+const vec2 EYE_MOVE = vec2(0.0045, 0.005);     // 眼距、眼睛高低拉到底移動多少（公尺）
 
 varying flat vec2 part;
 varying vec3 at;
@@ -39,12 +47,20 @@ void vertex() {
 		float front = smoothstep(-0.03, -0.06, VERTEX.z);
 		if (part.x > 4.5) {
 			q.y += (q.x - EYE.x) * brow_tilt * 0.30 + max(eye_size, 0.0) * 0.004 - brow_drop;
+			q += vec2(eye_gap, eye_height) * EYE_MOVE + vec2(0.0, brow_height * 0.007);
 		} else {
 			// 眼睛周圍的皮膚、眼白、睫毛一起動，才不會裂開
 			vec2 d = q - EYE;
 			float w = (1.0 - smoothstep(0.7, 1.7, length(d / vec2(0.040, 0.027)))) * front;
 			q += d * w * eye_size * (eye_size > 0.0 ? vec2(0.13, 0.26) : vec2(-0.04, 0.24));
 			q.y += d.x * w * eye_tilt * 0.17;
+			// 正中間不能左右移，不然兩半邊會裂開
+			q += vec2(eye_gap * smoothstep(0.0, 0.02, q.x), eye_height) * EYE_MOVE * w;
+			vec2 m = q - MOUTH;
+			float near_mouth = (1.0 - smoothstep(0.6, 1.6, length(m / vec2(0.032, 0.020)))) * front;
+			q += m * near_mouth * mouth_size * vec2(0.30, 0.22);
+			q.y += near_mouth * mouth_height * 0.006;
+			q.x *= 1.0 + cheek * 0.085 * smoothstep(0.045, 0.0, abs(VERTEX.y + 0.032)) * front;
 			q.x *= 1.0 + jaw * (jaw > 0.0 ? 0.20 : 0.22) * smoothstep(-0.02, -0.075, VERTEX.y) * front;
 		}
 		VERTEX.xy = vec2(q.x * side, q.y);
@@ -59,8 +75,8 @@ vec3 paint(vec3 col, vec3 p) {
 		return col;
 	}
 	vec2 q = vec2(abs(p.x), p.y);
-	float cheek = 1.0 - smoothstep(0.2, 1.0, length((q - vec2(0.053, -0.031)) / vec2(0.024, 0.014)));
-	col = mix(col, col * vec3(1.0, 0.56, 0.58), cheek * blush);
+	float rosy = 1.0 - smoothstep(0.2, 1.0, length((q - vec2(0.053, -0.031)) / vec2(0.024, 0.014)));
+	col = mix(col, col * vec3(1.0, 0.56, 0.58), rosy * blush);
 	float e = fwidth(p.x) + 1e-5;
 	if (mark == 1) {
 		const vec2 dots[6] = vec2[](vec2(0.018, -0.024), vec2(0.028, -0.029), vec2(0.037, -0.025), vec2(0.046, -0.031), vec2(0.024, -0.036), vec2(0.038, -0.037));

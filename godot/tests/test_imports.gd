@@ -86,10 +86,34 @@ func _test_look() -> void:
 		fine = fine and Imports.valid(c) and c["look"] == before and Imports.form(c)["look"] == before
 	expect(fine, "隨機 200 個造型都合法，修改時讀回來一樣")
 	var c := Imports.card(_def("contact", "R"))
-	c["look"].merge({"eye_size": 99.0, "height": "高", "tip": 3, "glasses": 2}, true)
+	c["look"].merge({"eye_size": 99.0, "height": "高", "tip": 3, "glasses": 2, "jaw": 0.37, "bulk": -0.016}, true)
 	expect(Imports.valid(c) and not c["look"].has("eye_size") and not c["look"].has("height") and not c["look"].has("tip") and c["look"]["glasses"] == 2, "看不懂的造型欄位拿掉，其他留著")
+	expect(c["look"]["jaw"] == 0.37 and c["look"]["bulk"] == -0.016, "滑桿範圍內的值都收，以前選的固定選項也還在")
+	var on_grid := true
+	for k: String in Imports.RANGES:
+		var r: Array = Imports.RANGES[k]
+		on_grid = on_grid and is_equal_approx(Imports.snap(k, r[2]), r[2]) and Imports.snap(k, r[1] + 5.0) == r[1] and Imports.snap(k, r[0] - 5.0) == r[0]
+	expect(on_grid, "滑桿對齊後預設值不變，超出範圍的拉回兩端")
 	c["look"] = {"skin": Color.WHITE, "hair_color": Color.RED, "eye_color": Color.BLUE, "hair": Imports.HAIRS[0][0]}
 	expect(Imports.valid(c) and Look.imported(c).has("height") and Look.imported(c)["face"] == 0, "以前匯入的人物沒有新欄位也能用")
+
+
+## 這個滑桿的值最後落在模型的哪裡。
+func _slider_effect(c: Character, key: String) -> Variant:
+	match key:
+		"height":
+			return c.scale.y
+		"head":
+			return c._head_holder.transform
+		"shoulders":
+			return c._rest[c._bone["upperarm_l"]].origin
+		"hips":
+			return c._rest[c._bone["thigh_l"]].origin
+		"bulk":
+			return c._body_mat.get_shader_parameter("bulk")
+		"arms", "legs":
+			return c._body_mat.get_shader_parameter(key.trim_suffix("s") + "_bulk")
+	return c._anime_mat.get_shader_parameter(key)
 
 
 func _test_save() -> void:
@@ -295,11 +319,20 @@ func _test_anime() -> void:
 				c.card["look"][k] = o[0]
 				c.set_number("7")
 				var got: Variant = c._look[k]
-				if k in ["eye_size", "eye_tilt", "brow_tilt", "jaw", "blush", "mark"]:
+				if k == "mark":
 					got = c._anime_mat.get_shader_parameter(k)
 				expect(got == o[0], "%s：%s「%s」有套上去" % [kind, k, o[1]])
 				if k == "glasses":
 					expect((c._glasses.mesh == null) == (o[0] == 0), "眼鏡「%s」的網格正確" % o[1])
+		for k: String in Imports.RANGES:
+			var r: Array = Imports.RANGES[k]
+			var seen := []
+			for v: float in [r[0], r[1]]:
+				c.card = Imports.card(_def("contact", "SR"))
+				c.card["look"][k] = v
+				c.set_number("7")
+				seen.append(_slider_effect(c, k))
+			expect(seen[0] != seen[1], "%s：滑桿「%s」兩端的樣子不一樣" % [kind, r[3]])
 		c.card = {}
 		c.set_number("8")
 		expect(c._face.visible and c._face.mesh != null and c._hair.mesh != null, "一般球員也有自己的臉和頭髮")
