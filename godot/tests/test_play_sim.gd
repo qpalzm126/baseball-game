@@ -13,6 +13,7 @@ func _init() -> void:
 	_test_routine_plays()
 	_test_runners()
 	_test_coverage()
+	_test_no_midair_stop()
 	_test_distribution()
 	_test_steals()
 	_test_moments()
@@ -191,6 +192,25 @@ func _test_routine_plays() -> void:
 	var back := _play(70, 40, 160)
 	expect(back["result"] in ["foul", "out"], "往後飛的球 → 界外或被捕手接殺 (%s)" % back["desc"])
 	expect(float(gb["end_time"]) > 2.0 and float(gb["end_time"]) < 8.0, "滾地球的 play 長度合理 (%.1f s)" % gb["end_time"])
+
+
+## 界外球和全壘打在換下一球之前，要嘛還在飛，要嘛已經落地或飛進看台，不能停在半空中。
+func _test_no_midair_stop() -> void:
+	print("球不會停在半空中")
+	var balls := 0
+	var stuck := 0
+	for mph: float in [55.0, 75.0, 95.0, 110.0]:
+		for la: float in [10.0, 30.0, 45.0, 60.0, 75.0, 85.0]:
+			for spray in range(-170, 180, 20):
+				var play := _play(mph, la, float(spray))
+				if not play["result"] in ["foul", "hr"]:
+					continue
+				balls += 1
+				var shown := float(play["end_time"]) + (3.0 if play["result"] == "hr" else 1.0)
+				var last := Squad.ball_on_path(play, shown)
+				if last.y > 0.5 and last.distance_to(Squad.ball_on_path(play, shown - 0.1)) < 0.05:
+					stuck += 1
+	expect(balls > 100 and stuck == 0, "%d 顆界外球和全壘打，停在半空中的有 %d 顆" % [balls, stuck])
 
 
 func _test_runners() -> void:
