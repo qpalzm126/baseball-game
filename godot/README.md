@@ -66,6 +66,15 @@
 
 **男女球員**：男生肩膀寬、身材高壯；女生比較嬌小，肩膀窄、腰細。三十二張卡裡有十二位女生（`card_data.gd` 的 `gender`），對手球隊大約四成。只影響外觀，不影響能力。身高和髮型在 `player_look.gd`，肩寬在 `skinned_character.gd` 的 `FRAMES`，衣服的輪廓在 `player_body.gdshaderinc`。
 
+## 看 3D 模型
+
+點一張球員卡，再按「3D 模型」（養成頁也有），可以近看這位球員，還沒收藏到的也能看：
+
+- **轉圈**：左右拖曳轉身，上下拖曳換高低角度；「自動轉」會慢慢轉一圈。
+- **縮放**：手機用兩指，電腦用滾輪或觸控板，會往手指或滑鼠的位置拉近。兩指一起移動或按住右鍵拖曳可以上下移，點兩下還原。
+- **動作**：站立、揮棒、投球、守備、跑步、慶祝，依打者或投手而定，捕手的守備是穿護具蹲捕。
+- ◀ ▶ 換下一位，角度和遠近不變，方便比較。
+
 ## 捏角色
 
 「我的球隊」的球員清單上方按「＋捏角色」，做自己的球員卡（最多 12 位）：
@@ -243,6 +252,7 @@ scripts/game/      遊戲層
   sfx.gd             音效合成
   hud.gd             介面
   ball_trail.gd      球的軌跡
+  model_screen.gd    看球員 3D 模型的頁面：手勢、換動作、換人；model_view.gd 是裡面的人物和鏡頭
   import_screen.gd   匯入人物的畫面
   device.gd          選檔案、輸入文字、網頁版缺字時用瀏覽器補字
   avatar.gd          讀 VRM／GLB，把骨頭對應到遊戲的骨架
@@ -279,6 +289,7 @@ godot --headless --path godot -s res://tests/test_camera.gd
 godot --headless --path godot -s res://tests/test_poses.gd
 godot --headless --path godot -s res://tests/test_modes.gd
 godot --headless --path godot -s res://tests/test_imports.gd
+godot --headless --path godot -s res://tests/test_model.gd
 godot --headless --path godot -s res://tests/test_batting.gd
 ```
 

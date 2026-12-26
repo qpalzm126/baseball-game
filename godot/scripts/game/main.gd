@@ -56,6 +56,7 @@ const PactScreen := preload("res://scripts/game/pact_screen.gd")
 const GiftScreen := preload("res://scripts/game/gift_screen.gd")
 const GuideScreen := preload("res://scripts/game/guide_screen.gd")
 const ClubhouseScreen := preload("res://scripts/game/clubhouse_screen.gd")
+const ModelScreen := preload("res://scripts/game/model_screen.gd")
 const ImportScreen := preload("res://scripts/game/import_screen.gd")
 const Device := preload("res://scripts/game/device.gd")
 const Look := preload("res://scripts/game/player_look.gd")
@@ -305,6 +306,7 @@ var team_screen: TeamScreen
 var growth_screen: GrowthScreen
 var clubhouse_screen: ClubhouseScreen
 var import_screen: ImportScreen
+var model_screen: ModelScreen
 var album_screen: AlbumScreen
 var staff_screen: StaffScreen
 var guide_screen: GuideScreen
@@ -737,6 +739,10 @@ func _ready() -> void:
 	add_child(import_screen)
 	team_screen.import_requested.connect(import_screen.open)
 	import_screen.closed.connect(team_screen.refresh)
+	model_screen = ModelScreen.new()
+	add_child(model_screen)           # 在組隊畫面和養成頁之後加，蓋住它們
+	team_screen.model_requested.connect(model_screen.open)
+	growth_screen.model_requested.connect(model_screen.open)
 	Device.patch_font("".join(roster.custom.map(func(c: Dictionary) -> String: return c["name"])))
 	clubhouse_screen = ClubhouseScreen.new()
 	clubhouse_screen.setup(roster, career)
@@ -922,6 +928,7 @@ func _apply_layout() -> void:
 	growth_screen.apply_layout(portrait)
 	clubhouse_screen.apply_layout(portrait)
 	import_screen.apply_layout(portrait)
+	model_screen.apply_layout(portrait)
 	album_screen.apply_layout(portrait)
 	staff_screen.apply_layout(portrait)
 	guide_screen.apply_layout(portrait)
