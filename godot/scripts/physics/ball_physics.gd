@@ -10,6 +10,7 @@ const AREA := PI * RADIUS * RADIUS
 const AIR_DENSITY := 1.20
 const LIFT_SCALE := 0.85
 const DRAG_COEFF := 0.36
+const STEP := 1.0 / 480.0          # 預測路線用的時間步
 const SPIN_DECAY := 0.03          # 每秒轉速衰減比例
 const GROUND_RESTITUTION := 0.42  # 草地垂直反彈係數
 const GROUND_FRICTION := 0.72     # 落地時水平速度保留比例
@@ -29,6 +30,7 @@ class Ball:
 	var pos := Vector3.ZERO
 	var vel := Vector3.ZERO
 	var spin := Vector3.ZERO   # 角速度向量（rad/s），方向依右手定則
+	var flutter := Vector3.ZERO   # 蝴蝶球的飄動：(強度 m/s², 左右的相位, 上下的相位)；零 = 不飄
 	var on_ground := false
 
 
@@ -51,6 +53,18 @@ static func acceleration(vel: Vector3, spin: Vector3) -> Vector3:
 	return acc
 
 
+## 蝴蝶球幾乎不轉，縫線的位置慢慢變，受力方向跟著來回換。
+## 寫成位置的函數而不是時間的，同一顆球從中途開始算也是同一條路線。
+const FLUTTER_WAVE := Vector2(15.0, 21.0)     # 左右、上下各飛多遠（公尺）晃一個來回
+const FLUTTER_VERTICAL := 0.7
+
+
+static func flutter_acceleration(z: float, flutter: Vector3) -> Vector3:
+	if flutter.x == 0.0:
+		return Vector3.ZERO
+	return Vector3(sin(z * TAU / FLUTTER_WAVE.x + flutter.y), FLUTTER_VERTICAL * sin(z * TAU / FLUTTER_WAVE.y + flutter.z), 0.0) * flutter.x
+
+
 ## 以中點法前進一個時間步（只處理空中飛行）。
 static func integrate(b: Ball, dt: float) -> void:
 	if b.on_ground:
@@ -58,9 +72,9 @@ static func integrate(b: Ball, dt: float) -> void:
 		return
 	# 阻力和升力看的是相對空氣的速度
 	var air := wind * clampf((b.pos.y - WIND_FROM) / 6.0, 0.0, 1.0)
-	var a1 := acceleration(b.vel - air, b.spin)
+	var a1 := acceleration(b.vel - air, b.spin) + flutter_acceleration(b.pos.z, b.flutter)
 	var v_mid := b.vel + a1 * (dt * 0.5)
-	var a2 := acceleration(v_mid - air, b.spin)
+	var a2 := acceleration(v_mid - air, b.spin) + flutter_acceleration(b.pos.z + v_mid.z * dt * 0.5, b.flutter)
 	b.pos += v_mid * dt
 	b.vel += a2 * dt
 	b.spin *= 1.0 - SPIN_DECAY * dt
@@ -96,11 +110,12 @@ static func ground(b: Ball) -> bool:
 
 
 ## 模擬到球通過 z = plane_z 為止，回傳 {pos, t}。用於投球瞄準與落點預測。
-static func simulate_to_plane(pos: Vector3, vel: Vector3, spin: Vector3, plane_z: float, dt: float = 1.0 / 480.0) -> Dictionary:
+static func simulate_to_plane(pos: Vector3, vel: Vector3, spin: Vector3, plane_z: float, dt: float = STEP, flutter := Vector3.ZERO) -> Dictionary:
 	var b := Ball.new()
 	b.pos = pos
 	b.vel = vel
 	b.spin = spin
+	b.flutter = flutter
 	var t := 0.0
 	while t < 3.0:
 		var prev := b.pos
@@ -112,11 +127,32 @@ static func simulate_to_plane(pos: Vector3, vel: Vector3, spin: Vector3, plane_z
 	return {"pos": b.pos, "t": t}
 
 
+## 從 pos 飛到 z = plane_z 的路線，大約每 spacing 公尺一個點，最後一點剛好在平面上。
+static func trace_to_plane(pos: Vector3, vel: Vector3, spin: Vector3, plane_z: float, spacing: float, flutter := Vector3.ZERO, dt: float = STEP) -> PackedVector3Array:
+	var b := Ball.new()
+	b.pos = pos
+	b.vel = vel
+	b.spin = spin
+	b.flutter = flutter
+	var points := PackedVector3Array([pos])
+	var t := 0.0
+	while t < 3.0:
+		var prev := b.pos
+		integrate(b, dt)
+		t += dt
+		if prev.z < plane_z and b.pos.z >= plane_z:
+			points.append(prev.lerp(b.pos, (plane_z - prev.z) / (b.pos.z - prev.z)))
+			break
+		if b.pos.distance_to(points[-1]) >= spacing:
+			points.append(b.pos)
+	return points
+
+
 ## 找出讓球（含旋轉造成的位移）通過指定位置的初速度。
-static func solve_launch(release: Vector3, target: Vector3, speed: float, spin: Vector3) -> Vector3:
+static func solve_launch(release: Vector3, target: Vector3, speed: float, spin: Vector3, flutter := Vector3.ZERO) -> Vector3:
 	var vel := (target - release).normalized() * speed
 	for i in 8:
-		var r := simulate_to_plane(release, vel, spin, target.z)
+		var r := simulate_to_plane(release, vel, spin, target.z, STEP, flutter)
 		var p: Vector3 = r["pos"]
 		var t: float = r["t"]
 		var err := Vector2(target.x - p.x, target.y - p.y)
@@ -128,7 +164,7 @@ static func solve_launch(release: Vector3, target: Vector3, speed: float, spin: 
 
 
 ## 模擬整個擊球飛行直到第一次落地，回傳 {carry, hang, apex, land}。用於測試。
-static func simulate_carry(pos: Vector3, vel: Vector3, spin: Vector3, dt: float = 1.0 / 480.0) -> Dictionary:
+static func simulate_carry(pos: Vector3, vel: Vector3, spin: Vector3, dt: float = STEP) -> Dictionary:
 	var b := Ball.new()
 	b.pos = pos
 	b.vel = vel
