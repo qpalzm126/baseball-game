@@ -20,6 +20,8 @@ const WindowSize := preload("res://scripts/game/window_size.gd")
 const AID_NAMES := ["關", "時機圈", "進壘點", "都開"]
 ## 跟 main.gd 的 TEMPO_EXTRA 同順序。
 const TEMPO_NAMES := ["標準", "慢", "很慢"]
+## 跟 bat_view.gd 的 PRESETS 同順序。
+const VIEW_NAMES := ["標準", "捕手後方", "拉近", "高處"]
 const OptionPicker := preload("res://scripts/game/option_picker.gd")
 const INNINGS := [3, 6, 9]
 ## 跟 main.gd 的 OPPONENTS 同順序。
@@ -29,7 +31,7 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
-var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true, "window": WindowSize.DEFAULT, "tempo": 0}
+var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true, "window": WindowSize.DEFAULT, "tempo": 0, "view": 0}
 
 var _root: Control
 var _title_page: Control
@@ -67,7 +69,7 @@ var _hint_rows: Array[Control] = []
 var _portrait := false
 var _touch := false
 
-const HELP_BAT := "打擊模式\n\n外圈縮到內圈的瞬間就是揮棒的時機。\n打擊方式（主選單或暫停可換）：\n　抓時機　準星自動跟球，只要按對時間\n　輔助瞄準　自己瞄準，準星會往球靠\n　手動　完全自己來\n\n滑鼠移動　瞄準擊球點\n左鍵／空白鍵　揮棒\nQ　強力揮棒開關（飛得遠、但難碰到）\nF　專注：選球和打到球會集氣，滿了讓下一球變慢\nV　猜球：猜中更好打、打得更遠，猜錯較難打\nWASD／方向鍵　在打擊區內移動（兩球之間）\nX　回到預設站位\nM　背景音效開關\nEsc　暫停\n\n1 / 2 / 3　切換難度\nB　換左右打　P　換左右投\nT　換打擊方式　H　換提示　Z　好球帶\nR　重置統計\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n站近本壘板好打外角、內角容易被塞；\n站前面能在變化球還沒變完前打到，但反應時間變短。"
+const HELP_BAT := "打擊模式\n\n外圈縮到內圈的瞬間就是揮棒的時機。\n打擊方式（主選單或暫停可換）：\n　抓時機　準星自動跟球，只要按對時間\n　輔助瞄準　自己瞄準，準星會往球靠\n　手動　完全自己來\n\n滑鼠移動　瞄準擊球點\n左鍵／空白鍵　揮棒\nQ　強力揮棒開關（飛得遠、但難碰到）\nF　專注：選球和打到球會集氣，滿了讓下一球變慢\nV　猜球：猜中更好打、打得更遠，猜錯較難打\nWASD／方向鍵　在打擊區內移動（兩球之間）\nX　回到預設站位\nI K／J L／U O　打擊視角的高低／左右／近遠，Y 還原\nM　背景音效開關\nEsc　暫停\n\n1 / 2 / 3　切換難度\nB　換左右打　P　換左右投\nT　換打擊方式　H　換提示　Z　好球帶\nR　重置統計\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n站近本壘板好打外角、內角容易被塞；\n站前面能在變化球還沒變完前打到，但反應時間變短。"
 const HELP_BAT_TOUCH := "打擊模式\n\n外圈縮到內圈的瞬間就是揮棒的時機。\n打擊方式（主選單或暫停可換）：\n　抓時機　準星自動跟球，只要按對時間\n　輔助瞄準　自己瞄準，準星會往球靠\n　手動　完全自己來\n抓時機：點一下就揮棒\n其他兩種：按住拖曳瞄準，手指放開揮棒\n右上「暫停」　換難度、左右打、投手\n\n小技巧：太早出棒會拉打、太晚會推打；\n打到球的下緣會飛得高，打到上半部是滾地球。\n橫拿手機畫面更寬，比較好瞄準。"
 const HELP_PITCH_TOUCH := "投球模式\n\n點左下的球種清單　選球種\n點畫面　瞄準進壘點並開始投球\n再點一下　在時機條的綠色區出手\n右上「暫停」　換設定\n\n出手越準，球越快、控球越精準。\n小技巧：速球之後接變速球、\n把變化球投到好球帶邊緣最容易騙到揮空。"
 const Look := preload("res://scripts/game/ui_look.gd")
@@ -267,17 +269,17 @@ func _selector(label: String, key: String) -> HBoxContainer:
 ## 難度、打擊方式、提示、左右打與左右投。wide：橫式主選單高度有限，兩個一列。
 func _add_batting_rows(col: VBoxContainer, wide: bool, title: bool) -> Dictionary:
 	var rows := {}
-	for item: Array in [["難度", "difficulty"], ["打擊方式", "bat_style"], ["投球節奏", "tempo"], ["打擊提示", "aids"], ["打者", "batter_side"], ["投手", "pitcher_hand"]]:
-		if _portrait and title and item[1] in ["tempo", "aids", "batter_side", "pitcher_hand"]:
+	for item: Array in [["難度", "difficulty"], ["打擊方式", "bat_style"], ["投球節奏", "tempo"], ["打擊視角", "view"], ["打擊提示", "aids"], ["打者", "batter_side"], ["投手", "pitcher_hand"]]:
+		if _portrait and title and item[1] in ["tempo", "view", "aids", "batter_side", "pitcher_hand"]:
 			continue    # 直式主選單放不下，這幾項在暫停選單裡
 		rows[item[1]] = _selector(item[0], item[1])
-		if item[1] in ["bat_style", "aids", "tempo"]:
+		if item[1] in ["bat_style", "aids", "tempo", "view"]:
 			_hint_rows.append(rows[item[1]])
 	if not wide:
 		for key: String in rows:
 			col.add_child(rows[key])
 		return rows
-	for pair: Array in [["difficulty"], ["bat_style", "aids"], ["batter_side", "pitcher_hand"], ["tempo"]]:
+	for pair: Array in [["difficulty"], ["bat_style", "aids"], ["batter_side", "pitcher_hand"], ["tempo", "view"]]:
 		var line: Array = pair.map(func(key: String) -> Control: return rows[key])
 		if pair == ["difficulty"]:
 			line.append(_rival_row)
@@ -733,6 +735,8 @@ func _options(key: String) -> Array:
 			return _numbered(AID_NAMES) if int(settings["difficulty"]) < 2 else []
 		"tempo":
 			return _numbered(TEMPO_NAMES)
+		"view":
+			return _numbered(VIEW_NAMES)
 		"background_sound":
 			return [[false, "關"], [true, "開"]]
 		"window":

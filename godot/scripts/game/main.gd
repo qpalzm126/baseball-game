@@ -10,6 +10,7 @@ const Contact := preload("res://scripts/physics/contact.gd")
 const BatterBody := preload("res://scripts/physics/batter_body.gd")
 const PitchPlan := preload("res://scripts/sim/pitch_plan.gd")
 const WindowSize := preload("res://scripts/game/window_size.gd")
+const BatView := preload("res://scripts/sim/bat_view.gd")
 const FieldBuilder := preload("res://scripts/game/field_builder.gd")
 const Sfx := preload("res://scripts/game/sfx.gd")
 const Hud := preload("res://scripts/game/hud.gd")
@@ -406,6 +407,8 @@ var derby_targets: DerbyTargets
 var _derby_prev := Vector3.ZERO
 var records := ConfigFile.new()
 var prefs := ConfigFile.new()
+var bat_view := 0                # BatView.PRESETS 的索引
+var view_nudge := Vector3.ZERO   # 玩家用按鍵微調的打擊視角（BatView 的 shift 座標）
 var tempo := 0                   # TEMPO_EXTRA 的索引；記在 SETTINGS_PATH
 var window_size := WindowSize.DEFAULT   # WindowSize.NAMES 的索引；記在 SETTINGS_PATH
 var background_sound := true     # 觀眾聲、歡呼與風琴；記在 SETTINGS_PATH
@@ -540,6 +543,8 @@ func _ready() -> void:
 		elif arg.begins_with("--debug-cam="):
 			var v := arg.trim_prefix("--debug-cam=").split(",")
 			debug_cam = [Vector3(float(v[0]), float(v[1]), float(v[2])), Vector3(float(v[3]), float(v[4]), float(v[5])), float(v[6]) if v.size() > 6 else 40.0]
+		elif arg.begins_with("--view="):     # 截圖用：指定打擊視角
+			bat_view = clampi(int(arg.trim_prefix("--view=")), 0, BatView.PRESETS.size() - 1)
 		elif arg.begins_with("--stance="):   # 截圖用：指定打者站位
 			var sv := arg.trim_prefix("--stance=").split(",")
 			stance = Vector2(float(sv[0]), float(sv[1])).clamp(STANCE_MIN, STANCE_MAX)
@@ -1416,7 +1421,8 @@ func _plate_view() -> Array:
 	if role == Role.PITCH:
 		return [PITCH_CAM_POS * Vector3(float(pitcher_hand), 1.0, 1.0), PITCH_CAM_LOOK, _pitch_cam_fov()]
 	var mirror := Vector3(float(batter_side), 1.0, 1.0)
-	return [_bat_cam_pos() * mirror, _bat_cam_look() * mirror, _bat_cam_fov()]
+	var v := BatView.view([_bat_cam_pos(), _bat_cam_look(), _bat_cam_fov()], Vector3(0.0, (ZONE_BOTTOM + ZONE_TOP) * 0.5, 0.0), bat_view, view_nudge)
+	return [v[0] * mirror, v[1] * mirror, v[2]]
 
 
 func _apply_rig() -> void:
@@ -1509,6 +1515,8 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 			_set_background_sound(bool(value))
 		"tempo":
 			tempo = int(value)
+		"view":
+			bat_view = int(value)
 		"window":
 			window_size = int(value)
 			WindowSize.apply(window_size)
@@ -1535,12 +1543,14 @@ func _load_batting_prefs() -> void:
 	coach.level = clampi(int(prefs.get_value("batting", "coach_level", BattingCoach.START)), 1, BattingCoach.LEVELS)
 	batting.sync_ms = clampf(float(prefs.get_value("batting", "sync_ms", 0.0)), -BattingAssist.SYNC_MAX_MS, BattingAssist.SYNC_MAX_MS)
 	tempo = clampi(int(prefs.get_value("batting", "tempo", 0)), 0, TEMPO_EXTRA.size() - 1)
+	bat_view = clampi(int(prefs.get_value("batting", "view", 0)), 0, BatView.PRESETS.size() - 1)
+	view_nudge = BatView.clamp_nudge(prefs.get_value("batting", "view_nudge", Vector3.ZERO))
 
 
 func _save_batting_prefs() -> void:
 	if autoplay:
 		return
-	for kv: Array in [["difficulty", difficulty], ["style", bat_style], ["ring", show_ring], ["hint", show_hint], ["sync_ms", batting.sync_ms], ["coach_level", coach.level], ["tutorial_seen", tutorial_seen], ["tempo", tempo]]:
+	for kv: Array in [["difficulty", difficulty], ["style", bat_style], ["ring", show_ring], ["hint", show_hint], ["sync_ms", batting.sync_ms], ["coach_level", coach.level], ["tutorial_seen", tutorial_seen], ["tempo", tempo], ["view", bat_view], ["view_nudge", view_nudge]]:
 		prefs.set_value("batting", kv[0], kv[1])
 	prefs.save(SETTINGS_PATH)
 
@@ -1701,6 +1711,7 @@ func _process(delta: float) -> void:
 		return
 	state_time += delta
 	_move_batter(real_dt)
+	_nudge_view(real_dt)
 	match state:
 		State.WAIT:
 			if autoplay and state_time >= 0.3 and state_time - delta < 0.3 and _can_call_steal() and (force_steal or randf() < 0.3):
@@ -3715,7 +3726,7 @@ func _refresh_hud() -> void:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
 		menu.set_rival_max(_rival_open())
-		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "rival": rival, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "aids": _aids(), "bat_style": bat_style, "background_sound": background_sound, "window": window_size, "tempo": tempo})
+		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "rival": rival, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "aids": _aids(), "bat_style": bat_style, "background_sound": background_sound, "window": window_size, "tempo": tempo, "view": bat_view})
 	if role == Role.PITCH:
 		var who := "投球模式" if game == null else "比賽　%d 局%s　你在守備" % [game.inning, "上" if game.top else "下"]
 		hud.set_settings("%s　難度：%s\n你是%s　對 %s打者" % [who, DIFFICULTIES[difficulty]["name"], "右投" if pitcher_hand > 0 else "左投", "右打" if batter_side > 0 else "左打"])
@@ -3835,6 +3846,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_X:
 				if between:
 					stance = Vector2.ZERO
+			KEY_Y:
+				view_nudge = Vector3.ZERO
+				hud.popup("打擊視角已還原", Color("e5e7eb"))
 		if event.keycode in [KEY_1, KEY_2, KEY_3, KEY_H, KEY_T]:
 			_save_batting_prefs()
 		_refresh_hud()
@@ -3850,6 +3864,19 @@ func _stance() -> Vector2:
 ## 瞄準框所在的平面（z）：跟著擊球點前後移動，站在預設位置時是本壘板平面。
 func _aim_plane_z() -> float:
 	return _stance().y
+
+
+## 打擊時按住 I K（高低）、J L（左右）、U O（近遠）微調視角。
+func _nudge_view(dt: float) -> void:
+	if role != Role.BAT or cam_follow or mode != Mode.PLAY:
+		return
+	var move := Vector3.ZERO
+	for k: Array in [[KEY_I, Vector3.UP], [KEY_K, Vector3.DOWN], [KEY_J, Vector3.LEFT], [KEY_L, Vector3.RIGHT], [KEY_U, Vector3.FORWARD], [KEY_O, Vector3.BACK]]:
+		if Input.is_physical_key_pressed(k[0]):
+			move += k[1]
+	# 畫面右 = 世界 +x；左打時 _plate_view 會把鏡頭左右鏡射，這裡先反過來
+	move.x *= float(batter_side)
+	view_nudge = BatView.clamp_nudge(view_nudge + move * BatView.NUDGE_SPEED * dt)
 
 
 ## 兩球之間按住 WASD / 方向鍵在打擊區內移動。投手開始投球動作後就不能再動。
