@@ -1,5 +1,5 @@
 extends Control
-## 球員特寫：特殊能力觸發或球員開口說話時，球員卡從左邊衝進來，停一下再衝出去。不擋操作，也不會停住比賽。
+## 球員特寫：特殊能力觸發或球員開口說話時，球員卡從左邊衝進來，停一下再衝出去。不擋操作；打擊時投手等它收掉才投（main.gd）。
 
 const CardView := preload("res://scripts/game/card_view.gd")
 const CardRules := preload("res://scripts/cards/card_rules.gd")
@@ -80,6 +80,11 @@ func _slide(roster: CardView.Roster, card: Dictionary, tint: Color, lines: Array
 	_tween.tween_property(_box, "position:x", 10.0, hold)
 	_tween.tween_property(_box, "position:x", -SIZE.x - 30, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_tween.tween_callback(clear)
+
+
+## 特寫還在畫面上，或排好了等著進來。
+func busy() -> bool:
+	return _tween != null
 
 
 func clear() -> void:

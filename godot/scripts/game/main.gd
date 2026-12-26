@@ -109,6 +109,8 @@ const ZONE_TOP := 1.07
 const CATCHER_Z := 0.95
 const WAIT_TIME := 1.2          # 新打者上場到投手開始動作
 const WAIT_TIME_NEXT_PITCH := 0.7
+## 打擊時每一球前多等幾秒；索引是 tempo，跟 menu.gd 的 TEMPO_NAMES 同順序。
+const TEMPO_EXTRA := [0.0, 1.2, 2.5]
 ## 觸控時瞄準點在手指上方多遠（畫面高度的比例），手指才不會擋住球和瞄準框。
 const TOUCH_AIM_LIFT := 0.12
 ## 完美時機：球棒到擊球點的時間差在這麼多毫秒以內，擊球初速乘上 PERFECT_BOOST。
@@ -404,6 +406,7 @@ var derby_targets: DerbyTargets
 var _derby_prev := Vector3.ZERO
 var records := ConfigFile.new()
 var prefs := ConfigFile.new()
+var tempo := 0                   # TEMPO_EXTRA 的索引；記在 SETTINGS_PATH
 var window_size := WindowSize.DEFAULT   # WindowSize.NAMES 的索引；記在 SETTINGS_PATH
 var background_sound := true     # 觀眾聲、歡呼與風琴；記在 SETTINGS_PATH
 
@@ -1504,6 +1507,8 @@ func _on_setting_changed(key: String, value: Variant) -> void:
 			park = int(value)
 		"background_sound":
 			_set_background_sound(bool(value))
+		"tempo":
+			tempo = int(value)
 		"window":
 			window_size = int(value)
 			WindowSize.apply(window_size)
@@ -1529,12 +1534,13 @@ func _load_batting_prefs() -> void:
 	tutorial_seen = bool(prefs.get_value("batting", "tutorial_seen", false))
 	coach.level = clampi(int(prefs.get_value("batting", "coach_level", BattingCoach.START)), 1, BattingCoach.LEVELS)
 	batting.sync_ms = clampf(float(prefs.get_value("batting", "sync_ms", 0.0)), -BattingAssist.SYNC_MAX_MS, BattingAssist.SYNC_MAX_MS)
+	tempo = clampi(int(prefs.get_value("batting", "tempo", 0)), 0, TEMPO_EXTRA.size() - 1)
 
 
 func _save_batting_prefs() -> void:
 	if autoplay:
 		return
-	for kv: Array in [["difficulty", difficulty], ["style", bat_style], ["ring", show_ring], ["hint", show_hint], ["sync_ms", batting.sync_ms], ["coach_level", coach.level], ["tutorial_seen", tutorial_seen]]:
+	for kv: Array in [["difficulty", difficulty], ["style", bat_style], ["ring", show_ring], ["hint", show_hint], ["sync_ms", batting.sync_ms], ["coach_level", coach.level], ["tutorial_seen", tutorial_seen], ["tempo", tempo]]:
 		prefs.set_value("batting", kv[0], kv[1])
 	prefs.save(SETTINGS_PATH)
 
@@ -1699,7 +1705,7 @@ func _process(delta: float) -> void:
 		State.WAIT:
 			if autoplay and state_time >= 0.3 and state_time - delta < 0.3 and _can_call_steal() and (force_steal or randf() < 0.3):
 				_call_steal()
-			if role == Role.BAT and state_time > _wait_time() and (tutorial == null or tutorial.ready(extras)):
+			if role == Role.BAT and state_time > _wait_time() and not hud.cut_in.busy() and (tutorial == null or tutorial.ready(extras)):
 				if not _cpu_pickoff():
 					_enter(State.WINDUP)
 		State.WINDUP:
@@ -2063,9 +2069,10 @@ func _show_cross_marker() -> void:
 
 
 func _wait_time() -> float:
+	var extra: float = TEMPO_EXTRA[tempo]
 	if kind == GameKind.DERBY:
-		return 0.7
-	return WAIT_TIME if balls + strikes == 0 else WAIT_TIME_NEXT_PITCH
+		return 0.7 + extra
+	return (WAIT_TIME if balls + strikes == 0 else WAIT_TIME_NEXT_PITCH) + extra
 
 
 ## 球通過擊球平面時記錄揮棒時機，揮空時告訴玩家差在哪裡。
@@ -3708,7 +3715,7 @@ func _refresh_hud() -> void:
 		menu.set_records(_records_text())
 		menu.set_beaten(_beaten())
 		menu.set_rival_max(_rival_open())
-		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "rival": rival, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "aids": _aids(), "bat_style": bat_style, "background_sound": background_sound, "window": window_size})
+		menu.sync({"mode": kind, "innings": innings, "opponent": opponent, "rival": rival, "park": park, "difficulty": difficulty, "batter_side": pref_batter_side, "pitcher_hand": pref_pitcher_hand, "aids": _aids(), "bat_style": bat_style, "background_sound": background_sound, "window": window_size, "tempo": tempo})
 	if role == Role.PITCH:
 		var who := "投球模式" if game == null else "比賽　%d 局%s　你在守備" % [game.inning, "上" if game.top else "下"]
 		hud.set_settings("%s　難度：%s\n你是%s　對 %s打者" % [who, DIFFICULTIES[difficulty]["name"], "右投" if pitcher_hand > 0 else "左投", "右打" if batter_side > 0 else "左打"])
