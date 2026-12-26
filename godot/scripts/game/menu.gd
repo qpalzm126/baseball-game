@@ -16,6 +16,7 @@ const ACCENT := Color("f59e0b")
 const DIFFICULTY_NAMES := ["輕鬆", "標準", "職業"]
 const MODE_NAMES := ["比賽", "打擊練習", "投球練習", "全壘打大賽", "挑戰模式", "闖關模式", "球季模式"]
 const STYLE_NAMES := ["抓時機", "輔助瞄準", "手動"]
+const WindowSize := preload("res://scripts/game/window_size.gd")
 const AID_NAMES := ["關", "時機圈", "進壘點", "都開"]
 const INNINGS := [3, 6, 9]
 ## 跟 main.gd 的 OPPONENTS 同順序。
@@ -25,7 +26,7 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
-var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true}
+var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true, "window": WindowSize.DEFAULT}
 
 var _root: Control
 var _title_page: Control
@@ -48,6 +49,7 @@ var _value_labels := {}
 var _font: Font
 var _start_button: Button
 var _sound_buttons: Array[Button] = []
+var _window_buttons: Array[Button] = []
 var _team_button: Button
 var _team: Roster
 var _reward_pending := false
@@ -96,6 +98,7 @@ func _build_pages() -> void:
 	_value_labels.clear()
 	_hint_rows.clear()
 	_sound_buttons.clear()
+	_window_buttons.clear()
 	_innings_rows.clear()
 	_title_page = _build_title_page()
 	_root.add_child(_title_page)
@@ -179,6 +182,12 @@ func _button(text: String, cb: Callable, big := false) -> Button:
 		Look.dress(b, ACCENT, Look.INK, 22.0)
 		b.add_theme_color_override("font_focus_color", Look.INK)
 	b.pressed.connect(cb)
+	return b
+
+
+func _window_button() -> Button:
+	var b := _button("", _cycle.bind("window", 1))
+	_window_buttons.append(b)
 	return b
 
 
@@ -381,6 +390,8 @@ func _build_title_page() -> Control:
 	bottom.add_theme_constant_override("separation", 12)
 	bottom.add_child(_button("操作說明", func() -> void: _help_panel.visible = not _help_panel.visible))
 	bottom.add_child(_sound_button())
+	if WindowSize.adjustable():
+		bottom.add_child(_window_button())
 	if not OS.has_feature("web"):
 		bottom.add_child(_button("離開遊戲", func() -> void: get_tree().quit()))
 	for b: Button in bottom.get_children():
@@ -566,6 +577,8 @@ func _build_pause_page() -> Control:
 		fold.call())
 	fold.call()
 	col.add_child(_sound_button())
+	if WindowSize.adjustable():
+		col.add_child(_window_button())
 	var restart := _button("重新開始（清除統計）", func() -> void: restart_requested.emit())
 	restart.name = "Restart"
 	col.add_child(restart)
@@ -684,6 +697,8 @@ func _cycle(key: String, dir: int) -> void:
 				settings[key] = wrapi(int(settings[key]) + dir, 0, AID_NAMES.size())
 		"background_sound":
 			settings[key] = not bool(settings[key])
+		"window":
+			settings[key] = wrapi(int(settings[key]) + dir, 0, WindowSize.NAMES.size())
 	_refresh_values()
 	setting_changed.emit(key, settings[key])
 
@@ -731,6 +746,8 @@ func _refresh_values() -> void:
 	_setup_button.text = "模式與設定　%s　%s" % ["・".join(brief), "▲" if _setup_open else "▼"]
 	for b in _sound_buttons:
 		b.text = "背景音效：%s" % ("開" if bool(settings["background_sound"]) else "關")
+	for b in _window_buttons:
+		b.text = "視窗：%s" % WindowSize.NAMES[int(settings["window"])]
 	for row in _hint_rows:
 		row.visible = not pitching   # 打擊方式和提示只用在打擊
 	for row in _innings_rows:
