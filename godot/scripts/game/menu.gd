@@ -18,6 +18,9 @@ const MODE_NAMES := ["比賽", "打擊練習", "投球練習", "全壘打大賽"
 const STYLE_NAMES := ["抓時機", "輔助瞄準", "手動"]
 const WindowSize := preload("res://scripts/game/window_size.gd")
 const AID_NAMES := ["關", "時機圈", "進壘點", "都開"]
+## 跟 main.gd 的 TEMPO_EXTRA 同順序。
+const TEMPO_NAMES := ["標準", "慢", "很慢"]
+const OptionPicker := preload("res://scripts/game/option_picker.gd")
 const INNINGS := [3, 6, 9]
 ## 跟 main.gd 的 OPPONENTS 同順序。
 const OPPONENT_NAMES := ["赤狐 均衡", "黑熊 強打", "綠隼 速度", "紫龍 王牌"]
@@ -26,7 +29,7 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
-var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true, "window": WindowSize.DEFAULT}
+var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true, "window": WindowSize.DEFAULT, "tempo": 0}
 
 var _root: Control
 var _title_page: Control
@@ -45,7 +48,9 @@ var _over_text := ""             # show_game_over 的 sub 原文，換直橫式�
 var _over_table: Control
 var _innings_rows: Array[Control] = []
 var _help_panel: PanelContainer
-var _value_labels := {}
+var _value_buttons := {}
+var _picker: OptionPicker
+var _mouse_pick := false         # 這次按下是滑鼠／手指開清單，放開時按鈕自己的 pressed 不算
 var _font: Font
 var _start_button: Button
 var _sound_buttons: Array[Button] = []
@@ -90,12 +95,15 @@ func _ready() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.theme = theme
 	add_child(_root)
+	_picker = OptionPicker.new()
+	_root.add_child(_picker)
 
 	_build_pages()
 
 
 func _build_pages() -> void:
-	_value_labels.clear()
+	_value_buttons.clear()
+	_picker.close()
 	_hint_rows.clear()
 	_sound_buttons.clear()
 	_window_buttons.clear()
@@ -108,6 +116,7 @@ func _build_pages() -> void:
 	_over_page = _build_over_page()
 	_root.add_child(_over_page)
 	_over_page.visible = false
+	_root.move_child(_picker, -1)
 	_refresh_values()
 
 
@@ -186,9 +195,35 @@ func _button(text: String, cb: Callable, big := false) -> Button:
 
 
 func _window_button() -> Button:
-	var b := _button("", _cycle.bind("window", 1))
+	var b := _button("", func() -> void: pass)
+	_pickable(b, "window")
 	_window_buttons.append(b)
 	return b
+
+
+## 按下展開選項清單，拖到選項放開就套用；鍵盤按下則換下一個。
+func _pickable(b: Button, key: String) -> void:
+	b.gui_input.connect(func(e: InputEvent) -> void:
+		if not e is InputEventMouse:
+			return
+		# 畫面有縮放時 global_position 是視窗的像素，不是選單的座標，所以從按鈕自己的座標換算
+		var at: Vector2 = b.get_global_transform() * (e as InputEventMouse).position
+		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+			if e.pressed:
+				var opts := _options(key)
+				if opts.is_empty():
+					return
+				_mouse_pick = true
+				_picker.open(b, opts.map(func(o: Array) -> String: return o[1]), _index(key, opts), func(i: int) -> void: _apply(key, opts[i][0]), at)
+			else:
+				if _picker.is_open():
+					_picker.release(at)
+				(func() -> void: _mouse_pick = false).call_deferred()
+		elif e is InputEventMouseMotion and _picker.is_open():
+			_picker.drag(at))
+	b.pressed.connect(func() -> void:
+		if not _mouse_pick:
+			_cycle(key, 1))
 
 
 func _sound_button() -> Button:
@@ -197,7 +232,7 @@ func _sound_button() -> Button:
 	return b
 
 
-## 一列可切換的設定：名稱　◀ 值 ▶
+## 一列可切換的設定：名稱　◀ 值 ▶，值本身按下會展開清單。
 func _selector(label: String, key: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.custom_minimum_size = Vector2(380, 46)
@@ -212,14 +247,15 @@ func _selector(label: String, key: String) -> HBoxContainer:
 	prev.custom_minimum_size = Vector2(52, 46)
 	prev.pressed.connect(_cycle.bind(key, -1))
 	row.add_child(prev)
-	var value := Label.new()
-	value.custom_minimum_size = Vector2(124, 0)
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var value := Button.new()
+	value.custom_minimum_size = Vector2(124, 46)
+	for st: String in ["normal", "hover", "pressed", "disabled"]:
+		value.add_theme_stylebox_override(st, _slim(Look.button(Look.NEUTRAL, st, 11.0, 8.0)))
+	_pickable(value, key)
 	row.add_child(value)
-	if not _value_labels.has(key):
-		_value_labels[key] = []
-	_value_labels[key].append(value)
+	if not _value_buttons.has(key):
+		_value_buttons[key] = []
+	_value_buttons[key].append(value)
 	var next := Button.new()
 	next.text = "▶"
 	next.custom_minimum_size = Vector2(52, 46)
@@ -231,17 +267,17 @@ func _selector(label: String, key: String) -> HBoxContainer:
 ## 難度、打擊方式、提示、左右打與左右投。wide：橫式主選單高度有限，兩個一列。
 func _add_batting_rows(col: VBoxContainer, wide: bool, title: bool) -> Dictionary:
 	var rows := {}
-	for item: Array in [["難度", "difficulty"], ["打擊方式", "bat_style"], ["打擊提示", "aids"], ["打者", "batter_side"], ["投手", "pitcher_hand"]]:
-		if _portrait and title and item[1] in ["aids", "batter_side", "pitcher_hand"]:
+	for item: Array in [["難度", "difficulty"], ["打擊方式", "bat_style"], ["投球節奏", "tempo"], ["打擊提示", "aids"], ["打者", "batter_side"], ["投手", "pitcher_hand"]]:
+		if _portrait and title and item[1] in ["tempo", "aids", "batter_side", "pitcher_hand"]:
 			continue    # 直式主選單放不下，這幾項在暫停選單裡
 		rows[item[1]] = _selector(item[0], item[1])
-		if item[1] in ["bat_style", "aids"]:
+		if item[1] in ["bat_style", "aids", "tempo"]:
 			_hint_rows.append(rows[item[1]])
 	if not wide:
 		for key: String in rows:
 			col.add_child(rows[key])
 		return rows
-	for pair: Array in [["difficulty"], ["bat_style", "aids"], ["batter_side", "pitcher_hand"]]:
+	for pair: Array in [["difficulty"], ["bat_style", "aids"], ["batter_side", "pitcher_hand"], ["tempo"]]:
 		var line: Array = pair.map(func(key: String) -> Control: return rows[key])
 		if pair == ["difficulty"]:
 			line.append(_rival_row)
@@ -671,57 +707,79 @@ func show_game_over(title: String, sub: String, data: Dictionary, result: int, k
 	(_over_page.find_child("Again", true, false) as Button).grab_focus.call_deferred()
 
 
-func _cycle(key: String, dir: int) -> void:
+## 一項設定可以選的值：[[值, 顯示文字], ...]。現在不能改的設定回傳空陣列。
+func _options(key: String) -> Array:
+	var carded := int(settings["mode"]) in [0, 4, 5, 6]     # 練習模式沒有球員卡，左右只有兩種
 	match key:
 		"difficulty":
-			settings[key] = wrapi(int(settings[key]) + dir, 0, 3)
+			return _numbered(DIFFICULTY_NAMES)
 		"mode":
-			settings[key] = wrapi(int(settings[key]) + dir, 0, MODE_NAMES.size())
+			return _numbered(MODE_NAMES)
 		"innings":
-			settings[key] = INNINGS[wrapi(INNINGS.find(int(settings[key])) + dir, 0, INNINGS.size())]
+			return INNINGS.map(func(n: int) -> Array: return [n, "%d 局" % n])
 		"opponent":
-			settings[key] = wrapi(int(settings[key]) + dir, 0, OPPONENT_NAMES.size())
+			return range(OPPONENT_NAMES.size()).map(func(i: int) -> Array: return [i, OPPONENT_NAMES[i] + ("　已擊敗" if _beaten[i] else "")])
 		"rival":
-			settings[key] = wrapi(int(settings[key]) + dir, 0, _rival_max + 1)
+			return range(_rival_max + 1).map(func(i: int) -> Array: return [i, "普通" if i == 0 else "Lv %d" % i])
 		"park":
-			settings[key] = wrapi(int(settings[key]) + dir, 0, Parks.LIST.size() + 1)
-		"batter_side", "pitcher_hand":
-			if int(settings["mode"]) in [0, 4, 5, 6]:
-				settings[key] = wrapi(int(settings[key]) + dir + 1, 0, 3) - 1
-			else:
-				settings[key] = 1 if int(settings[key]) < 0 else -1    # 練習模式沒有球員卡，只有左右兩種
+			return range(Parks.LIST.size() + 1).map(func(i: int) -> Array: return [i, Parks.LIST[i]["name"] if i < Parks.LIST.size() else "隨機"])
+		"batter_side":
+			return [[-1, "左打"], [0, "依球員"], [1, "右打"]] if carded else [[-1, "左打"], [1, "右打"]]
+		"pitcher_hand":
+			return [[-1, "左投"], [0, "依球員"], [1, "右投"]] if carded else [[-1, "左投"], [1, "右投"]]
 		"bat_style":
-			settings[key] = wrapi(int(settings[key]) + dir, 0, STYLE_NAMES.size())
+			return _numbered(STYLE_NAMES)
 		"aids":
-			if int(settings["difficulty"]) < 2:
-				settings[key] = wrapi(int(settings[key]) + dir, 0, AID_NAMES.size())
+			return _numbered(AID_NAMES) if int(settings["difficulty"]) < 2 else []
+		"tempo":
+			return _numbered(TEMPO_NAMES)
 		"background_sound":
-			settings[key] = not bool(settings[key])
+			return [[false, "關"], [true, "開"]]
 		"window":
-			settings[key] = wrapi(int(settings[key]) + dir, 0, WindowSize.NAMES.size())
+			return _numbered(WindowSize.NAMES)
+	return []
+
+
+static func _numbered(names: Array) -> Array:
+	return range(names.size()).map(func(i: int) -> Array: return [i, names[i]])
+
+
+## 目前的值是第幾個選項；不在選項裡（練習模式留著「依球員」）算最後一個。
+func _index(key: String, opts: Array) -> int:
+	for i in opts.size():
+		if opts[i][0] == settings[key]:
+			return i
+	return opts.size() - 1
+
+
+func _cycle(key: String, dir: int) -> void:
+	var opts := _options(key)
+	if not opts.is_empty():
+		_apply(key, opts[wrapi(_index(key, opts) + dir, 0, opts.size())][0])
+
+
+func _apply(key: String, value: Variant) -> void:
+	settings[key] = value
 	_refresh_values()
-	setting_changed.emit(key, settings[key])
+	setting_changed.emit(key, value)
 
 
 func _set_value(key: String, text: String) -> void:
-	for l: Label in _value_labels.get(key, []):
-		l.text = text
+	for b: Button in _value_buttons.get(key, []):
+		b.text = text
 
 
 func _refresh_values() -> void:
-	if _value_labels.is_empty():
+	if _value_buttons.is_empty():
 		return
 	var m := int(settings["mode"])
 	var pitching := m == 2
-	_set_value("mode", MODE_NAMES[m])
-	_set_value("innings", "%d 局" % int(settings["innings"]))
+	for key: String in _value_buttons:
+		var opts := _options(key)
+		_set_value(key, "職業不提供" if opts.is_empty() else opts[_index(key, opts)][1])
 	var o := int(settings["opponent"])
-	_set_value("opponent", OPPONENT_NAMES[o] + ("　已擊敗" if _beaten[o] else ""))
 	var p := int(settings["park"])
-	_set_value("park", Parks.LIST[p]["name"] if p < Parks.LIST.size() else "隨機")
-	_set_value("rival", "普通" if int(settings["rival"]) == 0 else "Lv %d" % int(settings["rival"]))
 	_rival_row.visible = m == 0 and _rival_max > 0
-	_set_value("difficulty", DIFFICULTY_NAMES[int(settings["difficulty"])])
 	_start_button.text = ["▶  開始比賽", "▶  開始打擊", "▶  開始投球", "▶  開始大賽", "▶  選擇關卡", "▶  開始闖關", "▶  進入球季"][m]
 	_kicker.text = ["BASEBALL  ·  一場比賽", "BASEBALL  ·  打擊練習", "BASEBALL  ·  投球對決", "BASEBALL  ·  全壘打大賽", "BASEBALL  ·  挑戰模式", "BASEBALL  ·  闖關模式", "BASEBALL  ·  球季模式"][m]
 	_sub.text = [
@@ -752,23 +810,19 @@ func _refresh_values() -> void:
 		row.visible = not pitching   # 打擊方式和提示只用在打擊
 	for row in _innings_rows:
 		row.visible = m == 0 or (m >= 4 and row == _team_button)
-	_set_value("batter_side", ["左打", "依球員" if m in [0, 4, 5, 6] else "右打", "右打"][int(settings["batter_side"]) + 1])
-	_set_value("pitcher_hand", ["左投", "依球員" if m in [0, 4, 5, 6] else "右投", "右投"][int(settings["pitcher_hand"]) + 1])
-	_set_value("bat_style", STYLE_NAMES[int(settings["bat_style"])])
-	_set_value("aids", "職業不提供" if int(settings["difficulty"]) >= 2 else AID_NAMES[int(settings["aids"])])
 
 
 ## 解鎖到第幾級強敵。
 func set_rival_max(level: int) -> void:
 	_rival_max = level
-	if not _value_labels.is_empty():
+	if not _value_buttons.is_empty():
 		_refresh_values()
 
 
 ## beaten：依 OPPONENT_NAMES 順序，擊敗過的對手在選單上打勾。
 func set_beaten(beaten: Array) -> void:
 	_beaten = beaten
-	if not _value_labels.is_empty():
+	if not _value_buttons.is_empty():
 		_refresh_values()
 
 
@@ -826,4 +880,5 @@ func set_restart_text(text: String) -> void:
 
 
 func hide_menu() -> void:
+	_picker.close()
 	visible = false
