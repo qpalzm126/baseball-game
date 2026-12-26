@@ -48,6 +48,7 @@ const DIVE_CATCH := 0.42
 ## 高飛球伸手跳起來能接到的高度、滾地球能處理的高度。
 const CATCH_HEIGHT := 2.45
 const FIELD_HEIGHT := 1.5
+const FOUL_CHASE := 72            # 確定界外之後，野手最多再追幾個取樣（飛球還是可以接殺）
 
 ## 跑者：極速、加速度、打者跑出打擊區前的延遲、跑者離壘的距離、每繞過一個壘多花的時間。
 const RUN_VMAX := 8.9
@@ -270,10 +271,6 @@ static func simulate_path(pos: Vector3, vel: Vector3, spin: Vector3) -> Dictiona
 		if b.on_ground and b.vel.length() < 0.05 and r["stop_index"] < 0:
 			r["stop_index"] = i
 			break
-		if gone and r["home_run"] and i - int(r["hr_index"]) > 150:
-			break
-		if r["foul"] and i - int(r["foul_index"]) > 70:
-			break
 	r["samples"] = samples
 	r["fair_state"] = fair_state
 	return r
@@ -296,6 +293,8 @@ static func _intercept(path: Dictionary, fielders: Array[Vector3], from_index: i
 		end = mini(end, int(path["hr_index"]))
 	if path["ground_rule"]:
 		end = mini(end, int(path["stop_index"]))
+	if path["foul"]:
+		end = mini(end, int(path["foul_index"]) + FOUL_CHASE)    # 之後的路徑只給畫面用
 	var best := {}
 	# 取樣在球停下來時就結束；比球停下來還晚跑到的野手要另外算（觸擊、軟弱滾地球）
 	var rests: bool = int(path["stop_index"]) >= 0 and not path["ground_rule"] and not path["home_run"] \
@@ -408,7 +407,7 @@ static func simulate(pos: Vector3, vel: Vector3, spin: Vector3, bases: Array[int
 		play["result"] = "foul"
 		play["desc"] = "界外球"
 		play["end_time"] = float(path["foul_index"]) * DT + 1.0
-		play["ball_end"] = int(path["foul_index"]) + 60
+		play["ball_end"] = samples.size() - 1    # 讓球自己落地或飛進看台，不要停在半空中
 		if not steal.is_empty():
 			var sb: int = steal["from"]
 			var back := _back_run(bases[sb - 1], sb, steal, 0.4)

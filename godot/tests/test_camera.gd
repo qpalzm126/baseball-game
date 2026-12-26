@@ -34,7 +34,14 @@ func _path(mph: float, la: float, spray: float) -> PackedVector3Array:
 	var s := deg_to_rad(spray)
 	var dir := Vector3(sin(s) * cos(l), sin(l), -cos(s) * cos(l))
 	var spin := Vector3(dir.z, 0.0, -dir.x).normalized() * (-220.0 if la > 0.0 else 120.0)
-	return PlaySim.simulate_path(Vector3(0.1, 0.8, -0.3), dir * mph / 2.23694, spin)["samples"]
+	var path := PlaySim.simulate_path(Vector3(0.1, 0.8, -0.3), dir * mph / 2.23694, spin)
+	var samples: PackedVector3Array = path["samples"]
+	# 只看到確定界外或飛出牆外之後一小段；再後面球只是自己落地，鏡頭跟不跟得上不重要
+	if path["foul"]:
+		return samples.slice(0, int(path["foul_index"]) + 72)
+	if path["home_run"]:
+		return samples.slice(0, int(path["hr_index"]) + 152)
+	return samples
 
 
 ## 一整圈的方向 × 滾地到沖天炮 × 強弱：轉速、偏航範圍都有上限，界內球大多留在畫面裡。
