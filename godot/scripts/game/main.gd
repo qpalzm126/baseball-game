@@ -8,6 +8,7 @@ const PitchLibrary := preload("res://scripts/physics/pitch_library.gd")
 const BatModel := preload("res://scripts/physics/bat_model.gd")
 const Contact := preload("res://scripts/physics/contact.gd")
 const BatterBody := preload("res://scripts/physics/batter_body.gd")
+const PitchPlan := preload("res://scripts/sim/pitch_plan.gd")
 const FieldBuilder := preload("res://scripts/game/field_builder.gd")
 const Sfx := preload("res://scripts/game/sfx.gd")
 const Hud := preload("res://scripts/game/hud.gd")
@@ -381,7 +382,9 @@ var pitch_aim := Vector2(0.0, 0.78) # 玩家瞄準的進壘點（本壘板平面
 var meter_value := 0.0
 var meter_locked := -1.0
 var meter_quality := 0.0
-var last_pitch_mph := 0.0
+var last_pitch_mph := 0.0      # 這個打席上一球的球速，0 = 這位打者還沒看過球
+var last_cross := Vector2.INF   # 這個打席上一球的進壘點
+var batter_zones := PackedInt32Array()   # 現在這位電腦打者的冷熱區，見 PitchPlan.zones
 var special := SpecialPitch.new()   # 投手的氣勢
 var _runs_seen := 0                 # 已經記進生涯統計的得分
 var special_type := ""              # 這一球是哪一種必殺球，空字串 = 一般的球
@@ -2260,7 +2263,7 @@ func _try_swing() -> void:
 	swung = true
 	swing_time = clock
 	bat.swing_scale = 1.0 if role == Role.PITCH else float(DIFFICULTIES[difficulty]["swing"])
-	bat.power = float(_ai_rating()["power"]) if role == Role.PITCH else (POWER_SPEED if power_swing else 1.0)
+	bat.power = float(_ai_rating()["power"]) * float(ai_plan.get("power", 1.0)) if role == Role.PITCH else (POWER_SPEED if power_swing else 1.0)
 	var head_start := _assist_swing() if role == Role.BAT else 0.0
 	bat.start(aim, batter_side, _stance())
 	bat.t = head_start
@@ -3596,7 +3599,11 @@ func _enter(s: int) -> void:
 				_save_batting_prefs()
 				pickoffs_pa = 0
 				pa_pitches = []
+				last_cross = Vector2.INF
+				last_pitch_mph = 0.0
+				batter_zones = PitchPlan.zones("%s/%d" % [teams_def[0].get("name", "") if game else "practice", _batter_slot()]) if role == Role.PITCH else PackedInt32Array()
 				hud.set_pitch_chart(pa_pitches, PLATE_HALF, Vector2(ZONE_BOTTOM, ZONE_TOP))
+				_refresh_hud()
 			if tutorial:
 				tutorial.prepare(extras)
 				balls = 0
@@ -3698,7 +3705,11 @@ func _refresh_hud() -> void:
 		hud.set_settings("%s　難度：%s\n你是%s　對 %s打者" % [who, DIFFICULTIES[difficulty]["name"], "右投" if pitcher_hand > 0 else "左投", "右打" if batter_side > 0 else "左打"])
 		var items: Array = []
 		for k: String in _pitch_keys():
-			items.append(_my_pitch(k))
+			var item := _my_pitch(k)
+			var seen_mph := 0.0 if pa_new else last_pitch_mph    # 下一位打者沒看過上一球
+			item["note"] = PitchPlan.pitch_note(player_recent, k, AI_MEMORY, float(item["mph"]), seen_mph)
+			item["gap"] = float(item["mph"]) - seen_mph
+			items.append(item)
 		hud.set_pitch_menu(items, sel_pitch)
 	else:
 		hud.set_settings("難度：%s　%s　對 %s\n站位：%s\n打擊方式：%s" % [DIFFICULTIES[difficulty]["name"] + ("　球速等級 %d / %d" % [coach.level, BattingCoach.LEVELS] if _coaching() else ""), "右打" if batter_side > 0 else "左打", "右投" if pitcher_hand > 0 else "左投", _stance_text(), BattingAssist.STYLE_NAMES[bat_style] + ("　手感 %d / %d" % [extras.heat, BattingExtras.HEAT_MAX] if extras.heat > 0 else "")])
@@ -4239,11 +4250,15 @@ func _usual_mph() -> float:
 
 ## 電腦打者有多看穿這一球（0–1），並把這一球記下來：最近幾球裡同一種球投越多，越騙不到人。
 func _ai_read() -> float:
-	var share := float(player_recent.count(pitch_key)) / AI_MEMORY
+	var read := PitchPlan.read(player_recent, pitch_key, AI_MEMORY)
 	player_recent.append(pitch_key)
 	if player_recent.size() > AI_MEMORY:
 		player_recent.pop_front()
-	return clampf((share - 0.2) / 0.8, 0.0, 1.0) * 0.8
+	return read
+
+
+func _zone() -> Vector3:
+	return Vector3(PLATE_HALF, ZONE_BOTTOM, ZONE_TOP)
 
 
 func _pitcher_text(team: int) -> String:
@@ -4296,6 +4311,8 @@ func _plan_ai_swing(release: Vector3) -> void:
 	var out_x := maxf(0.0, absf(cross.x) - PLATE_HALF - r)
 	var out_y := maxf(0.0, maxf(ZONE_BOTTOM - r - cross.y, cross.y - ZONE_TOP - r))
 	var out := Vector2(out_x, out_y).length()
+	var heat := PitchPlan.heat_at(batter_zones, Vector2(cross.x, cross.y), _zone())
+	var heat_miss: float = PitchPlan.HEAT_MISS.get(heat, 1.0)
 	var p := 0.0
 	if out == 0.0:
 		var heart := absf(cross.x) < 0.13 and absf(cross.y - 0.78) < 0.17
@@ -4306,6 +4323,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 			p -= 0.2
 		elif balls == 0 and strikes == 0:
 			p -= 0.12
+		p += float(PitchPlan.HEAT_SWING.get(heat, 0.0))
 	else:
 		var chase := float(d["ai_chase"]) / float(rt["eye"])
 		p = maxf(0.26 * exp(-out / 0.09) * chase, AI_EDGE_SWING * exp(-out / (AI_EDGE_BLUR * sqrt(chase))))
@@ -4325,11 +4343,13 @@ func _plan_ai_swing(release: Vector3) -> void:
 	var flight: float = BallPhysics.simulate_to_plane(release, ball.vel, ball.spin, BatModel.HANDS_Z)["t"]
 	var fooled_s := (flight - flight * pitch_mph / expect_mph) * 0.55
 	var arm := _my_pitcher_mults() if game else {"late": 1.0, "fool": 1.0}
-	var early := fooled_s + randfn(0.0, float(d["ai_timing"]) / float(rt["contact"]) * float(arm["late"]) * float(magic["timing"]))
+	var early := fooled_s + randfn(0.0, float(d["ai_timing"]) / float(rt["contact"]) * float(arm["late"]) * float(magic["timing"]) * sqrt(heat_miss))
 	# 位置：把變化球看成速球的軌跡，差多少就被騙多少
 	var fool := randf_range(0.2, 1.0) * float(d["ai_fool"]) * (1.0 - read)
 	var guess := cross.lerp(looks_like, fool)
 	var noise := float(d["ai_aim"]) / float(rt["contact"]) * float(arm["fool"]) * float(magic["aim"])
+	noise *= heat_miss * lerpf(PitchPlan.location_miss(last_cross, Vector2(cross.x, cross.y)), 1.0, read)
+	last_cross = Vector2(cross.x, cross.y)
 	var undercut := ai_undercut
 	if game and "sinker" in _my_pitcher()["traits"]:
 		undercut -= SINKER_TRAIT_AIM
@@ -4337,6 +4357,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 		"swing": swing,
 		"early": early,
 		"aim": Vector3(guess.x + randfn(0.0, noise), guess.y - undercut + randfn(0.0, noise * 0.7), 0.0),
+		"power": PitchPlan.HEAT_POWER.get(heat, 1.0),
 	}
 	last_pitch_mph = pitch_mph
 	if ai_bunt and strikes < 2:
@@ -4348,7 +4369,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 			"bunt_dir": randf_range(12.0, 30.0) * (1.0 if randf() < 0.5 else -1.0)}
 	if special_type != "":
 		_log("special %s" % special_type)
-	_log("ai %s cross (%.2f, %.2f) out %.2f p %.2f swing %s early %+.0f ms q %.2f" % [pitch_key, cross.x, cross.y, out, p, swing, early * 1000.0, meter_quality])
+	_log("ai %s cross (%.2f, %.2f) out %.2f p %.2f swing %s early %+.0f ms q %.2f heat %d noise %.3f" % [pitch_key, cross.x, cross.y, out, p, swing, early * 1000.0, meter_quality, heat, noise])
 
 
 func _ai_batter() -> void:
@@ -4397,6 +4418,10 @@ func _update_pitch_overlay(r) -> void:
 	var a := cam.unproject_position(c + Vector3(-0.07, 0.07, 0))
 	var b := cam.unproject_position(c + Vector3(0.07, -0.07, 0))
 	r.rect = Rect2(a, b - a).abs()
+	r.zone_heat = batter_zones
+	r.zone_flipped = z0.x > z1.x
+	hud.set_chart_heat(batter_zones, r.zone_flipped)
+	r.aim_note = PitchPlan.location_note(last_cross, pitch_aim) if r.reticle_visible and not r.locked and not pa_new else 0
 	r.queue_redraw()
 	hud.set_pitcher_side(float(pitcher_hand))
 	hud.set_meter(state == State.WINDUP, meter_value, meter_locked, METER_SWEET)
@@ -4484,6 +4509,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 		if state == State.IN_PLAY:
 			_update_hit_panel()
 		return
+	hud.set_chart_heat(PackedInt32Array(), false)
 	r.reticle_visible = not cam_follow
 	r.locked = bat.active or bat.finished
 	var half_h := _reach()

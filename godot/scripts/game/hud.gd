@@ -21,12 +21,21 @@ class Reticle:
 	var power := false
 	var zone_visible := false
 	var zone_rect := Rect2()
+	## 電腦打者的冷熱區（PitchPlan.zones 的順序），空的就不畫；zone_flipped：畫面的左右跟世界座標 x 相反。
+	var zone_heat := PackedInt32Array()
+	var zone_flipped := false
+	var aim_note := 0              # 投球瞄準點跟上一球的關係：1 拉開、-1 同位置
+	const HEAT_COLORS := {1: Color(1.0, 0.3, 0.22, 0.3), -1: Color(0.3, 0.6, 1.0, 0.3)}
 
 	func _draw() -> void:
 		if zone_visible:
 			# 投球模式：在畫面上畫出好球帶與九宮格，方便瞄準
 			var zr := zone_rect
 			draw_rect(zr, Color(1, 1, 1, 0.06))
+			for i in zone_heat.size():
+				if zone_heat[i] != 0:
+					var col := (2 - i % 3) if zone_flipped else i % 3
+					draw_rect(Rect2(zr.position + Vector2(col, i / 3) * zr.size / 3.0, zr.size / 3.0), HEAT_COLORS[zone_heat[i]])
 			for i: int in [1, 2]:
 				var fx: float = zr.position.x + zr.size.x * i / 3.0
 				var fy: float = zr.position.y + zr.size.y * i / 3.0
@@ -48,11 +57,19 @@ class Reticle:
 		draw_polyline(pts, c, 2.0, true)
 		draw_line(center - Vector2(6, 0), center + Vector2(6, 0), c, 2.0, true)
 		draw_line(center - Vector2(0, 6), center + Vector2(0, 6), c, 2.0, true)
+		if aim_note != 0:
+			_text(center + Vector2(rx + 8.0, 5.0), "▲ 位置拉開" if aim_note > 0 else "▼ 同位置", Color("86efac") if aim_note > 0 else Color("fca5a5"))
 		if ring_visible and ring_left > -0.25:
 			var rc := Color(0.45, 1.0, 0.5) if ring_ready else Color(1.0, 0.9, 0.3)
 			draw_arc(center, RING_INNER, 0.0, TAU, 40, Color(rc, 0.95), 4.0 if ring_ready else 2.5, true)
 			if ring_left > 0.0:
 				draw_arc(center, RING_INNER + RING_TRAVEL * ring_left, 0.0, TAU, 56, Color(1, 1, 1, 0.85), 3.0, true)
+
+
+	func _text(at: Vector2, text: String, color: Color) -> void:
+		var font := get_theme_default_font()
+		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.85))
+		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, color)
 
 
 ## 本打席的配球圖：從捕手後方看的好球帶，每一球標上順序，顏色代表結果。
@@ -63,6 +80,9 @@ class PitchChart:
 	var pitches: Array = []
 	var plate_half := 0.216
 	var zone := Vector2(0.48, 1.07)
+	## 打者的冷熱區（PitchPlan.zones 的順序），空的就不畫；heat_flipped：圖的左右跟世界座標 x 相反。
+	var heat := PackedInt32Array()
+	var heat_flipped := false
 
 	func _map(p: Vector2) -> Vector2:
 		var r := Rect2(Vector2(8, 8), size - Vector2(16, 16))
@@ -72,8 +92,15 @@ class PitchChart:
 		draw_style_box(Look.glass(10.0), Rect2(Vector2.ZERO, size))
 		var a := _map(Vector2(-plate_half, zone.y))
 		var b := _map(Vector2(plate_half, zone.x))
+		var cell := (b - a) / 3.0
+		for i in heat.size():
+			if heat[i] != 0:
+				var col := (2 - i % 3) if heat_flipped else i % 3
+				draw_rect(Rect2(a + Vector2(col, i / 3) * cell, cell), Color(Reticle.HEAT_COLORS[heat[i]], 0.55))
 		draw_rect(Rect2(a, b - a), Color(1, 1, 1, 0.7), false, 1.5)
 		var font := get_theme_default_font()
+		if not heat.is_empty():
+			draw_string(font, Vector2(8, size.y - 6), "紅 愛打　藍 打不好", HORIZONTAL_ALIGNMENT_CENTER, size.x - 16, 12, Color(1, 1, 1, 0.8))
 		for i in pitches.size():
 			var p: Dictionary = pitches[i]
 			var c: Color = KIND_COLORS.get(p["kind"], Color.WHITE)
@@ -445,7 +472,7 @@ func _ready() -> void:
 	_pitch_menu.anchor_top = 1.0
 	_pitch_menu.anchor_bottom = 1.0
 	_pitch_menu.offset_left = 24.0
-	_pitch_menu.offset_right = 330.0
+	_pitch_menu.offset_right = 420.0
 	_pitch_menu.offset_top = -110.0
 	_pitch_menu.offset_bottom = -88.0
 	_pitch_menu.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -730,7 +757,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 
 	# 球種選單
 	_pitch_menu.offset_left = m
-	_pitch_menu.offset_right = m + 306.0
+	_pitch_menu.offset_right = m + 396.0
 	_pitch_menu.offset_top = -190.0 if portrait else -110.0
 	_pitch_menu.offset_bottom = _pitch_menu.offset_top + 22.0
 	if not _pitch_items.is_empty():
@@ -884,7 +911,7 @@ func set_pitch_menu_visible(show: bool) -> void:
 	_pitch_menu.visible = show and _pitching and not (_portrait and _meter.visible)
 
 
-## items：球種定義（name / mph / color），selected：目前選的索引。
+## items：球種定義（name / mph / color / note / gap），selected：目前選的索引。note：1 = 跟上一球有速差（gap mph），-1 = 被看穿。
 func set_pitch_menu(items: Array, selected: int) -> void:
 	_pitch_items = items
 	_pitch_selected = selected
@@ -907,13 +934,16 @@ func set_pitch_menu(items: Array, selected: int) -> void:
 		var def: Dictionary = items[i]
 		var b := Button.new()
 		var sel := i == selected
-		b.text = "%s %d  %s　%d mph" % ["▶" if sel else "  ", i + 1, def["name"], roundi(float(def["mph"]))]
+		var note: int = def.get("note", 0)
+		b.text = "%s %d  %s　%d mph%s" % ["▶" if sel else "  ", i + 1, def["name"], roundi(float(def["mph"])), ["　▼ 被看穿", "", "　▲ 速差 %+d" % roundi(float(def.get("gap", 0.0)))][note + 1]]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(0, 40 if (_touch or _portrait) else 28)
 		b.add_theme_font_size_override("font_size", 21 if sel else 19)
 		var col: Color = def["color"]
 		var fc := col.lerp(Color.WHITE, 0.25) if sel else Color(0.8, 0.83, 0.88, 0.85)
+		if note < 0:
+			fc = Color("fca5a5")
 		for k: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(k, fc)
 		var on := Look.panel(Color(col, 0.30), 8.0, 8.0, Color(col, 0.75))
@@ -988,6 +1018,13 @@ func set_power(visible: bool, on: bool) -> void:
 
 
 ## 配球圖：pitches 見 PitchChart；直式畫面沒有空間就不顯示。
+func set_chart_heat(heat: PackedInt32Array, flipped: bool) -> void:
+	if _chart.heat != heat or _chart.heat_flipped != flipped:
+		_chart.heat = heat
+		_chart.heat_flipped = flipped
+		_chart.queue_redraw()
+
+
 func set_pitch_chart(pitches: Array, plate_half: float, zone: Vector2) -> void:
 	_chart.pitches = pitches
 	_chart.plate_half = plate_half
@@ -997,7 +1034,7 @@ func set_pitch_chart(pitches: Array, plate_half: float, zone: Vector2) -> void:
 
 ## 每幀呼叫：擊球數據面板出現時讓位（矮的畫面兩個會疊在一起）。
 func sync_chart() -> void:
-	_chart.visible = not _chart.pitches.is_empty() and not _portrait and not _hit_panel.visible
+	_chart.visible = not (_chart.pitches.is_empty() and _chart.heat.is_empty()) and not _portrait and not _hit_panel.visible
 
 
 signal tactics_toggled(open: bool)
