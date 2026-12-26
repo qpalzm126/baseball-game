@@ -8,6 +8,7 @@ const Avatar := preload("res://scripts/game/avatar.gd")
 const Character := preload("res://scripts/game/skinned_character.gd")
 const BatterMotion := preload("res://scripts/game/batter_motion.gd")
 const Look := preload("res://scripts/game/player_look.gd")
+const Poses := preload("res://scripts/game/poses.gd")
 const Motion := preload("res://scripts/game/secondary_motion.gd")
 const Device := preload("res://scripts/game/device.gd")
 const MakeVrm := preload("res://tests/make_vrm.gd")
@@ -30,6 +31,7 @@ func _run() -> void:
 	_test_bad_files()
 	_test_models()
 	_test_motion()
+	_test_gender()
 	_test_anime()
 	_test_font()
 	print("\n%s (%d failures)" % ["ALL PASSED" if failures == 0 else "FAILED", failures])
@@ -234,6 +236,38 @@ func _test_motion() -> void:
 	expect(still < 0.002 and low < -0.02 and absf(last) < 0.005, "頭髮靜止時不動，移動時落後 %.0f 公分，停下來回到原位" % (-low * 100.0))
 	expect(long < 0.001 and deep > 0.119, "頭髮長度不變，也不會鑽進頭裡")
 	sk.free()
+
+
+## 男女的體格：同一個模型換人時肩寬、身高和著色器都跟著換，以前捏的人物不變。
+func _test_gender() -> void:
+	print("男女體格")
+	var women: Array = Rules.Data.CARDS.filter(func(d: Dictionary) -> bool: return Look.of_card(d)["gender"] == "F")
+	expect(women.size() == 12 and women.all(func(d: Dictionary) -> bool: return d.get("gender") == "F"), "內建的卡有 %d 位女生，都寫在資料裡" % women.size())
+	var tall := {"M": INF, "F": 0.0}
+	var count := {"M": 0, "F": 0}
+	for t in 5:
+		for n in range(1, 100):
+			var l := Look.of(str(t), n)
+			count[l["gender"]] += 1
+			tall[l["gender"]] = minf(tall["M"], l["height"]) if l["gender"] == "M" else maxf(tall["F"], l["height"])
+	expect(tall["F"] <= tall["M"], "女生都不比男生高")
+	expect(count["F"] > 145 and count["F"] < 250, "對手球隊大約四成是女生（%d / 495）" % count["F"])
+	var c := _character("pitcher", "")
+	var wide := {}
+	for g: String in ["", "M", "F", "M", ""]:
+		c.card = Imports.card(_def("contact", "SR"))
+		c.card["look"].erase("gender")
+		if g != "":
+			c.card["look"]["gender"] = g
+		c.set_number("7")
+		c.scale = Vector3.ONE
+		c.apply_pose(Poses.waiting(2, 0.5))
+		var w := _joint(c, "upperarm_l").distance_to(_joint(c, "upperarm_r"))
+		expect(is_equal_approx(w, wide.get(g, w)), "換來換去之後「%s」的肩寬不變（%.1f 公分）" % [g, w * 100.0])
+		wide[g] = w
+		expect(c._body_mat.get_shader_parameter("gender") == {"": 0.0, "M": 1.0, "F": -1.0}[g], "球衣的輪廓跟著換")
+	expect(wide["F"] < wide[""] - 0.02 and wide["M"] > wide[""], "男生肩膀比較寬、女生比較窄")
+	c.free()
 
 
 ## 每種帽子、髮型、臉型都有網格，內建的球員也是。

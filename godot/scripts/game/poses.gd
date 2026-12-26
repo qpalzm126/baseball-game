@@ -37,6 +37,9 @@ static func pitcher(t: float, s: float, release_local: Vector3, kick := 1.0) -> 
 		[0.9, Vector3(0.02, 0.79, -0.86)], [RELEASE_TIME, Vector3(0.08, 0.82, -1.20)], [1.25, Vector3(0.03, 0.84, -1.34)],
 		[1.6, Vector3(0.04, 0.86, -1.3)], [2.0, Vector3(0.1, 0.84, -1.25)],
 	], t)
+	# 個子小的投手，出手點在自己的座標裡比較遠也比較高：出手時身體多往前跨、多站直一點，手才跟得上球
+	var lunge := smoothstep(0.75, 0.97, t) * smoothstep(1.7, 1.2, t)
+	pelvis += Vector3(0.0, clampf(release_local.y - 1.55, 0.0, 0.12) * 0.6, clampf(-1.85 - release_local.z, 0.0, 0.16) * -1.0) * lunge
 	var pelvis_yaw: float = sample([
 		[0.0, closed * 0.92], [0.5, closed * (1.05 + 0.1 * kick)], [0.75, closed * 0.95], [0.9, closed * 0.42], [RELEASE_TIME, closed * 0.05],
 		[1.25, -closed * 0.35], [1.6, -closed * 0.2], [2.0, 0.0],

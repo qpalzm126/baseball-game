@@ -2037,6 +2037,7 @@ func _release_pitch() -> void:
 		_release_extras()
 	stats["pitches"] += 1
 	trail.clear()
+	trail.hide_bend = false
 	trail.width = 0.04 if show_path else 0.025
 	trail.color = Color(1.0, 1.0, 1.0, 0.75)
 	(ball_mesh.material_override as ShaderMaterial).set_shader_parameter("golden", float(derby_golden and kind == GameKind.DERBY))
@@ -2472,6 +2473,7 @@ func _apply_contact(res: Dictionary) -> void:
 		hud.flash(0.25)
 	slowmo_used = false
 	trail.clear()
+	trail.hide_bend = true
 	trail.width = 0.07
 	trail.color = BattingExtras.HEAT_COLORS[extras.heat if role == Role.BAT else 0]
 	trail.width *= 1.0 + 0.3 * (extras.heat if role == Role.BAT else 0)
@@ -4542,7 +4544,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 			trail.add_point(ball_mesh.position)
 			if not ball_mesh.visible:
 				trail.clear()
-	trail.rebuild(cam)
+	trail.rebuild(cam, delta)
 	# 本壘板上的通過點標記
 	if cross_marker.visible:
 		cross_marker_time += real_dt

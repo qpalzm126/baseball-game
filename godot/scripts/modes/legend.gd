@@ -61,7 +61,7 @@ static func specialty(id: String, key: String) -> int:
 	return stats.find(stats.max())
 
 
-## def：{"name", "no", "key"（bat／pit）, "origin", "side"（打擊或投球的左右，1／-1）, "pos"（野手）, "pitch"（投手的第一種變化球）}。
+## def：{"name", "no", "key"（bat／pit）, "origin", "gender"（"M"／"F"，可省略）, "side"（打擊或投球的左右，1／-1）, "pos"（野手）, "pitch"（投手的第一種變化球）}。
 func start(def: Dictionary, mentors: Array) -> void:
 	var o := origin(def["origin"])
 	run = def.duplicate(true)
@@ -302,6 +302,8 @@ func card(id: String, trait_id := "") -> Dictionary:
 		stars += int(w >= PASS)
 	var c := {"id": id, "name": run["name"], "no": int(run["no"]), "league": "TW", "discount": DISCOUNT, run["key"]: stats,
 		"note": "%s，%s" % [origin(run["origin"])["tag"], ["一路跌跌撞撞，還是站上了球場", "靠著不認輸走到今天", "差一點就是傳奇", "三場考驗全部過關的草根傳奇"][stars]]}
+	if run.get("gender") in ["M", "F"]:        # 舊的存檔沒有
+		c["gender"] = run["gender"]
 	if run["key"] == "bat":
 		c["side"] = int(run["side"])
 		c["pos"] = [run["pos"]]
