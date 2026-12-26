@@ -57,6 +57,9 @@ const MIX_TIME := 0.17
 ## 看著 watch 的時候，頭最多轉離胸口多少（弧度）。
 const NECK_YAW := 1.25
 
+## 肩寬和髖寬：性別 → [肩關節離身體中線多遠, 髖關節離中線多遠]，都是底模的幾倍。衣服的胖瘦在 player_body.gdshaderinc。
+const FRAMES := {"M": [1.03, 1.0], "F": [0.88, 1.05]}
+
 const FINGERS := ["index", "middle", "ring", "pinky"]
 
 var kind := "batter"
@@ -117,6 +120,7 @@ var sway_dt := -1.0         # 測試用：每次 apply_pose 算過了幾秒，�
 var _model: Node3D
 var _rigs := {}             # 換過的模型留著：路徑（"" 是內建的）→ RIG 各變數的值
 var _rig := ""
+var _shrug := MAX_SHRUG
 var _cast := {}             # 現在扮演的球員卡，空的是對手球員
 var _layers := 0
 
@@ -163,6 +167,7 @@ func set_number(n: String) -> void:
 	cut_pose()
 	_look = Look.of(str(colors.get("word", 0)), int(n)) if cast.is_empty() else Look.of_card(cast)
 	scale = Vector3.ONE * float(_look["height"])
+	_shrug = MAX_SHRUG
 	var d := int(n)
 	_body_mat.set_shader_parameter("digits", Vector2(d / 10 if d >= 10 else -1, d % 10))
 	if kind == "umpire":
@@ -171,6 +176,7 @@ func set_number(n: String) -> void:
 	_body_mat.shader = ANIME_BODY_SHADER if _look.get("anime", false) else BODY_SHADER
 	_body_mat.set_shader_parameter("skin", _look["skin"])
 	_body_mat.set_shader_parameter("bulk", _look["bulk"])
+	_body_mat.set_shader_parameter("gender", {"M": 1.0, "F": -1.0}.get(_look.get("gender", ""), 0.0))
 	_body_mat.set_shader_parameter("sleeves", _look["sleeves"])
 	_body_mat.set_shader_parameter("long_pants", 1.0 if _look["long_pants"] and kind != "catcher" else 0.0)
 	_head_mat.set_shader_parameter("skin", _look["skin"])
@@ -186,6 +192,21 @@ func set_number(n: String) -> void:
 		mi.mesh = Parts.glove(kind == "catcher")
 		mi.material_override = Parts.leather(_look["leather"])
 	_wear(str(cast.get("model", "")))
+	if _rig == "":
+		_set_frame(FRAMES.get(_look.get("gender", ""), [1.0, 1.0]))
+
+
+## 內建模型的肩寬和髖寬：把上臂和大腿的根部往內或往外移，手腳的長度不變。
+func _set_frame(widths: Array) -> void:
+	for pair: Array in [["upperarm_", widths[0]], ["thigh_", widths[1]]]:
+		for s: String in ["l", "r"]:
+			var i: int = _bone[pair[0] + s]
+			var at := _rg[i].origin
+			if pair[0] == "upperarm_":
+				_shrug = MAX_SHRUG + maxf(0.0, absf(at.x) * (1.0 - pair[1]))       # 肩膀窄的人多聳一點，手才伸得到一樣遠
+			at.x *= pair[1]
+			_rest[i].origin = _rg[_parent[i]].affine_inverse() * at
+			_local[i].origin = _rest[i].origin
 
 
 ## 換上匯入的 3D 模型，path 是空字串就換回內建的。讀不出來也用內建的。
@@ -746,7 +767,7 @@ func apply_pose(wanted: Dictionary) -> void:
 		var excess := shoulder.distance_to(wrist) - (l1 + l2 - 0.005)
 		if excess > 0.0:
 			var c := _pos(clav)
-			var moved := _to_skel(shoulder + (wrist - shoulder).normalized() * minf(excess, MAX_SHRUG))
+			var moved := _to_skel(shoulder + (wrist - shoulder).normalized() * minf(excess, _shrug))
 			_place(clav, _aim(clav, moved - c, Vector3.UP))
 			shoulder = _to_char(_g[_bone[clav]] * _rest[_bone["upperarm_" + s]].origin)
 			if hold != Vector3.ZERO:

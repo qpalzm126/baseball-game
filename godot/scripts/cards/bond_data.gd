@@ -34,7 +34,7 @@ const LIST := [
 	{"id": "hawks", "name": "鷹眼守備網", "members": ["kai", "makihara"], "bat": [0, 0, 0, 1, 1], "pit": [0, 0, 0, 0, 0], "story": "一個蹲著，一個到處跑"},
 	{"id": "gotham", "name": "大蘋果雙砲", "members": ["judge", "soto"], "bat": [1, 1, 0, 0, 0], "pit": [0, 0, 0, 0, 0], "story": "保送鎖頭，就要面對假雞"},
 	{"id": "sixty", "name": "六十轟俱樂部", "members": ["judge", "raleigh"], "bat": [1, 0, 0, 0, 0], "pit": [0, 0, 0, 0, 0], "story": "入會條件：一年把六十顆球打不見"},
-	{"id": "fan", "name": "電風扇三兄弟", "members": ["gallo", "murakami", "raleigh"], "need": 2, "bat": [1, 1, 0, 0, 0], "pit": [0, 0, 0, 0, 0], "story": "夏天有他們，休息室不用開冷氣"},
+	{"id": "fan", "name": "電風扇三人組", "members": ["gallo", "murakami", "raleigh"], "need": 2, "bat": [1, 1, 0, 0, 0], "pit": [0, 0, 0, 0, 0], "story": "夏天有他們，休息室不用開冷氣"},
 	{"id": "racing", "name": "疾速接力隊", "members": ["hamilton", "ichiro", "witt"], "need": 2, "bat": [0, 1, 1, 0, 0], "pit": [0, 0, 0, 0, 0], "story": "棒球只是他們的熱身"},
 	{"id": "small", "name": "小個子大能量", "members": ["altuve", "genda", "wang_3b"], "need": 2, "bat": [1, 1, 0, 0, 0], "pit": [0, 0, 0, 0, 0], "story": "好球帶比別人小，心臟比別人大"},
 	{"id": "door", "name": "關門三人組", "members": ["rivera", "diaz", "kuribayashi"], "need": 2, "bat": [0, 0, 0, 0, 0], "pit": [1, 1, 0, 0, 0], "story": "一個鎖門，一個上閂，一個把鑰匙吞下去"},

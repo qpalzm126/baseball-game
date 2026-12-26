@@ -20,6 +20,7 @@ uniform float pinstripe = 0.0;
 uniform float long_pants = 0.0;          // 1 = 褲管蓋到鞋子，0 = 露出長襪
 uniform float catcher = 0.0;
 uniform float bulk = 0.0;                // 體型：正的比較壯，負的比較瘦（公尺）
+uniform float gender = 0.0;              // 1 = 男、-1 = 女、0 = 中性（以前捏的人物）。只有動漫造型用
 uniform float dirt = 0.0;                // 0–1，滑壘或飛撲之後弄髒
 uniform vec2 digits = vec2(1.0, 7.0);    // 十位、個位；十位是 -1 就只有一個數字
 uniform float word = 0.0;                // 隊名在 atlas 的第幾格；-1 是裁判，沒有隊名和背號
@@ -27,6 +28,9 @@ uniform float word = 0.0;                // 隊名在 atlas 的第幾格；-1 �
 varying vec3 rp;
 
 float leg_z(float y) { return mix(-0.088, -0.028, smoothstep(0.25, 0.8, y)); }
+
+// 以 center 為中心、half_width 寬的平滑隆起
+float bump(float v, float center, float half_width) { return smoothstep(half_width, 0.0, abs(v - center)); }
 
 void vertex() {
 	rp = CUSTOM0.xyz;
@@ -46,6 +50,17 @@ void vertex() {
 	float limb = smoothstep(0.24, 0.34, ax) * step(1.2, rp.y);
 	float shank = step(ax, 0.3) * smoothstep(0.12, 0.2, rp.y) * smoothstep(0.55, 0.45, rp.y);
 	push -= neck * mix(0.012, 0.034, smoothstep(1.55, 1.60, rp.y)) + shoulder * 0.010 + limb * mix(0.012, 0.0, smoothstep(0.58, 0.68, ax)) + shank * 0.006;
+	float man = max(gender, 0.0);
+	float woman = max(-gender, 0.0);
+	float body = smoothstep(0.24, 0.19, ax);
+	float hips = step(ax, 0.3) * bump(rp.y, 0.92, 0.17);
+	float waist = body * bump(rp.y, 1.11, 0.13);
+	float upper = body * bump(rp.y, 1.36, 0.16);
+	// 男：肩膀、胸背和手臂厚一點，脖子粗一點
+	push += man * (shoulder * 0.012 + upper * 0.008 + limb * mix(0.007, 0.0, smoothstep(0.58, 0.68, ax)) + neck * 0.006 + shank * 0.004);
+	// 女：肩膀、手臂和小腿細，腰收進去，臀部寬一點
+	float bust = (1.0 - catcher) * bump(rp.y, 1.33, 0.10) * bump(ax, 0.075, 0.085) * smoothstep(-0.02, 0.05, rp.z);
+	push += woman * (hips * 0.012 - waist * 0.018 + bust * 0.016 - shoulder * 0.006 - limb * mix(0.005, 0.002, smoothstep(0.58, 0.68, ax)) - shank * 0.003);
 #endif
 	VERTEX += NORMAL * push;
 }
