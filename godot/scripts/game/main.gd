@@ -2083,7 +2083,8 @@ func _shown_odds() -> PackedFloat32Array:
 
 ## 電腦打者決定這一球等什麼。
 func _ai_sit_down() -> void:
-	ai_sit = MindGame.sit(MindGame.families_of(_pitch_keys()), player_recent, ai_fooled_by, randf(), randf())
+	var who := "%s/%d" % [teams_def[0].get("name", "") if game else "practice", _batter_slot()]
+	ai_sit = MindGame.sit(ai_sit, MindGame.families_of(_pitch_keys()), player_recent, ai_fooled_by, strikes, MindGame.stubborn(who), randf(), randf(), randf())
 	if bunting:
 		ai_sit = BattingExtras.Guess.NONE
 	ai_sit_shown = ai_sit != BattingExtras.Guess.NONE and randf() < float(MindGame.TELL[difficulty])
@@ -2151,6 +2152,11 @@ func _note_miss_timing() -> void:
 	if absf(dy) > 3.0 and not (role == Role.BAT and bat_style == BattingAssist.Style.TIMING):    # 抓時機不用自己瞄準
 		parts.append("揮棒位置偏%s %d cm" % ["高" if dy > 0 else "低", absi(roundi(dy))])
 	miss_note = "、".join(parts)
+
+
+## 電腦打者這一球揮得早還是晚，給投手當線索；差不多準就不說。
+func _ai_timing_note() -> String:
+	return miss_note.get_slice("、", 0) if miss_note.begins_with("太") else ""
 
 
 func _show_swing_timing(ms: float) -> void:
@@ -2235,11 +2241,13 @@ func _call_pitch() -> void:
 		strikes += 1
 		title = "揮棒落空"
 		color = Color("f87171")
-		sub = miss_note if role == Role.BAT else ""
+		sub = miss_note if role == Role.BAT else _ai_timing_note()
 	elif (crossed_plate or not body_hit.is_empty()) and _in_zone(crossing):
 		strikes += 1
 		title = "好球"
 		color = Color("f87171")
+		if role == Role.PITCH and body_hit.is_empty():
+			sub = "站著看這一球進來"
 	else:
 		balls += 1
 		title = "壞球"
@@ -3676,6 +3684,7 @@ func _enter(s: int) -> void:
 				extras.armed = false
 				wary.clear()
 				ai_fooled_by = BattingExtras.Guess.NONE
+				ai_sit = -1
 				_save_batting_prefs()
 				pickoffs_pa = 0
 				pa_pitches = []
@@ -4430,6 +4439,8 @@ func _plan_ai_swing(release: Vector3) -> void:
 		elif balls == 0 and strikes == 0:
 			p -= 0.12
 		p += float(PitchPlan.HEAT_SWING.get(heat, 0.0)) + (MindGame.SIT_RIGHT_SWING if sat_right else 0.0)
+		if sat_wrong and strikes < 2:
+			p -= MindGame.SIT_WRONG_TAKE
 	else:
 		var chase := float(d["ai_chase"]) / float(rt["eye"])
 		p = maxf(0.26 * exp(-out / 0.09) * chase, AI_EDGE_SWING * exp(-out / (AI_EDGE_BLUR * sqrt(chase))))
@@ -4451,7 +4462,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 	var flight: float = BallPhysics.simulate_to_plane(release, ball.vel, ball.spin, BatModel.HANDS_Z)["t"]
 	var fooled_s := (flight - flight * pitch_mph / expect_mph) * 0.55
 	var arm := _my_pitcher_mults() if game else {"late": 1.0, "fool": 1.0}
-	var early := fooled_s + randfn(0.0, float(d["ai_timing"]) / float(rt["contact"]) * float(arm["late"]) * float(magic["timing"]) * sqrt(heat_miss) * (MindGame.SIT_WRONG_TIMING if sat_wrong else 1.0))
+	var early := fooled_s + MindGame.off_timing(ai_sit, thrown) + randfn(0.0, float(d["ai_timing"]) / float(rt["contact"]) * float(arm["late"]) * float(magic["timing"]) * sqrt(heat_miss) * (MindGame.SIT_WRONG_TIMING if sat_wrong else 1.0))
 	# 位置：把變化球看成速球的軌跡，差多少就被騙多少
 	var fool := randf_range(0.2, 1.0) * float(d["ai_fool"]) * (1.0 - read)
 	var guess := cross.lerp(looks_like, fool)
@@ -4467,7 +4478,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 		"aim": Vector3(guess.x + randfn(0.0, noise), guess.y - undercut + randfn(0.0, noise * 0.7), 0.0),
 		"power": float(PitchPlan.HEAT_POWER.get(heat, 1.0)) * (MindGame.SIT_RIGHT_POWER if sat_right else 1.0),
 	}
-	if sat_right or sat_wrong:
+	if ai_sit_shown:
 		hud.popup("他等的就是這一球！" if sat_right else "騙到他了！", Color("fca5a5") if sat_right else Color("86efac"))
 	last_pitch_mph = pitch_mph
 	if ai_bunt and strikes < 2:
