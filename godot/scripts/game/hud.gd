@@ -132,7 +132,7 @@ class Meter:
 		var c := Color(1.0, 0.85, 0.25) if locked >= 0.0 else Color.WHITE
 		Look.gradient(ci, Rect2(x - 4.5, y - 9.5, 9, h + 19), 4.5, Color(0, 0, 0, 0.7), Color(0, 0, 0, 0.7))
 		Look.gradient(ci, Rect2(x - 3, y - 8, 6, h + 16), 3.0, c.lightened(0.4), c.darkened(0.1))
-		draw_string(get_theme_default_font(), Vector2(0, y - 14), "出手時機", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
+		draw_string(get_theme_default_font(), Vector2(0, y - 14), "出手時機　早偏高・晚偏低", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
 
 
 ## 投手體力條：過半是綠色，低於一半開始變累（中間有刻度），越低越紅。

@@ -10,6 +10,7 @@ const Contact := preload("res://scripts/physics/contact.gd")
 const BatterBody := preload("res://scripts/physics/batter_body.gd")
 const PitchPlan := preload("res://scripts/sim/pitch_plan.gd")
 const MindGame := preload("res://scripts/sim/mind_game.gd")
+const PitchControl := preload("res://scripts/sim/pitch_control.gd")
 const WindowSize := preload("res://scripts/game/window_size.gd")
 const BatView := preload("res://scripts/sim/bat_view.gd")
 const FieldBuilder := preload("res://scripts/game/field_builder.gd")
@@ -170,6 +171,8 @@ const PITCH_CAM_FOV := 16.0
 const PITCH_CAM_FOV_PORTRAIT := 19.0
 const METER_TIME := 0.9        # 出手時機條從 0 跑到 1 的時間
 const METER_SWEET := 0.8       # 最佳出手點
+## 瞄準圈的半徑是完美出手時散布（標準差）的幾倍。
+const AIM_RING_SPREADS := 3.0
 const AI_MEMORY := 8          # 電腦打者記得玩家最近幾球
 const AI_EXPECT_MPH := 92.0    # 電腦打者預設等的球速
 const STANDARD_AVG_MPH := 87.8 # PITCH_KEYS 五種球的平均球速
@@ -4176,9 +4179,10 @@ func _meter_verdict() -> String:
 		return "完美！"
 	if meter_quality >= 0.6:
 		return "不錯"
+	var side := "太早偏高" if meter_locked < METER_SWEET else "太晚偏低"
 	if meter_quality >= 0.3:
-		return "有點失投"
-	return "失投！"
+		return "有點失投（%s）" % side
+	return "失投！（%s）" % side
 
 
 ## 依出手時機決定球速與控球誤差，然後交給一般的投球流程。
@@ -4189,11 +4193,9 @@ func _finalize_player_pitch() -> void:
 	var q := meter_quality
 	var tired := _fatigue(GameState.HOME) if game else 0.0
 	pitch_mph = float(pitch_def["mph"]) * (0.92 + 0.08 * q) * (1.0 - 0.05 * tired) * randf_range(0.995, 1.005)   # mph 已含球速能力
-	var sd := 0.018 + 0.11 * pow(1.0 - q, 1.5) + 0.05 * tired
-	if pitch_key != "FF":
-		sd += 0.008    # 變化球比較難控
-	if game:
-		sd *= float(_my_pitcher_mults()["miss"]) * float(park_def.get("control", 1.0))
+	var wildness := float(_my_pitcher_mults()["miss"]) * float(park_def.get("control", 1.0)) if game else 1.0
+	var sd := PitchControl.spread(q, tired, pitch_key == "FF", pitch_aim, _zone()) * wildness
+	var pull := PitchControl.pull(meter_locked, METER_SWEET, q) * wildness
 	if game:
 		if q >= 0.88:
 			_momentum("perfect")
@@ -4208,7 +4210,7 @@ func _finalize_player_pitch() -> void:
 			hud.popup(sp["name"] + "！", sp["color"])
 			hud.flash(0.2)
 			sfx.play_whoosh()
-	pitch_target = _inside_miss() if force_hbp else pitch_aim + Vector2(randfn(0.0, sd), randfn(0.0, sd))
+	pitch_target = _inside_miss() if force_hbp else pitch_aim + Vector2(randfn(0.0, sd), pull + randfn(0.0, sd))
 
 
 ## 場上投手會的必殺球。
@@ -4546,10 +4548,10 @@ func _update_pitch_overlay(r) -> void:
 	r.zone_rect = Rect2(z0, z1 - z0).abs()
 	r.reticle_visible = state == State.WAIT or state == State.WINDUP or _can_set_up_pitch()
 	r.locked = state == State.WINDUP
-	# 瞄準圈的大小約等於完美出手時的控球誤差範圍
 	var c := Vector3(pitch_aim.x, pitch_aim.y, 0.0)
-	var a := cam.unproject_position(c + Vector3(-0.07, 0.07, 0))
-	var b := cam.unproject_position(c + Vector3(0.07, -0.07, 0))
+	var reach := PitchControl.spread(1.0, 0.0, pitch_key == "FF", pitch_aim, _zone()) * AIM_RING_SPREADS
+	var a := cam.unproject_position(c + Vector3(-reach, reach, 0))
+	var b := cam.unproject_position(c + Vector3(reach, -reach, 0))
 	r.rect = Rect2(a, b - a).abs()
 	r.zone_heat = batter_zones
 	r.zone_flipped = z0.x > z1.x
