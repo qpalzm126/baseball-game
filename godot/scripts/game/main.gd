@@ -118,6 +118,8 @@ const KNUCKLE_FLUTTER := 9.0     # 蝴蝶球飄動的強度（m/s²），見 Bal
 ## 猜球要時間想：換了猜的球路之後投手至少等 GUESS_SETTLE 秒；帶著上一球的猜測進下一球時多等 GUESS_REVIEW 秒看新的機率。
 const GUESS_SETTLE := 1.5
 const GUESS_REVIEW := 1.0
+## 調整打擊視角或站位之後，投手至少再等這麼多秒才投。
+const ADJUST_SETTLE := 1.0
 ## 打擊時每一球前多等幾秒；索引是 tempo，跟 menu.gd 的 TEMPO_NAMES 同順序。
 const TEMPO_EXTRA := [0.0, 1.2, 2.5]
 ## 觸控時瞄準點在手指上方多遠（畫面高度的比例），手指才不會擋住球和瞄準框。
@@ -461,7 +463,7 @@ var recent_pitches: Array[String] = []
 var player_recent: Array[String] = []   # 玩家最近投的球種，見 _ai_read
 var wary := {}                  # 電腦投手這個打席對各類球路的調整，見 MindGame.adapt
 var guess_odds := PackedFloat32Array()   # 這一球各類球路的機率，出手時結算猜球用
-var guess_settle := 0.0         # 投手還要等玩家幾秒
+var guess_settle := 0.0         # 投手還要等玩家幾秒（猜球、調視角或站位之後）
 var ai_sit: int = BattingExtras.Guess.NONE        # 電腦打者這一球在等哪一類
 var ai_sit_odds := PackedFloat32Array()   # 他這一球等各類的機率，畫面上顯示的就是這個
 var ai_fooled_by: int = BattingExtras.Guess.NONE  # 上一球騙到這位打者的那一類
@@ -3913,8 +3915,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_X:
 				if between:
 					stance = Vector2.ZERO
+					_hold_pitcher()
 			KEY_Y:
 				view_nudge = Vector3.ZERO
+				_hold_pitcher()
 				hud.popup("打擊視角已還原", Color("e5e7eb"))
 		if event.keycode in [KEY_1, KEY_2, KEY_3, KEY_H, KEY_T]:
 			_save_batting_prefs()
@@ -3933,6 +3937,11 @@ func _aim_plane_z() -> float:
 	return _stance().y
 
 
+func _hold_pitcher() -> void:
+	if state == State.WAIT:
+		guess_settle = maxf(guess_settle, ADJUST_SETTLE)
+
+
 ## 打擊時按住 I K（高低）、J L（左右）、U O（近遠）微調視角。
 func _nudge_view(dt: float) -> void:
 	if role != Role.BAT or cam_follow or mode != Mode.PLAY:
@@ -3943,6 +3952,8 @@ func _nudge_view(dt: float) -> void:
 			move += k[1]
 	# 畫面右 = 世界 +x；左打時 _plate_view 會把鏡頭左右鏡射，這裡先反過來
 	move.x *= float(batter_side)
+	if move != Vector3.ZERO:
+		_hold_pitcher()
 	view_nudge = BatView.clamp_nudge(view_nudge + move * BatView.NUDGE_SPEED * dt)
 
 
@@ -3967,6 +3978,7 @@ func _move_batter(dt: float) -> void:
 	next = next.clamp(STANCE_MIN, STANCE_MAX)
 	if next != stance:
 		stance = next
+		_hold_pitcher()
 		_refresh_hud()
 
 
