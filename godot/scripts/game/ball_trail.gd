@@ -3,6 +3,8 @@ extends MeshInstance3D
 
 const MAX_POINTS := 90
 const MIN_SPACING := 0.25
+## 一幀移動超過這麼遠不是飛過去的，是球被放到別的地方（暴傳後回到投手手上）：不連線，重新開始。
+const TELEPORT := 8.0
 ## 鏡頭在球的正後方時，拋物線過了最高點會在畫面上對折，看起來像撞到天花板。
 ## 所以跟球現在的方向差太多的舊軌跡要淡掉：轉過 BEND_FROM 開始淡，到 BEND_TO 完全看不見。
 const BEND_FROM := deg_to_rad(20.0)
@@ -31,8 +33,12 @@ func clear() -> void:
 	_im.clear_surfaces()
 
 
+## 最後一點永遠是球現在的位置；它離前一個固定的點超過 MIN_SPACING 之後就固定下來，下一幀再開一個新的跟著球。
+## 距離要跟固定的點比：跟上一幀的位置比的話，球慢的時候（高飛球的最高點）永遠不夠遠，整段弧線會被拉成一條直線。
 func add_point(p: Vector3) -> void:
-	if _points.is_empty() or _points[-1].distance_to(p) >= MIN_SPACING:
+	if not _points.is_empty() and _points[-1].distance_to(p) > TELEPORT:
+		clear()
+	if _points.size() < 2 or _points[-2].distance_to(_points[-1]) >= MIN_SPACING:
 		_points.append(p)
 		_shown.append(1.0)
 		if _points.size() > MAX_POINTS:
