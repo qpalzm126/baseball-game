@@ -12,7 +12,7 @@ const PITCHES := {
 	# 以下只有球員卡的投手會投（weight 0：電腦投手不會選到）
 	"FS": {"name": "指叉球", "mph": 87.0, "rpm": 1250.0, "arm": 0.55, "rise": 0.25, "efficiency": 0.70, "weight": 0, "color": Color("14b8a6")},
 	"FC": {"name": "卡特球", "mph": 90.0, "rpm": 2400.0, "arm": -0.45, "rise": 0.75, "efficiency": 0.60, "weight": 0, "color": Color("ec4899")},
-	"KN": {"name": "蝴蝶球", "mph": 74.0, "rpm": 950.0, "arm": 0.0, "rise": 1.0, "efficiency": 0.90, "weight": 0, "color": Color("eab308")},
+	"KN": {"name": "蝴蝶球", "mph": 74.0, "rpm": 450.0, "arm": 0.0, "rise": 1.0, "efficiency": 0.90, "weight": 0, "color": Color("eab308")},
 }
 
 

@@ -31,7 +31,7 @@ const UiFont := preload("res://scripts/game/ui_font.gd")
 const Parks := preload("res://scripts/modes/parks.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
 
-var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true, "window": WindowSize.DEFAULT, "tempo": 0, "view": 0}
+var settings := {"mode": 0, "innings": 3, "opponent": 0, "rival": 0, "park": 0, "difficulty": 1, "batter_side": 0, "pitcher_hand": 0, "aids": 1, "bat_style": 1, "background_sound": true, "window": WindowSize.DEFAULT, "tempo": 0, "view": 0, "path": true}
 
 var _root: Control
 var _title_page: Control
@@ -269,8 +269,8 @@ func _selector(label: String, key: String) -> HBoxContainer:
 ## 難度、打擊方式、提示、左右打與左右投。wide：橫式主選單高度有限，兩個一列。
 func _add_batting_rows(col: VBoxContainer, wide: bool, title: bool) -> Dictionary:
 	var rows := {}
-	for item: Array in [["難度", "difficulty"], ["打擊方式", "bat_style"], ["投球節奏", "tempo"], ["打擊視角", "view"], ["打擊提示", "aids"], ["打者", "batter_side"], ["投手", "pitcher_hand"]]:
-		if _portrait and title and item[1] in ["tempo", "view", "aids", "batter_side", "pitcher_hand"]:
+	for item: Array in [["難度", "difficulty"], ["打擊方式", "bat_style"], ["投球節奏", "tempo"], ["打擊視角", "view"], ["球路軌跡", "path"], ["打擊提示", "aids"], ["打者", "batter_side"], ["投手", "pitcher_hand"]]:
+		if _portrait and title and item[1] in ["tempo", "view", "path", "aids", "batter_side", "pitcher_hand"]:
 			continue    # 直式主選單放不下，這幾項在暫停選單裡
 		rows[item[1]] = _selector(item[0], item[1])
 		if item[1] in ["bat_style", "aids", "tempo", "view"]:
@@ -279,7 +279,7 @@ func _add_batting_rows(col: VBoxContainer, wide: bool, title: bool) -> Dictionar
 		for key: String in rows:
 			col.add_child(rows[key])
 		return rows
-	for pair: Array in [["difficulty"], ["bat_style", "aids"], ["batter_side", "pitcher_hand"], ["tempo", "view"]]:
+	for pair: Array in [["difficulty"], ["bat_style", "aids"], ["batter_side", "pitcher_hand"], ["tempo", "view"], ["path"]]:
 		var line: Array = pair.map(func(key: String) -> Control: return rows[key])
 		if pair == ["difficulty"]:
 			line.append(_rival_row)
@@ -601,7 +601,7 @@ func _build_pause_page() -> Control:
 	var more := _button("", func() -> void: pass)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
-	for key: String in ["aids", "batter_side", "pitcher_hand"]:
+	for key: String in ["path", "aids", "batter_side", "pitcher_hand"]:
 		var row: Control = rows[key]
 		col.remove_child(row)
 		box.add_child(row)
@@ -737,6 +737,8 @@ func _options(key: String) -> Array:
 			return _numbered(TEMPO_NAMES)
 		"view":
 			return _numbered(VIEW_NAMES)
+		"path":
+			return [[false, "關"], [true, "開"]]
 		"background_sound":
 			return [[false, "關"], [true, "開"]]
 		"window":
