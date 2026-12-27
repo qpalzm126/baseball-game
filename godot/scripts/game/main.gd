@@ -507,7 +507,7 @@ var ball_mesh: MeshInstance3D
 var ball_shadow: MeshInstance3D
 var cross_marker: MeshInstance3D
 var pitch_path: PitchPath
-var show_path := true            # 投完顯示球路和變化量
+var show_path := false           # 投完顯示球路和變化量
 var path_live := false           # 這一球投完了、沒打到，球路可以亮出來
 var cross_marker_time := 99.0
 var zone_frame: Node3D
@@ -1572,7 +1572,7 @@ func _load_batting_prefs() -> void:
 	batting.sync_ms = clampf(float(prefs.get_value("batting", "sync_ms", 0.0)), -BattingAssist.SYNC_MAX_MS, BattingAssist.SYNC_MAX_MS)
 	tempo = clampi(int(prefs.get_value("batting", "tempo", 0)), 0, TEMPO_EXTRA.size() - 1)
 	bat_view = clampi(int(prefs.get_value("batting", "view", 0)), 0, BatView.PRESETS.size() - 1)
-	show_path = bool(prefs.get_value("batting", "path", true))
+	show_path = bool(prefs.get_value("batting", "path", false))
 	view_nudge = BatView.clamp_nudge(prefs.get_value("batting", "view_nudge", Vector3.ZERO))
 
 
