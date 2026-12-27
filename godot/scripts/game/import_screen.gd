@@ -19,6 +19,9 @@ const DRAFT := "draft"                # 還沒按儲存的模型只放在記憶�
 ## 編輯頁的分頁：[代號, 名字, 預覽看哪裡]。
 const TABS := [["hair", "頭髮", "head"], ["face", "臉", "head"], ["body", "身材裝備", "body"], ["skill", "能力", "body"], ["file", "圖片模型", "body"]]
 
+const FACE_SLIDERS := ["cheek", "jaw", "head", "eye_size", "eye_tilt", "eye_gap", "eye_height", "brow_tilt", "brow_height", "mouth_size", "mouth_height", "blush"]
+const BODY_SLIDERS := ["height", "bulk", "shoulders", "hips", "arms", "legs"]
+
 var roster: Roster
 var device := Device.new()
 var rng := RandomNumberGenerator.new()
@@ -152,7 +155,7 @@ func _body(page: Container) -> VBoxContainer:
 	return col
 
 
-## 自動測試用：step 是按鈕的名字，或「圖片:路徑」「模型:路徑」「名字:文字」「上場:守位」（剛存好的人物，排第一棒）。
+## 自動測試用：step 是按鈕的名字，或「圖片:路徑」「模型:路徑」「名字:文字」「造型:滑桿=值;滑桿=值」「上場:守位」（剛存好的人物，排第一棒）。
 func demo(step: String) -> void:
 	var part := step.split(":", true, 1)
 	match part[0]:
@@ -162,6 +165,11 @@ func demo(step: String) -> void:
 			take_model(FileAccess.get_file_as_bytes(part[1]))
 		"名字":
 			_def["name"] = Imports.clean_name(part[1])
+		"造型":
+			for pair: String in part[1].split(";", false):
+				var kv := pair.split("=")
+				_def["look"][kv[0]] = Imports.snap(kv[0], float(kv[1]))
+			_refresh_photos()
 		"上場":
 			roster.place(part[1], _def["id"])
 			if part[1] in roster.order:
@@ -419,17 +427,79 @@ func _build_hair(col: VBoxContainer) -> void:
 
 func _build_face(col: VBoxContainer) -> void:
 	_section(col, "臉型", _choices("face", Imports.FACES, true))
-	_look_choices(col, [["jaw", "下巴"], ["eye_size", "眼睛大小"], ["eye_tilt", "眼角"]])
+	_sliders(col, FACE_SLIDERS.slice(0, 3))
 	_section(col, "眼睛顏色", _swatches("eye_color", _colors + Imports.EYE_COLORS))
-	_look_choices(col, [["brow_tilt", "眉毛"]])
+	_sliders(col, FACE_SLIDERS.slice(3, 10))
 	_section(col, "膚色", _swatches("skin", Imports.SKINS))
-	_look_choices(col, [["blush", "腮紅"], ["mark", "臉上的記號"], ["glasses", "眼鏡"]])
+	_sliders(col, FACE_SLIDERS.slice(10))
+	_look_choices(col, [["mark", "臉上的記號"], ["glasses", "眼鏡"]])
+	_reset_button(col, FACE_SLIDERS)
 
 
 func _build_body(col: VBoxContainer) -> void:
-	_look_choices(col, [["gender", "性別"], ["height", "身高"], ["bulk", "胖瘦"], ["sleeves", "袖套"], ["long_pants", "褲子"]])
+	_look_choices(col, [["gender", "性別"]])
+	_sliders(col, BODY_SLIDERS)
+	_look_choices(col, [["sleeves", "袖套"], ["long_pants", "褲子"]])
 	_section(col, "手套顏色", _swatches("leather", Imports.LEATHERS))
-	col.add_child(label("性別、身高和胖瘦只影響外觀，不影響能力。", 15, DIM, true))
+	_reset_button(col, BODY_SLIDERS)
+	col.add_child(label("性別和身材只影響外觀，不影響能力。", 15, DIM, true))
+
+
+## 一組滑桿，橫式排兩欄。拖的時候旁邊的人物馬上跟著變，放開才重拍卡面。
+func _sliders(col: VBoxContainer, keys: Array) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 1 if _portrait else 2
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.add_theme_constant_override("v_separation", 10)
+	for key: String in keys:
+		var r: Array = Imports.RANGES[key]
+		var cell := vbox(2)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.add_child(label(r[3], 18, ACCENT))
+		var row := hbox(8)
+		var slider := HSlider.new()
+		slider.name = "Slider_" + key
+		slider.min_value = r[0]
+		slider.max_value = r[1]
+		slider.step = (r[1] - r[0]) / Imports.SLIDER_STEPS
+		slider.value = _def["look"].get(key, PlayerLook.imported(_def).get(key, r[2]))
+		slider.custom_minimum_size = Vector2(150, 40)
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		slider.scrollable = false          # 滾輪留給捲動頁面
+		slider.add_theme_stylebox_override("slider", flat(Color(1, 1, 1, 0.16), 4, 4))
+		slider.add_theme_stylebox_override("grabber_area", flat(ACCENT.darkened(0.15), 4, 4))
+		slider.add_theme_stylebox_override("grabber_area_highlight", flat(ACCENT, 4, 4))
+		slider.value_changed.connect(_slide.bind(key))
+		slider.drag_ended.connect(func(_changed: bool) -> void:
+			_refresh_photos()
+			_again())
+		for side: Array in [[r[4], HORIZONTAL_ALIGNMENT_RIGHT], [r[5], HORIZONTAL_ALIGNMENT_LEFT]]:
+			var end := label(side[0], 15, DIM)
+			end.custom_minimum_size.x = 34
+			end.horizontal_alignment = side[1]
+			row.add_child(end)
+		row.add_child(slider)
+		row.move_child(slider, 1)
+		cell.add_child(row)
+		grid.add_child(cell)
+	col.add_child(grid)
+
+
+func _slide(value: float, key: String) -> void:
+	_def["look"][key] = Imports.snap(key, value)
+	_preview.show_card(Imports.card(_def))
+
+
+func _reset_button(col: VBoxContainer, keys: Array) -> void:
+	var b := button("滑桿全部回到預設", func() -> void:
+		for key: String in keys:
+			_def["look"][key] = Imports.RANGES[key][2]
+		_refresh_photos()
+		_again(), false, 17)
+	b.name = "ResetSliders"
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_child(b)
 
 
 func _look_choices(col: VBoxContainer, keys: Array) -> void:

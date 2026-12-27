@@ -59,6 +59,11 @@ const NECK_YAW := 1.25
 
 ## 肩寬和髖寬：性別 → [肩關節離身體中線多遠, 髖關節離中線多遠]，都是底模的幾倍。衣服的胖瘦在 player_body.gdshaderinc。
 const FRAMES := {"M": [1.03, 1.0], "F": [0.88, 1.05]}
+## 捏角色的肩膀、臀部滑桿拉到底，寬度再變多少（比例）；手臂、腿拉到底，表面往外推幾公尺。
+const FRAME_RANGE := [0.07, 0.06]
+const LIMB_RANGE := 0.007
+## 頭放大縮小時不動的那一點（頭的座標）：脖子接頭的地方，縮小才不會跟脖子分開。
+const HEAD_PIVOT := Vector3(0.0, -0.085, 0.0)
 
 const FINGERS := ["index", "middle", "ring", "pinky"]
 
@@ -97,6 +102,8 @@ var _head_mat: ShaderMaterial
 var _face: MeshInstance3D            # 動漫臉，匯入的人物才有
 var _hair: MeshInstance3D
 var _glasses: MeshInstance3D
+var _head_holder: Node3D
+var _head_rest := Transform3D()      # 頭沒有放大縮小時的位置
 var _hair_tip := Vector3.INF         # 髮尾現在的位置和速度（世界座標）
 var _hair_speed := Vector3.ZERO
 var _hair_root := Vector3.ZERO
@@ -177,6 +184,8 @@ func set_number(n: String) -> void:
 	_body_mat.set_shader_parameter("skin", _look["skin"])
 	_body_mat.set_shader_parameter("bulk", _look["bulk"])
 	_body_mat.set_shader_parameter("gender", {"M": 1.0, "F": -1.0}.get(_look.get("gender", ""), 0.0))
+	_body_mat.set_shader_parameter("arm_bulk", float(_look.get("arms", 0.0)) * LIMB_RANGE)
+	_body_mat.set_shader_parameter("leg_bulk", float(_look.get("legs", 0.0)) * LIMB_RANGE)
 	_body_mat.set_shader_parameter("sleeves", _look["sleeves"])
 	_body_mat.set_shader_parameter("long_pants", 1.0 if _look["long_pants"] and kind != "catcher" else 0.0)
 	_head_mat.set_shader_parameter("skin", _look["skin"])
@@ -193,7 +202,10 @@ func set_number(n: String) -> void:
 		mi.material_override = Parts.leather(_look["leather"])
 	_wear(str(cast.get("model", "")))
 	if _rig == "":
-		_set_frame(FRAMES.get(_look.get("gender", ""), [1.0, 1.0]))
+		var frame: Array = FRAMES.get(_look.get("gender", ""), [1.0, 1.0])
+		_set_frame([frame[0] * (1.0 + float(_look.get("shoulders", 0.0)) * FRAME_RANGE[0]), frame[1] * (1.0 + float(_look.get("hips", 0.0)) * FRAME_RANGE[1])])
+	var big := float(_look.get("head", 1.0))
+	_head_holder.transform = _head_rest.scaled_local(Vector3.ONE * big).translated_local(HEAD_PIVOT * (1.0 / big - 1.0))
 
 
 ## 內建模型的肩寬和髖寬：把上臂和大腿的根部往內或往外移，手腳的長度不變。
@@ -979,6 +991,8 @@ func _attach(bone: String, at: Vector3) -> Node3D:
 func _add_head() -> void:
 	var holder := _attach("Head", HEAD_CENTER)
 	holder.transform = holder.transform.scaled_local(Vector3.ONE * HEAD_SCALE)
+	_head_holder = holder
+	_head_rest = holder.transform
 	_head_mat = ShaderMaterial.new()
 	_head_mat.shader = HEAD_SHADER
 	var hat: Color = colors["hat"]
@@ -1021,7 +1035,7 @@ func _refresh_head() -> void:
 	_anime_mat.set_shader_parameter("face", load(ANIME + face + ".png"))
 	for key: String in ["skin", "hair_color", "eye_color"]:
 		_anime_mat.set_shader_parameter(key.trim_suffix("_color") if key == "hair_color" else key, _look[key])
-	for key: String in ["eye_size", "eye_tilt", "brow_tilt", "jaw", "blush", "mark"]:
+	for key: String in ["eye_size", "eye_tilt", "eye_gap", "eye_height", "brow_tilt", "brow_height", "mouth_size", "mouth_height", "jaw", "cheek", "blush", "mark"]:
 		_anime_mat.set_shader_parameter(key, _look.get(key, 0))
 	_anime_mat.set_shader_parameter("brow_drop", [0.021, 0.009][_look["face"]])
 	_anime_mat.set_shader_parameter("tip", _look.get("tip", Color.TRANSPARENT))
