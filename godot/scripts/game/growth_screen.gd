@@ -3,6 +3,7 @@ extends "res://scripts/game/overlay_screen.gd"
 ## 資料都在 Roster 和它的 growth，這裡只負責顯示和操作，每次改動就存檔並發出 changed。
 
 signal changed
+signal model_requested(id: String, ids: Array)     # 看 3D 模型；ids 是可以接著換的球員
 
 const CardRules := preload("res://scripts/cards/card_rules.gd")
 const Roster := preload("res://scripts/cards/roster.gd")
@@ -149,6 +150,9 @@ func _build_profile(c: Dictionary) -> Control:
 		if dir < 0:
 			row.add_child(card)
 	col.add_child(row)
+	var model := button("3D 模型", func() -> void: model_requested.emit(_id, _others()), false, 17)
+	model.name = "Model"
+	col.add_child(model)
 	var g := roster.growth
 	var m := g.mood(_id)
 	var mood := hbox(10)

@@ -5,6 +5,7 @@ extends CanvasLayer
 signal opened
 signal closed
 signal growth_requested(id: String)     # 打開這位球員的養成頁
+signal model_requested(id: String, ids: Array)   # 看 3D 模型；ids 是可以接著換的球員
 signal album_requested                  # 打開球員圖鑑
 signal pact_requested                   # 打開結拜
 signal card_revealed(rarity: String)    # 獎勵卡翻開了一張，main.gd 配音效
@@ -697,6 +698,12 @@ func _pool() -> Array:
 	return out
 
 
+## 現在清單裡的球員 id。詳細資料那位可能被篩掉了，補在最前面。
+func _pool_with(id: String) -> Array:
+	var ids := _pool().map(func(c: Dictionary) -> String: return c["id"])
+	return ids if id in ids else [id] + ids
+
+
 static func _side_text(c: Dictionary) -> String:
 	return ["左打", "左右開弓", "右打"][int(c["side"]) + 1]
 
@@ -753,8 +760,17 @@ func _build_detail() -> Control:
 	row.add_child(info)
 	row.add_child(_radar(c, Vector2(230, 200) if _single else Vector2(280, 220), CardRules.card(roster.slots.get(_slot, ""))))
 	col.add_child(_actions(c))
+	var more := _hbox(8)
+	var model := _button("3D 模型", func() -> void: model_requested.emit(_card, _pool_with(_card)), false, 17)
+	model.name = "Model"
+	more.add_child(model)
 	if roster.usable(_card) and roster.unlocked("growth"):
-		col.add_child(_growth_button(c))
+		var grow := _growth_button(c)
+		grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		more.add_child(grow)
+	else:
+		model.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(more)
 	return panel
 
 

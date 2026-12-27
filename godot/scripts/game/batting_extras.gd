@@ -10,8 +10,11 @@ const GAIN := {"ball": 0.2, "foul": 0.12, "hit": 0.3, "hr": 0.45, "out": 0.12, "
 enum Guess { NONE, FAST, BREAKING, CHANGE }
 const GUESS_NAMES := ["不猜", "速球", "變化球", "變速球"]
 const GROUPS := {"FF": Guess.FAST, "SI": Guess.FAST, "FC": Guess.FAST, "SL": Guess.BREAKING, "CU": Guess.BREAKING, "KN": Guess.BREAKING, "CH": Guess.CHANGE, "FS": Guess.CHANGE}
-## 越少見的球路猜中的獎勵越大：[判定範圍, 擊球初速]。
-const REWARD := [[1.0, 1.0], [1.2, 1.03], [1.35, 1.07], [1.6, 1.12]]
+## 猜中的獎勵 [判定範圍, 擊球初速]：機率 SURE 以上的球路拿 REWARD_MIN，RARE 以下的拿 REWARD_MAX，中間照比例。
+const REWARD_MIN := [1.15, 1.02]
+const REWARD_MAX := [1.65, 1.13]
+const SURE := 0.65
+const RARE := 0.15
 const WRONG_REACH := 0.85
 
 const HEAT_MAX := 3
@@ -58,8 +61,20 @@ func next_guess() -> void:
 	guess = (guess + 1) % GUESS_NAMES.size()
 
 
+## 選一種球路；已經選這一種就取消。
+func pick_guess(which: int) -> void:
+	guess = Guess.NONE if guess == which else which
+
+
+## 猜中一個機率 odds 的球路的獎勵：[判定範圍, 擊球初速]。越少見獎勵越大。
+static func reward(odds: float) -> Array:
+	var t := clampf((SURE - odds) / (SURE - RARE), 0.0, 1.0)
+	return [lerpf(REWARD_MIN[0], REWARD_MAX[0], t), lerpf(REWARD_MIN[1], REWARD_MAX[1], t)]
+
+
 ## 球投出來了：結算猜球、用掉專注。回傳 1 猜中、-1 猜錯、0 沒猜。
-func release(pitch_key: String) -> int:
+## odds：各類球路這一球的機率（索引是 Guess）。
+func release(pitch_key: String, odds: PackedFloat32Array) -> int:
 	if armed:
 		armed = false
 		slowing = true
@@ -71,8 +86,9 @@ func release(pitch_key: String) -> int:
 	if GROUPS[pitch_key] != guess:
 		reach = WRONG_REACH
 		return -1
-	reach = REWARD[guess][0]
-	power = REWARD[guess][1]
+	var got := reward(odds[guess])
+	reach = got[0]
+	power = got[1]
 	return 1
 
 
