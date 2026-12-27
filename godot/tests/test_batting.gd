@@ -11,6 +11,7 @@ const BatModel := preload("res://scripts/physics/bat_model.gd")
 const TARGET := Vector3(0.1, 0.7, 0.0)
 const ZONE := Vector3(0.216, 0.48, 1.07)
 
+const ODDS := [0.0, 0.6, 0.25, 0.15]      # 測試用的球路機率：速球、變化球、變速球
 var failures := 0
 
 
@@ -106,7 +107,7 @@ func _test_focus() -> void:
 	x.toggle_focus()
 	expect(not x.armed and x.focus == 1.0, "再按一次取消，不扣專注力")
 	x.toggle_focus()
-	x.release("FF")
+	x.release("FF", ODDS)
 	expect(x.slowing and x.focus == 0.0 and not x.armed, "出手後慢動作，專注力用掉")
 	x.end_pitch()
 	expect(not x.slowing, "只有一球")
@@ -117,10 +118,17 @@ func _test_guess() -> void:
 	for key: String in PitchLibrary.PITCHES:
 		expect(Extras.GROUPS.has(key), "%s 有分類" % key)
 	var x := Extras.new()
-	expect(x.release("FF") == 0 and x.reach == 1.0, "沒猜就沒有影響")
+	expect(x.release("FF", ODDS) == 0 and x.reach == 1.0, "沒猜就沒有影響")
 	x.guess = Extras.Guess.CHANGE
-	expect(x.release("CH") == 1 and x.reach > 1.0 and x.power > 1.0, "猜中有獎勵")
-	expect(x.release("FF") == -1 and x.reach < 1.0 and x.power == 1.0, "猜錯比較難打")
+	expect(x.release("CH", ODDS) == 1 and x.reach > 1.0 and x.power > 1.0, "猜中有獎勵")
+	var rare := x.reach
+	expect(x.release("FF", ODDS) == -1 and x.reach < 1.0 and x.power == 1.0, "猜錯比較難打")
+	x.guess = Extras.Guess.FAST
+	expect(x.release("FF", ODDS) == 1 and x.reach > 1.0 and x.reach < rare, "常見的球路猜中，獎勵比少見的小")
+	x.pick_guess(Extras.Guess.BREAKING)
+	expect(x.guess == Extras.Guess.BREAKING, "點另一種就換過去")
+	x.pick_guess(Extras.Guess.BREAKING)
+	expect(x.guess == Extras.Guess.NONE, "再點一次同一種是取消")
 	x.end_pitch()
 	expect(x.reach == 1.0, "下一球恢復正常")
 

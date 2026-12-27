@@ -9,6 +9,7 @@ const BatModel := preload("res://scripts/physics/bat_model.gd")
 const Contact := preload("res://scripts/physics/contact.gd")
 const BatterBody := preload("res://scripts/physics/batter_body.gd")
 const PitchPlan := preload("res://scripts/sim/pitch_plan.gd")
+const MindGame := preload("res://scripts/sim/mind_game.gd")
 const WindowSize := preload("res://scripts/game/window_size.gd")
 const BatView := preload("res://scripts/sim/bat_view.gd")
 const FieldBuilder := preload("res://scripts/game/field_builder.gd")
@@ -111,6 +112,9 @@ const ZONE_TOP := 1.07
 const CATCHER_Z := 0.95
 const WAIT_TIME := 1.2          # 新打者上場到投手開始動作
 const WAIT_TIME_NEXT_PITCH := 0.7
+## 猜球要時間想：換了猜的球路之後投手至少等 GUESS_SETTLE 秒；帶著上一球的猜測進下一球時多等 GUESS_REVIEW 秒看新的機率。
+const GUESS_SETTLE := 1.5
+const GUESS_REVIEW := 1.0
 ## 打擊時每一球前多等幾秒；索引是 tempo，跟 menu.gd 的 TEMPO_NAMES 同順序。
 const TEMPO_EXTRA := [0.0, 1.2, 2.5]
 ## 觸控時瞄準點在手指上方多遠（畫面高度的比例），手指才不會擋住球和瞄準框。
@@ -451,6 +455,12 @@ var _bot_take := false
 var moments_auto := ""         # 除錯用（--moments=good / bad）：自動對戰時替玩家按關鍵時刻
 var recent_pitches: Array[String] = []
 var player_recent: Array[String] = []   # 玩家最近投的球種，見 _ai_read
+var wary := {}                  # 電腦投手這個打席對各類球路的調整，見 MindGame.adapt
+var guess_odds := PackedFloat32Array()   # 這一球各類球路的機率，出手時結算猜球用
+var guess_settle := 0.0         # 投手還要等玩家幾秒
+var ai_sit: int = BattingExtras.Guess.NONE        # 電腦打者這一球在等哪一類
+var ai_sit_shown := false       # 玩家看不看得出來
+var ai_fooled_by: int = BattingExtras.Guess.NONE  # 上一球騙到這位打者的那一類
 ## 比賽中玩家自己的成績，分打擊和投球（stats 是練習模式的累計，兩邊混在一起）。
 var box := {}
 var today := {}                  # 本場每位打者的成績：key = 隊伍 * 9 + 棒次
@@ -786,7 +796,7 @@ func _ready() -> void:
 	hud.tactics_toggled.connect(func(open: bool) -> void:
 		prefs.set_value("hud", "tactics", open)
 		prefs.save(SETTINGS_PATH))
-	hud.bat_buttons.guess_pressed.connect(_next_guess)
+	hud.bat_buttons.guess_picked.connect(_pick_guess)
 	hud.bunt_pressed.connect(_toggle_bunt)
 	hud.bullpen_pressed.connect(_player_change_pitcher)
 	hud.pickoff_pressed.connect(_player_pickoff)
@@ -1723,7 +1733,8 @@ func _process(delta: float) -> void:
 		State.WAIT:
 			if autoplay and state_time >= 0.3 and state_time - delta < 0.3 and _can_call_steal() and (force_steal or randf() < 0.3):
 				_call_steal()
-			if role == Role.BAT and state_time > _wait_time() and not hud.cut_in.busy() and (tutorial == null or tutorial.ready(extras)):
+			guess_settle = maxf(0.0, guess_settle - delta)
+			if role == Role.BAT and state_time > _wait_time() and guess_settle <= 0.0 and not hud.cut_in.busy() and (tutorial == null or tutorial.ready(extras)):
 				if not _cpu_pickoff():
 					_enter(State.WINDUP)
 		State.WINDUP:
@@ -1861,7 +1872,9 @@ func _choose_pitch() -> void:
 		pitch_target = lesson["target"]
 		pitch_mph = float(pitch_def["mph"]) * BattingTutorial.SPEED
 		return
-	pitch_key = _cpu_pitch_key()
+	var weights := MindGame.cpu_weights(balls, strikes, recent_pitches, wary)
+	guess_odds = MindGame.family_odds(weights)
+	pitch_key = MindGame.pick(weights, randf())
 	recent_pitches.append(pitch_key)
 	if recent_pitches.size() > 3:
 		recent_pitches.pop_front()
@@ -1961,36 +1974,6 @@ func _cpu_bullpen() -> void:
 		_change_pitcher(GameState.AWAY)
 
 
-## 電腦配球：落後時多投速球搶好球，兩好球時多用變化球誘打，同一種球不連投三顆。
-func _cpu_pitch_key() -> String:
-	var w := {}
-	for k in PitchLibrary.PITCHES:
-		w[k] = float(PitchLibrary.PITCHES[k]["weight"])
-	if balls > strikes:
-		w["FF"] *= 1.6
-		w["SI"] *= 1.4
-		w["CU"] *= 0.5
-	elif strikes == 2:
-		w["SL"] *= 1.7
-		w["CU"] *= 1.6
-		w["CH"] *= 1.4
-		w["FF"] *= 0.8
-	var n := recent_pitches.size()
-	if n >= 2 and recent_pitches[n - 1] == recent_pitches[n - 2]:
-		w[recent_pitches[n - 1]] *= 0.1
-	if n >= 1 and recent_pitches[n - 1] in ["FF", "SI"]:
-		w["CH"] *= 1.5
-	var total := 0.0
-	for k in w:
-		total += float(w[k])
-	var r := randf() * total
-	for k in w:
-		r -= float(w[k])
-		if r <= 0.0:
-			return k
-	return "FF"
-
-
 func _release_pitch() -> void:
 	if game:
 		pitch_count[game.fielding_team()] += 1
@@ -2042,9 +2025,13 @@ func _release_pitch() -> void:
 func _release_extras() -> void:
 	if kind == GameKind.DERBY:
 		extras.guess = BattingExtras.Guess.NONE
-	var g := extras.release(pitch_key)
+	if tutorial or kind == GameKind.DERBY:
+		guess_odds = MindGame.family_odds(MindGame.cpu_weights(0, 0, []))
+	var g := extras.release(pitch_key, guess_odds)
 	if g != 0:
 		hud.popup("猜中了！" if g > 0 else "猜錯了…", Color("d8b4fe") if g > 0 else Color("9ca3af"))
+	if tutorial == null:
+		MindGame.adapt(wary, extras.guess, BattingExtras.GROUPS[pitch_key])
 	if extras.slowing:
 		_set_time_scale(BattingExtras.SLOW)
 	if bot_extras:
@@ -2058,6 +2045,28 @@ func _can_guess() -> bool:
 func _next_guess() -> void:
 	if role == Role.BAT and mode == Mode.PLAY and _can_guess():
 		extras.next_guess()
+		guess_settle = GUESS_SETTLE
+
+
+func _pick_guess(which: int) -> void:
+	if role == Role.BAT and mode == Mode.PLAY and _can_guess():
+		extras.pick_guess(which)
+		guess_settle = GUESS_SETTLE
+
+
+## 現在給玩家看的各類球路機率；教學的球是排好的，不顯示。
+func _shown_odds() -> PackedFloat32Array:
+	if tutorial or kind == GameKind.DERBY:
+		return PackedFloat32Array()
+	return MindGame.family_odds(MindGame.cpu_weights(balls, strikes, recent_pitches, wary))
+
+
+## 電腦打者決定這一球等什麼。
+func _ai_sit_down() -> void:
+	ai_sit = MindGame.sit(MindGame.families_of(_pitch_keys()), player_recent, ai_fooled_by, randf(), randf())
+	if bunting:
+		ai_sit = BattingExtras.Guess.NONE
+	ai_sit_shown = ai_sit != BattingExtras.Guess.NONE and randf() < float(MindGame.TELL[difficulty])
 
 
 func _toggle_focus() -> void:
@@ -3632,6 +3641,8 @@ func _enter(s: int) -> void:
 				pa_new = false
 				extras.guess = BattingExtras.Guess.NONE
 				extras.armed = false
+				wary.clear()
+				ai_fooled_by = BattingExtras.Guess.NONE
 				_save_batting_prefs()
 				pickoffs_pa = 0
 				pa_pitches = []
@@ -3679,8 +3690,11 @@ func _enter(s: int) -> void:
 					ai_bunt = _ai_wants_bunt()
 				bunting = ai_bunt and strikes < 2
 			squad.set_alignment(batter_side, bunting)
+			guess_settle = GUESS_REVIEW if role == Role.BAT and extras.guess != BattingExtras.Guess.NONE else 0.0
 			if role == Role.PITCH:
 				hud.set_pitch_info(_pitch_prompt(), Color.WHITE)
+				_ai_sit_down()
+				_refresh_hud()
 		State.WINDUP:
 			hud.pitch_seen()
 			if role == Role.PITCH:
@@ -3745,6 +3759,7 @@ func _refresh_hud() -> void:
 			var seen_mph := 0.0 if pa_new else last_pitch_mph    # 下一位打者沒看過上一球
 			item["note"] = PitchPlan.pitch_note(player_recent, k, AI_MEMORY, float(item["mph"]), seen_mph)
 			item["gap"] = float(item["mph"]) - seen_mph
+			item["sit"] = ai_sit_shown and BattingExtras.GROUPS[k] == ai_sit
 			items.append(item)
 		hud.set_pitch_menu(items, sel_pitch)
 	else:
@@ -4365,6 +4380,10 @@ func _plan_ai_swing(release: Vector3) -> void:
 	var out := Vector2(out_x, out_y).length()
 	var heat := PitchPlan.heat_at(batter_zones, Vector2(cross.x, cross.y), _zone())
 	var heat_miss: float = PitchPlan.HEAT_MISS.get(heat, 1.0)
+	var thrown: int = BattingExtras.GROUPS[pitch_key]
+	var sat_right := ai_sit == thrown
+	var sat_wrong := ai_sit != BattingExtras.Guess.NONE and not sat_right
+	ai_fooled_by = thrown if sat_wrong else BattingExtras.Guess.NONE
 	var p := 0.0
 	if out == 0.0:
 		var heart := absf(cross.x) < 0.13 and absf(cross.y - 0.78) < 0.17
@@ -4375,7 +4394,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 			p -= 0.2
 		elif balls == 0 and strikes == 0:
 			p -= 0.12
-		p += float(PitchPlan.HEAT_SWING.get(heat, 0.0))
+		p += float(PitchPlan.HEAT_SWING.get(heat, 0.0)) + (MindGame.SIT_RIGHT_SWING if sat_right else 0.0)
 	else:
 		var chase := float(d["ai_chase"]) / float(rt["eye"])
 		p = maxf(0.26 * exp(-out / 0.09) * chase, AI_EDGE_SWING * exp(-out / (AI_EDGE_BLUR * sqrt(chase))))
@@ -4391,16 +4410,18 @@ func _plan_ai_swing(release: Vector3) -> void:
 	var usual := minf(AI_EXPECT_MPH, _usual_mph())
 	var expect_mph := usual if last_pitch_mph <= 0.0 else lerpf(usual, last_pitch_mph, 0.6)
 	var read := _ai_read()
+	if sat_right:
+		read = maxf(read, MindGame.SIT_RIGHT_READ)
 	expect_mph = lerpf(expect_mph, pitch_mph, read)
 	var flight: float = BallPhysics.simulate_to_plane(release, ball.vel, ball.spin, BatModel.HANDS_Z)["t"]
 	var fooled_s := (flight - flight * pitch_mph / expect_mph) * 0.55
 	var arm := _my_pitcher_mults() if game else {"late": 1.0, "fool": 1.0}
-	var early := fooled_s + randfn(0.0, float(d["ai_timing"]) / float(rt["contact"]) * float(arm["late"]) * float(magic["timing"]) * sqrt(heat_miss))
+	var early := fooled_s + randfn(0.0, float(d["ai_timing"]) / float(rt["contact"]) * float(arm["late"]) * float(magic["timing"]) * sqrt(heat_miss) * (MindGame.SIT_WRONG_TIMING if sat_wrong else 1.0))
 	# 位置：把變化球看成速球的軌跡，差多少就被騙多少
 	var fool := randf_range(0.2, 1.0) * float(d["ai_fool"]) * (1.0 - read)
 	var guess := cross.lerp(looks_like, fool)
 	var noise := float(d["ai_aim"]) / float(rt["contact"]) * float(arm["fool"]) * float(magic["aim"])
-	noise *= heat_miss * lerpf(PitchPlan.location_miss(last_cross, Vector2(cross.x, cross.y)), 1.0, read)
+	noise *= heat_miss * lerpf(PitchPlan.location_miss(last_cross, Vector2(cross.x, cross.y)), 1.0, read) * (MindGame.SIT_WRONG_AIM if sat_wrong else 1.0)
 	last_cross = Vector2(cross.x, cross.y)
 	var undercut := ai_undercut
 	if game and "sinker" in _my_pitcher()["traits"]:
@@ -4409,8 +4430,10 @@ func _plan_ai_swing(release: Vector3) -> void:
 		"swing": swing,
 		"early": early,
 		"aim": Vector3(guess.x + randfn(0.0, noise), guess.y - undercut + randfn(0.0, noise * 0.7), 0.0),
-		"power": PitchPlan.HEAT_POWER.get(heat, 1.0),
+		"power": float(PitchPlan.HEAT_POWER.get(heat, 1.0)) * (MindGame.SIT_RIGHT_POWER if sat_right else 1.0),
 	}
+	if sat_right or sat_wrong:
+		hud.popup("他等的就是這一球！" if sat_right else "騙到他了！", Color("fca5a5") if sat_right else Color("86efac"))
 	last_pitch_mph = pitch_mph
 	if ai_bunt and strikes < 2:
 		# 看起來是壞球就收棒（不碰）
@@ -4421,7 +4444,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 			"bunt_dir": randf_range(12.0, 30.0) * (1.0 if randf() < 0.5 else -1.0)}
 	if special_type != "":
 		_log("special %s" % special_type)
-	_log("ai %s cross (%.2f, %.2f) out %.2f p %.2f swing %s early %+.0f ms q %.2f heat %d noise %.3f" % [pitch_key, cross.x, cross.y, out, p, swing, early * 1000.0, meter_quality, heat, noise])
+	_log("ai %s cross (%.2f, %.2f) out %.2f p %.2f swing %s early %+.0f ms q %.2f heat %d noise %.3f sit %s" % [pitch_key, cross.x, cross.y, out, p, swing, early * 1000.0, meter_quality, heat, noise, "right" if sat_right else ("wrong" if sat_wrong else "none")])
 
 
 func _ai_batter() -> void:
@@ -4533,7 +4556,7 @@ func _update_visuals(delta: float, real_dt: float) -> void:
 	hud.teaching = tutorial != null
 	hud.set_power(at_plate, power_swing)
 	hud.set_bunt(at_plate and kind != GameKind.DERBY, bunting)
-	hud.bat_buttons.sync(at_plate, _can_guess() and (hud.tactics_open() or hud.teaching or extras.guess > 0), extras, real_dt)
+	hud.bat_buttons.sync(at_plate, _can_guess() and (hud.tactics_open() or hud.teaching or extras.guess > 0), extras, real_dt, _shown_odds() if at_plate else PackedFloat32Array())
 	if tutorial and mode == Mode.PLAY:
 		tutorial_panel.show_step(tutorial, touch_ui, bat_style != BattingAssist.Style.TIMING)
 	hud.set_help_visible(tutorial == null)

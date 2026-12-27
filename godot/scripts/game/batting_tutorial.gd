@@ -27,7 +27,7 @@ func text(touch: bool, aims: bool) -> String:
 		Step.FOCUS:
 			return "選球和打到球會集「專注」。已經幫你集滿了，%s，下一球會變慢。" % ("點右邊的「專注」" if touch else "按 F")
 		Step.GUESS:
-			return "投手下一球要投變速球。%s，選到「變速球」：猜中會更好打。" % ("點「猜」按鈕" if touch else "按 V")
+			return "投手下一球要投變速球。%s，選到「變速球」：猜中會更好打。" % ("點「變速球」按鈕" if touch else "按 V 或點按鈕")
 	return "看圈圈、選好球、用專注，就這樣。上場吧！"
 
 

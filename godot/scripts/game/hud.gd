@@ -935,7 +935,7 @@ func set_pitch_menu(items: Array, selected: int) -> void:
 		var b := Button.new()
 		var sel := i == selected
 		var note: int = def.get("note", 0)
-		b.text = "%s %d  %s　%d mph%s" % ["▶" if sel else "  ", i + 1, def["name"], roundi(float(def["mph"])), ["　▼ 被看穿", "", "　▲ 速差 %+d" % roundi(float(def.get("gap", 0.0)))][note + 1]]
+		b.text = "%s %d  %s　%d mph%s" % ["▶" if sel else "  ", i + 1, def["name"], roundi(float(def["mph"])), "　● 他在等" if def.get("sit", false) else ["　▼ 被看穿", "", "　▲ 速差 %+d" % roundi(float(def.get("gap", 0.0)))][note + 1]]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(0, 40 if (_touch or _portrait) else 28)
@@ -944,6 +944,8 @@ func set_pitch_menu(items: Array, selected: int) -> void:
 		var fc := col.lerp(Color.WHITE, 0.25) if sel else Color(0.8, 0.83, 0.88, 0.85)
 		if note < 0:
 			fc = Color("fca5a5")
+		if def.get("sit", false):
+			fc = Color("fdba74")
 		for k: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(k, fc)
 		var on := Look.panel(Color(col, 0.30), 8.0, 8.0, Color(col, 0.75))
