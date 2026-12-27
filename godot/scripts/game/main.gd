@@ -463,7 +463,7 @@ var wary := {}                  # 電腦投手這個打席對各類球路的調�
 var guess_odds := PackedFloat32Array()   # 這一球各類球路的機率，出手時結算猜球用
 var guess_settle := 0.0         # 投手還要等玩家幾秒
 var ai_sit: int = BattingExtras.Guess.NONE        # 電腦打者這一球在等哪一類
-var ai_sit_shown := false       # 玩家看不看得出來
+var ai_sit_odds := PackedFloat32Array()   # 他這一球等各類的機率，畫面上顯示的就是這個
 var ai_fooled_by: int = BattingExtras.Guess.NONE  # 上一球騙到這位打者的那一類
 ## 比賽中玩家自己的成績，分打擊和投球（stats 是練習模式的累計，兩邊混在一起）。
 var box := {}
@@ -2084,10 +2084,10 @@ func _shown_odds() -> PackedFloat32Array:
 ## 電腦打者決定這一球等什麼。
 func _ai_sit_down() -> void:
 	var who := "%s/%d" % [teams_def[0].get("name", "") if game else "practice", _batter_slot()]
-	ai_sit = MindGame.sit(ai_sit, MindGame.families_of(_pitch_keys()), player_recent, ai_fooled_by, strikes, MindGame.stubborn(who), randf(), randf(), randf())
+	ai_sit_odds = MindGame.sit_odds(ai_sit, MindGame.families_of(_pitch_keys()), player_recent, ai_fooled_by, strikes, MindGame.stubborn(who))
 	if bunting:
-		ai_sit = BattingExtras.Guess.NONE
-	ai_sit_shown = ai_sit != BattingExtras.Guess.NONE and randf() < float(MindGame.TELL[difficulty])
+		ai_sit_odds = PackedFloat32Array([1.0, 0.0, 0.0, 0.0])
+	ai_sit = MindGame.sit(ai_sit_odds, randf())
 
 
 func _toggle_focus() -> void:
@@ -3802,7 +3802,7 @@ func _refresh_hud() -> void:
 			var seen_mph := 0.0 if pa_new else last_pitch_mph    # 下一位打者沒看過上一球
 			item["note"] = PitchPlan.pitch_note(player_recent, k, AI_MEMORY, float(item["mph"]), seen_mph)
 			item["gap"] = float(item["mph"]) - seen_mph
-			item["sit"] = ai_sit_shown and BattingExtras.GROUPS[k] == ai_sit
+			item["sit"] = -1 if ai_sit_odds.is_empty() or ai_sit_odds[0] >= 1.0 else roundi(ai_sit_odds[BattingExtras.GROUPS[k]] * 100.0)
 			items.append(item)
 		hud.set_pitch_menu(items, sel_pitch)
 	else:
@@ -4478,7 +4478,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 		"aim": Vector3(guess.x + randfn(0.0, noise), guess.y - undercut + randfn(0.0, noise * 0.7), 0.0),
 		"power": float(PitchPlan.HEAT_POWER.get(heat, 1.0)) * (MindGame.SIT_RIGHT_POWER if sat_right else 1.0),
 	}
-	if ai_sit_shown:
+	if sat_right or sat_wrong:
 		hud.popup("他等的就是這一球！" if sat_right else "騙到他了！", Color("fca5a5") if sat_right else Color("86efac"))
 	last_pitch_mph = pitch_mph
 	if ai_bunt and strikes < 2:
@@ -4490,7 +4490,7 @@ func _plan_ai_swing(release: Vector3) -> void:
 			"bunt_dir": randf_range(12.0, 30.0) * (1.0 if randf() < 0.5 else -1.0)}
 	if special_type != "":
 		_log("special %s" % special_type)
-	_log("ai %s cross (%.2f, %.2f) out %.2f p %.2f swing %s early %+.0f ms q %.2f heat %d noise %.3f sit %s" % [pitch_key, cross.x, cross.y, out, p, swing, early * 1000.0, meter_quality, heat, noise, "right" if sat_right else ("wrong" if sat_wrong else "none")])
+	_log("ai %s cross (%.2f, %.2f) out %.2f p %.2f swing %s early %+.0f ms q %.2f heat %d noise %.3f sit %s" % [pitch_key, cross.x, cross.y, out, p, swing, early * 1000.0, meter_quality, heat, noise, "right" if sat_right else ("wrong" if sat_wrong else "none")] + " on %d" % ai_sit + " odds %s" % str(Array(ai_sit_odds).map(func(o: float) -> int: return roundi(o * 100.0))))
 
 
 func _ai_batter() -> void:

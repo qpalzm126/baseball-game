@@ -785,6 +785,7 @@ func apply_layout(portrait: bool, touch: bool) -> void:
 	set_role(_pitching)
 
 
+const SIT_WARN := 40           # 打者等這一類球的機率到這個百分比，球種用橘色提醒
 const HELP_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　F 專注　V 猜球　WASD / 方向鍵 移動站位（兩球之間）　X 回到預設站位\n1 / 2 / 3 難度　B 換左右打　P 換左右投　T 打擊方式　H 提示　Z 好球帶　R 重置統計　Esc 暫停"
 const HELP_GAME_BAT := "滑鼠 瞄準擊球點　左鍵 / 空白鍵 揮棒　Q 強力揮棒　F 專注　V 猜球　E / 右鍵 觸擊　G 盜壘　WASD 移動站位\n守備時連點兩下 / Tab 快轉　1 / 2 / 3 難度　T 打擊方式　H 提示　Z 好球帶　Esc 暫停"
 const HELP_GAME_PITCH := "1–5 / 滾輪 選球種　滑鼠 瞄準進壘點　左鍵 / 空白鍵 開始投球，再按一次出手\nF 牽制　C 換投　守備時連點兩下 / Tab 快轉　Z 好球帶　Esc 暫停"
@@ -935,7 +936,8 @@ func set_pitch_menu(items: Array, selected: int) -> void:
 		var b := Button.new()
 		var sel := i == selected
 		var note: int = def.get("note", 0)
-		b.text = "%s %d  %s　%d mph%s" % ["▶" if sel else "  ", i + 1, def["name"], roundi(float(def["mph"])), "　● 他在等" if def.get("sit", false) else ["　▼ 被看穿", "", "　▲ 速差 %+d" % roundi(float(def.get("gap", 0.0)))][note + 1]]
+		var sit: int = def.get("sit", -1)       # 打者等這一類球的機率（%），-1 不顯示
+		b.text = "%s %d  %s　%d mph%s" % ["▶" if sel else "  ", i + 1, def["name"], roundi(float(def["mph"])), ["　▼ 被看穿", "", "　▲ 速差 %+d" % roundi(float(def.get("gap", 0.0)))][note + 1] + ("" if sit < 0 else "　等 %d%%" % sit)]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(0, 40 if (_touch or _portrait) else 28)
@@ -944,7 +946,7 @@ func set_pitch_menu(items: Array, selected: int) -> void:
 		var fc := col.lerp(Color.WHITE, 0.25) if sel else Color(0.8, 0.83, 0.88, 0.85)
 		if note < 0:
 			fc = Color("fca5a5")
-		if def.get("sit", false):
+		if sit >= SIT_WARN and note >= 0:
 			fc = Color("fdba74")
 		for k: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(k, fc)

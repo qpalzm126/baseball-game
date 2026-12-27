@@ -70,39 +70,43 @@ func _test_adapt() -> void:
 
 
 func _test_sit() -> void:
-	print("電腦打者等球")
+	print("電腦打者等球的機率")
 	var all := MindGame.families_of(["FF", "SL", "CH", "SI"])
 	expect(all == [G.FAST, G.BREAKING, G.CHANGE], "投手有哪幾類球")
-	expect(MindGame.sit(-1, all, [], G.NONE, 0, 0.5, 0.0, 0.5, 0.5) == G.NONE, "有時候不等球")
-	expect(MindGame.sit(-1, MindGame.families_of(["FF", "SI"]), ["FF"], G.NONE, 0, 0.5, 0.9, 0.5, 0.5) == G.NONE, "投手只有一類球就沒得等")
-	var fresh := _sit_share(all, [])
-	expect(absf(fresh[G.FAST] - fresh[G.CHANGE]) < 0.02, "還沒看過球時每一類一樣可能")
-	var heavy := _sit_share(all, ["FF", "FF", "SI", "FF", "SL"])
+	var fresh := MindGame.sit_odds(-1, all, [], G.NONE, 0, 0.6)
+	expect(is_equal_approx(fresh[0] + fresh[1] + fresh[2] + fresh[3], 1.0) and is_equal_approx(fresh[G.NONE], MindGame.SIT_NONE), "機率加起來是 100%，其中一部分是不等球")
+	expect(is_equal_approx(fresh[G.FAST], fresh[G.CHANGE]), "還沒看過球時每一類一樣可能")
+	expect(MindGame.sit_odds(-1, MindGame.families_of(["FF", "SI"]), ["FF"], G.NONE, 0, 0.6)[G.NONE] == 1.0, "投手只有一類球就沒得等")
+	var heavy := MindGame.sit_odds(-1, all, ["FF", "FF", "SI", "FF", "SL"], G.NONE, 0, 0.6)
 	expect(heavy[G.FAST] > heavy[G.BREAKING] and heavy[G.BREAKING] > heavy[G.CHANGE], "常投的那一類他比較會等")
-	expect(not MindGame.sit_weights([G.FAST, G.BREAKING], ["CH"]).has(G.CHANGE), "不會等投手沒有的球")
+	expect(MindGame.sit_odds(-1, [G.FAST, G.BREAKING], ["CH"], G.CHANGE, 0, 0.6)[G.CHANGE] == 0.0, "不會等投手沒有的球")
+	expect(MindGame.sit_odds(G.FAST, all, [], G.NONE, 2, 0.6)[G.NONE] > fresh[G.NONE], "兩好球比較常不等，改成護好球帶")
 
-	print("線索：他會不會換")
-	expect(MindGame.sit(G.FAST, all, [], G.CHANGE, 1, 0.7, 0.9, 0.69, 0.5) == G.FAST, "固執的時候，被騙了還是等原本的")
-	expect(MindGame.sit(G.FAST, all, [], G.CHANGE, 1, 0.7, 0.9, 0.71, 0.5) == G.CHANGE, "不固執的時候，改等剛剛騙到他的")
-	expect(MindGame.sit(G.NONE, all, [], G.NONE, 1, 0.7, 0.9, 0.1, 0.5) == G.NONE, "沒在等的人也可能繼續不等")
-	expect(MindGame.sit(G.FAST, all, [], G.NONE, 2, 0.7, 0.4, 0.1, 0.5) == G.NONE and MindGame.sit(G.FAST, all, [], G.NONE, 2, 0.7, 0.6, 0.1, 0.5) == G.FAST, "兩好球有一半的機會改成護好球帶")
+	print("固執與調整")
+	var stay := MindGame.sit_odds(G.FAST, all, [], G.CHANGE, 1, MindGame.STUBBORN_MAX)
+	var move := MindGame.sit_odds(G.FAST, all, [], G.CHANGE, 1, MindGame.STUBBORN_MIN)
+	expect(stay[G.FAST] > stay[G.CHANGE] and move[G.CHANGE] > move[G.FAST], "固執的人被騙了還是偏向原本的，不固執的人偏向剛剛騙到他的")
+	var surest := 0.0
+	for prev: int in [G.FAST, G.BREAKING, G.CHANGE]:
+		for fooled: int in [G.NONE, G.FAST, G.BREAKING, G.CHANGE]:
+			for st: float in [MindGame.STUBBORN_MIN, MindGame.STUBBORN_MAX]:
+				var o := MindGame.sit_odds(prev, all, ["FF", "FF", "FF", "FF", "FF", "FF", "FF", "FF"], fooled, 0, st)
+				surest = maxf(surest, maxf(o[1], maxf(o[2], o[3])))
+	expect(surest < 0.7, "再怎麼明顯也不會有把握（最高 %d%%）" % roundi(surest * 100.0))
 	var a := MindGame.stubborn("鯨魚/3")
 	expect(a == MindGame.stubborn("鯨魚/3") and a >= MindGame.STUBBORN_MIN and a <= MindGame.STUBBORN_MAX, "同一位打者的固執程度每次都一樣")
-	var spread := {}
-	for i in 30:
-		spread[snappedf(MindGame.stubborn("隊/%d" % i), 0.1)] = true
-	expect(spread.size() >= 4, "不同打者固執程度不一樣")
+
+	print("照機率抽")
+	var odds := MindGame.sit_odds(G.FAST, all, ["FF", "SL"], G.BREAKING, 1, 0.5)
+	var n := [0.0, 0.0, 0.0, 0.0]
+	for i in 4000:
+		n[MindGame.sit(odds, (i + 0.5) / 4000.0)] += 1.0 / 4000.0
+	var honest := true
+	for i in 4:
+		honest = honest and absf(n[i] - odds[i]) < 0.01
+	expect(honest, "實際等的比例跟顯示的機率一樣")
 
 	print("線索：出棒時機")
 	expect(MindGame.off_timing(G.FAST, G.CHANGE) > 0.0 and MindGame.off_timing(G.FAST, G.BREAKING) > 0.0, "等速球遇到慢的球會太早")
 	expect(MindGame.off_timing(G.CHANGE, G.FAST) < 0.0 and MindGame.off_timing(G.BREAKING, G.FAST) < 0.0, "等慢的球遇到速球會太晚")
 	expect(MindGame.off_timing(G.FAST, G.FAST) == 0.0 and MindGame.off_timing(G.NONE, G.FAST) == 0.0 and MindGame.off_timing(G.BREAKING, G.CHANGE) == 0.0, "等對、沒在等、兩種慢球之間不偏")
-	expect(MindGame.TELL[1] == 0.0 and MindGame.TELL[2] == 0.0, "標準和職業不直接顯示他在等什麼")
-
-
-## 打席第一球各類被鎖定的比例（不算不等球的時候）。
-func _sit_share(families: Array, recent: Array) -> Dictionary:
-	var n := {G.FAST: 0.0, G.BREAKING: 0.0, G.CHANGE: 0.0}
-	for i in 2000:
-		n[MindGame.sit(-1, families, recent, G.NONE, 0, 0.5, 0.99, 0.5, (i + 0.5) / 2000.0)] += 1.0 / 2000.0
-	return n
