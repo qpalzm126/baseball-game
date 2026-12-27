@@ -33,22 +33,19 @@ func clear() -> void:
 	_im.clear_surfaces()
 
 
-## 最後一點永遠是球現在的位置；它離前一個固定的點超過 MIN_SPACING，就把它固定下來，再開一個新的跟著球。
+## 最後一點永遠是球現在的位置；它離前一個固定的點超過 MIN_SPACING 之後就固定下來，下一幀再開一個新的跟著球。
 ## 距離要跟固定的點比：跟上一幀的位置比的話，球慢的時候（高飛球的最高點）永遠不夠遠，整段弧線會被拉成一條直線。
 func add_point(p: Vector3) -> void:
 	if not _points.is_empty() and _points[-1].distance_to(p) > TELEPORT:
 		clear()
-	if _points.size() < 2:
-		_points.append(p)
-		_shown.append(1.0)
-		return
-	_points[-1] = p
-	if _points[-2].distance_to(p) >= MIN_SPACING:
+	if _points.size() < 2 or _points[-2].distance_to(_points[-1]) >= MIN_SPACING:
 		_points.append(p)
 		_shown.append(1.0)
 		if _points.size() > MAX_POINTS:
 			_points.pop_front()
 			_shown.pop_front()
+	else:
+		_points[-1] = p
 
 
 ## 鏡頭拉近（視角變窄）時，遠處的球和軌跡放大的倍數要跟著縮小，不然球會比人的頭還大。
